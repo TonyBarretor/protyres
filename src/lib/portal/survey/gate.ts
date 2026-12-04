@@ -7,10 +7,14 @@
  *   GET/HEAD -> cuenta en rateLimits.surveyView; POST -> en rateLimits.surveySubmit (por IP y por token) -> 429
  *
  * Nada aquí llama al modelo ni a Deepgram (src/lib/portal/auth/public-entries.test.ts).
+ *
+ * Corrida N: /encuesta/valor y /encuesta/v/<token> (encuesta de valor) tienen su propia puerta (valor/gate.ts): aquí se
+ * le pasan (antes caían aquí y eran 404 porque "valor" o "v/<token>" no tienen la forma de un token de entrega).
  */
 import { page } from "../auth/pages";
 import { checkRateLimit, clientIp, publicInputsConfig, retryText, type RateLimitDeps } from "../auth/rate-limit";
 import { isSurveyTokenShape, SURVEY_PATH } from "./tokens";
+import { isValueSurveyPath, valueSurveyGate } from "./valor/gate";
 
 const NOT_VALID = `<h1>Enlace no válido</h1><p>Revise que el enlace esté completo. Si el problema sigue, pida uno nuevo a su ejecutivo de 360 Tyres.</p>`;
 
@@ -18,6 +22,7 @@ export async function surveyGate(req: Request, deps: RateLimitDeps): Promise<Res
   const cfg = deps.config ?? publicInputsConfig();
   const { pathname } = new URL(req.url);
   if (!pathname.startsWith(`${SURVEY_PATH}/`)) return null;
+  if (isValueSurveyPath(pathname)) return valueSurveyGate(req, deps);
   const rest = pathname.slice(SURVEY_PATH.length + 1).replace(/\/$/, "");
   if (!rest) return null;
   // el token va crudo en la URL ([A-Za-z0-9_-]); cualquier otra cosa (larga, codificada, con "/") no es un enlace nuestro

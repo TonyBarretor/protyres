@@ -147,6 +147,9 @@ const PublicInputsSchema = z.looseObject({
       surveyView: RateRuleSchema.default({ windowMinutes: 60, perIp: 60, perToken: 20 }),
       surveySubmit: RateRuleSchema.default({ windowMinutes: 60, perIp: 30, perToken: 5 }),
       cron: RateRuleSchema.default({ windowMinutes: 60, perIp: 10 }),
+      /** Corrida N: encuesta de valor (/encuesta/v/<token> por IP y por token; /encuesta/valor solo por IP). */
+      valorView: RateRuleSchema.default({ windowMinutes: 60, perIp: 300, perToken: 300 }),
+      valorSubmit: RateRuleSchema.default({ windowMinutes: 60, perIp: 200, perToken: 150 }),
     })
     .prefault({}),
   /** Token de enlace (login o encuesta) más largo que esto: se rechaza sin tocar la base. */
@@ -155,6 +158,8 @@ const PublicInputsSchema = z.looseObject({
   maxLoginBodyBytes: z.number().int().min(256).default(4096),
   /** Cuerpo del envío de la encuesta (Content-Length, en el proxy). */
   maxSurveyBodyBytes: z.number().int().min(1024).default(32_768),
+  /** Corrida N: cuerpo de cada paso de la encuesta de valor (Content-Length, en el proxy). */
+  maxValorBodyBytes: z.number().int().min(1024).default(16_384),
   salesUpload: SalesUploadSchema.prefault({}),
 });
 

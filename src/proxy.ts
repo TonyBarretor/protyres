@@ -5,6 +5,8 @@
  *
  * Corrida E, punto 5: /encuesta/<token> (página pública y el POST de su server action) pasa por surveyGate: límite de
  * intentos por IP y por token, token absurdo y cuerpo enorme, con 429/404/413 de verdad (una página no puede fijar el estado).
+ * Corrida N: /encuesta/valor y /encuesta/v/<token> (encuesta de valor) pasan por su puerta (survey/valor/gate.ts, a la
+ * que deriva surveyGate) y llevan X-Robots-Tag noindex.
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { LOGIN_PATH, SESSION_COOKIE } from "./lib/portal/auth/constants";
@@ -13,10 +15,16 @@ import { proxyRateLimitStore } from "./lib/portal/auth/rate-limit";
 import { sessionCookie } from "./lib/portal/auth/tokens";
 import { surveyGate } from "./lib/portal/survey/gate";
 import { SURVEY_PATH } from "./lib/portal/survey/tokens";
+import { isValueSurveyPath, VALUE_SURVEY_ROBOTS } from "./lib/portal/survey/valor/gate";
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  if (pathname.startsWith(`${SURVEY_PATH}/`)) return (await surveyGate(request, { store: proxyRateLimitStore })) ?? NextResponse.next();
+  if (pathname.startsWith(`${SURVEY_PATH}/`)) {
+    const res = (await surveyGate(request, { store: proxyRateLimitStore })) ?? NextResponse.next();
+    // corrida N: la encuesta de valor (enlace general y personal) nunca en buscadores, tampoco sus páginas de error
+    if (isValueSurveyPath(pathname)) res.headers.set("x-robots-tag", VALUE_SURVEY_ROBOTS);
+    return res;
+  }
   if (pathname === LOGIN_PATH || pathname.startsWith(`${LOGIN_PATH}/`)) return NextResponse.next();
   const session = request.cookies.get(SESSION_COOKIE)?.value;
   if (session) {
