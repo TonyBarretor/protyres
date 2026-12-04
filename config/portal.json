@@ -120,8 +120,12 @@
       "login": { "windowMinutes": 15, "perIp": 30, "perToken": 20 },
       "surveyView": { "windowMinutes": 60, "perIp": 60, "perToken": 20 },
       "surveySubmit": { "windowMinutes": 60, "perIp": 30, "perToken": 5 },
-      "cron": { "windowMinutes": 60, "perIp": 10 }
+      "cron": { "windowMinutes": 60, "perIp": 10 },
+      "valorView": { "windowMinutes": 60, "perIp": 300, "perToken": 300 },
+      "valorSubmit": { "windowMinutes": 60, "perIp": 200, "perToken": 150 }
     },
+    "_commentValor": "Corrida N — encuesta de valor. Cada pregunta es un envío (POST) y una vista (más la recarga de la página con JavaScript): una persona son ~13-15 envíos y ~30 vistas. valorSubmit: 150 por enlace personal en 1 h = ~10 personas de una empresa respondiendo a la vez y volviendo atrás; 200 por IP = una oficina de 8-12 personas tras la misma red (el enlace general solo cuenta por IP). valorView: el doble, con margen. maxValorBodyBytes: un paso son unos pocos campos de hasta 200 caracteres.",
+    "maxValorBodyBytes": 16384,
     "maxTokenChars": 128,
     "maxLoginBodyBytes": 4096,
     "maxSurveyBodyBytes": 32768,
