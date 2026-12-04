@@ -79,6 +79,8 @@ async function say(msg: InboundMessage | string): Promise<OutboundMessage[]> {
 }
 const lastText = (out: OutboundMessage[]) => [...out].reverse().find((m) => m.kind === "text" || m.kind === "interactive")?.body ?? "";
 const all = (out: OutboundMessage[]) => out.map((m) => m.body ?? "").join("\n");
+/** Corrida O: lo que falta del pedido propuesto (sin sucursales), en un solo mensaje, y *Generar así*. */
+const GENERAR = "generar así";
 async function sheetOf(doc: OutboundMessage): Promise<ExcelJS.Worksheet> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(doc.file! as unknown as ArrayBuffer);
@@ -185,19 +187,18 @@ describe("pedido con stock propio y proveedor de la lista", () => {
     ]);
     await portal.createOpportunity({ companyId: andes.id, ownerUserId: frank.id, etapa: "cotizacion_enviada", quoteNumber: q.number, createdBy: frank.id });
   }
-  const ANSWERS = ["Av. Los Andes 450, Ate", "la misma", "Rosa Díaz 987654321", "ninguna", "20/11", "no", "no", "cliente", "igual"];
+  // corrida O: antes una respuesta por pregunta; ahora lo que falta y los cambios en un mensaje al pedido propuesto
+  const ANSWERS = "fiscal: Av. Los Andes 450, Ate; contacto: Rosa Díaz 987654321; fecha: 20/11; flete: cliente";
 
   it("agrupa, llena un bloque por producto con la lista de proveedores, descuenta el stock y recuerda las condiciones del proveedor", async () => {
     await seed();
     let out = await say("oc andes 4500123");
     expect(lastText(out)).toContain("Uso la cotización *501*");
     out = await say("sí");
-    for (const a of ANSWERS) out = await say(a);
-    expect(lastText(out)).toContain("🏭 *JCH LLANTAS* — Condiciones de pago del proveedor y dónde se recoge?");
-    out = await say("letras 60, almacén Lurín");
-    out = await say("facturar");
-    expect(lastText(out)).toContain("Observaciones del despacho");
-    out = await say("despachar por la mañana");
+    expect(all(out)).toContain("🏭 JCH LLANTAS: ❓ *falta* (pago y dónde se recoge)");
+    out = await say(`${ANSWERS}; JCH LLANTAS: letras 60, almacén Lurín; obs: facturar; despacho: despachar por la mañana`);
+    expect(all(out)).toContain("🏭 JCH LLANTAS: pago LETRAS 60 · recojo ALMACÉN LURÍN _(cambiado)_");
+    out = await say(GENERAR);
     const doc = out.find((m) => m.kind === "document")!;
     const ws = await sheetOf(doc);
     // detalle agrupado: 6 Valor 99 en una línea, con la fórmula del vendedor
@@ -241,8 +242,8 @@ describe("pedido con stock propio y proveedor de la lista", () => {
     await say("oc andes 4500123");
     out = await say("4 x Fenixway Valor 99 215/75R17.5 a 150");
     expect(lastText(out)).toContain("4 × 215/75R17.5 18PR FENIXWAY VALOR 99 — US$ 177.00 c/u _(stock 12)_"); // lo de esta OC no se cuenta a sí mismo
-    expect(lastText(out)).toContain("Datos de *TRANSPORTES ANDES DEL PERU* de la última vez");
-    for (const a of ["igual", "20/11", "igual", "igual", "igual", "30", "igual", "igual"]) out = await say(a);
+    expect(all(out)).toContain("🏢 Dirección fiscal: Av. Los Andes 450, Ate _(último pedido)_"); // corrida O: pedido propuesto
+    for (const a of ["fecha: 20/11; crédito 30 días", GENERAR]) out = await say(a);
     expect(out.some((m) => m.kind === "document")).toBe(true);
     expect((await prices.listStockDeductions()).map((d) => d.quantity)).toEqual([4]);
 
@@ -252,8 +253,8 @@ describe("pedido con stock propio y proveedor de la lista", () => {
     expect(lastText(out)).toContain("⚠️ Stock propio insuficiente");
     expect(lastText(out)).toContain("*215/75R17.5 18PR FENIXWAY VALOR 99*: pides 10 y hay stock 8 (12 cargadas − 4 en pedidos).");
     out = await say("sí");
-    expect(lastText(out)).toContain("Dirección fiscal de *E.T. LA ROCA*?");
-    for (const a of ["Av. Industrial 300", "la misma", "Pedro Soto 999888777", "ninguna", "20/11", "no", "no", "cliente", "contado", "ninguna", "ninguna"]) out = await say(a);
+    expect(all(out)).toContain("❓ *Falta:* dirección fiscal");
+    for (const a of ["fiscal: Av. Industrial 300; contacto: Pedro Soto 999888777; fecha: 20/11; flete: cliente; contado", GENERAR]) out = await say(a);
     expect(out.some((m) => m.kind === "document")).toBe(true);
     expect((await prices.listStockDeductions()).reduce((n, d) => n + d.quantity, 0)).toBe(14);
 
@@ -280,10 +281,9 @@ describe("pedido con stock propio y proveedor de la lista", () => {
     expect(lastText(out)).toContain("¿De dónde sale *295/80R22.5 18PR MICHELIN X MULTI D* (2 und.)?");
     expect(lastText(out)).toContain("Para *MICHELIN* puedes pedir a: *VAN LLANTAS* (Luis Prueba, 900 000 011)");
     out = await say("van 410");
-    expect(lastText(out)).toContain("Dirección fiscal");
-    for (const a of ["Av. Los Andes 450", "la misma", "Rosa Díaz 987654321", "ninguna", "20/11", "no", "no", "cliente", "igual"]) out = await say(a);
-    expect(lastText(out)).toContain("🏭 *VAN LLANTAS*");
-    for (const a of ["contado, recoge en su almacén", "ninguna", "ninguna"]) out = await say(a);
+    expect(all(out)).toContain("🏢 Dirección fiscal: ❓ *falta*");
+    expect(all(out)).toContain("🏭 VAN LLANTAS: ❓ *falta*");
+    for (const a of ["fiscal: Av. Los Andes 450; contacto: Rosa Díaz 987654321; fecha: 20/11; flete: cliente; VAN LLANTAS: contado, recoge en su almacén", GENERAR]) out = await say(a);
     const ws = await sheetOf(out.find((m) => m.kind === "document")!);
     expect([cell(ws, "G29"), cell(ws, "G30"), cell(ws, "G31"), cell(ws, "G36"), cell(ws, "G37")]).toEqual(["VAN LLANTAS", "LUIS PRUEBA", "900 000 011", 410, "CONTADO"]);
   });
@@ -296,7 +296,7 @@ describe("memoria del cliente con dos pedidos a la vez", () => {
     // otro pedido de la misma empresa (otro vendedor / sucursal) guarda su memoria a mitad de este
     await portal.setOrderProfile(andes.id, { sucursales: { juliaca: { direccionEntrega: "Jr. Falso 447, Juliaca" } }, last: { venta: "005" } });
     let out: OutboundMessage[] = [];
-    for (const a of ["Av. Los Andes 450", "la misma", "Rosa Díaz 987654321", "ninguna", "20/11", "no", "no", "cliente", "30", "ninguna", "ninguna"]) out = await say(a);
+    for (const a of ["fiscal: Av. Los Andes 450; contacto: Rosa Díaz 987654321; fecha: 20/11; flete: cliente; crédito 30 días", GENERAR]) out = await say(a);
     expect(out.some((m) => m.kind === "document")).toBe(true);
     expect((await portal.getOrderProfile(andes.id))!.data).toMatchObject({
       direccionFiscal: "Av. Los Andes 450",

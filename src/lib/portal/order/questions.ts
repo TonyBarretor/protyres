@@ -43,6 +43,8 @@ export interface OrderProfile {
     observacionesTerceros?: string;
     /** Último número de venta (pedidos por sucursal). */
     venta?: string;
+    /** Corrida O: plazo de crédito del último pedido (sin sucursales), para proponerlo si no hay COND VTA ni cotización. */
+    plazoCreditoDias?: number;
   };
 }
 

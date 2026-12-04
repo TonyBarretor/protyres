@@ -6,7 +6,8 @@
  *  2. Ítems: los de la cotización enlazada (la de la oportunidad abierta, o la última del vendedor a ese cliente) tras
  *     confirmar con *sí*; sin cotización (o si el vendedor escribe otros), con el formato de cotización
  *     (order/items.ts: parser y listas del cotizador). Máximo 7 (filas del formato).
- *  3. Preguntas una por una (order/questions.ts) con la memoria del cliente (company_order_profile) como defecto;
+ *  3. Pedido propuesto (corrida O, abajo); en los pedidos por sucursal, preguntas una por una (order/questions.ts) con
+ *     la memoria del cliente (company_order_profile) como defecto;
  *     también por voz (misma transcripción que los reportes). `cancelar` aborta (lo limpia routePortal). Las preguntas
  *     con valor por defecto o sí/no llevan botones (questionButtons; *Sí* y *No* para usar la cotización): cada id es la
  *     respuesta escrita equivalente ("igual", "sí", "no", "ninguna", "la misma"...).
@@ -31,6 +32,13 @@
  * armar (otros pasos, o un perfil esperando el pedido) no se toca nada y se le pide terminarla o cancelarla.
  *
  * Permisos: como `cita`, solo quien puede editar la empresa (dueño, supervisor o admin).
+ *
+ * Corrida O, punto 3: sin sucursales, en lugar de preguntar uno por uno se propone el pedido completo con lo que el
+ * sistema ya sabe (order/proposal.ts: último pedido del cliente → SUNAT, dirección de operación, contacto, COND VTA de
+ * Odoo, cotización, último pago/entrega con cada proveedor → valores por defecto de config) en UN resumen con el origen
+ * de cada valor y *Generar así* · *Cambiar algo*; solo lo que no tiene ningún valor se pregunta, todo junto (una línea o
+ * voz). Los cambios van en lenguaje libre (reglas; el modelo solo si hace falta, validado). Los pedidos por sucursal
+ * (Prosegur) siguen con las preguntas una por una, sin cambios.
  *
  * Corrida H (puntos 3, 4 y 6), entre los ítems y las preguntas:
  *  - Contraste: si los ítems se escribieron habiendo una cotización, o la OC llegó como Excel (formato Prosegur y
@@ -108,6 +116,31 @@ import { registerCompanyAction, registerPausable, registerPendingDrop, registerP
 import { downloader, transcribeVoice } from "../report";
 import { clearLegacyParked, clearPending, parkedOf, pausedOf, removePaused, setPending, type PendingStep } from "../state";
 import { creditWarning } from "../../credit/warning";
+import {
+  applyOrderPatch,
+  changedText,
+  condVentaDias,
+  fieldLabel,
+  isChangeRequest,
+  isGenerate,
+  MODEL_CHANGES_SCHEMA,
+  MODEL_CHANGES_SYSTEM,
+  parseOrderChanges,
+  proposalAsk,
+  proposalLines,
+  proposalMissing,
+  proposeOrder,
+  validateModelChanges,
+  type ChangeContext,
+  type OrderPatch,
+  type OrderProposal,
+  type ProposalInput,
+} from "../../order/proposal";
+import { llmAvailable, structuredCall } from "../../../llm/client";
+import { BUTTON_BODY_MAX } from "../../../whatsapp/interactive";
+import { dataBlock, dataRule } from "../../../llm/data-block";
+import { FREE_EDIT_MAX_CHARS } from "../../voice/draft-edit";
+import { localesOrdenados } from "./direccion";
 
 export const OC_STEP = "oc_pedido";
 export const ACT_OC = "oc";
@@ -204,6 +237,11 @@ export interface OcStep extends PendingStep {
   suggestionNames?: string[] | null;
   /** Nombre del cliente para el archivo por sucursal ("Prosegur", del perfil de cliente de la cotización). */
   clientLabel?: string | null;
+  /**
+   * Corrida O: pedido propuesto (sin sucursales): todo armado con lo que se sabe, el origen de cada valor y lo que falta;
+   * se confirma una vez (*Generar así*) o se cambia en lenguaje libre. Con sucursales (Prosegur) sigue null: preguntas.
+   */
+  proposal?: OrderProposal | null;
 }
 
 interface OcArgs {
@@ -462,6 +500,7 @@ function currentButtons(s: OcStep): QuickAnswer[] {
   if (s.phase === "quote" || s.phase === "check" || s.phase === "stock") return [{ id: "sí", title: "Sí" }, { id: "no", title: "No" }];
   if (s.phase === "origin") return originButtons(s);
   if (s.phase === "model" && s.choices?.[0]) return modelButtons(s.choices[0]);
+  if (s.phase === "questions" && s.proposal) return proposalMissing(s.answers, s.proposal).length ? [] : PROPOSAL_BUTTONS;
   if (s.phase === "questions" && s.qctx) {
     const q = nextOrderQuestion(s.answers, s.qctx);
     return q ? questionButtons(q) : [];
@@ -472,8 +511,19 @@ function currentButtons(s: OcStep): QuickAnswer[] {
 /** Responde `body` (que termina en la pregunta en curso) con sus botones si los tiene; en texto, el mismo body. */
 async function ask(ctx: PortalContext, s: OcStep, body: string): Promise<void> {
   const buttons = currentButtons(s);
-  if (buttons.length) await replyButtons(ctx, body, buttons, { fallback: body });
-  else await ctx.reply(body);
+  if (!buttons.length) {
+    await ctx.reply(body);
+    return;
+  }
+  // corrida O: un resumen más largo que lo que admite un mensaje con botones va en dos (el texto y la pregunta con botones)
+  const cut = body.lastIndexOf("\n\n");
+  if (body.length > BUTTON_BODY_MAX && cut > 0 && body.length - cut <= BUTTON_BODY_MAX) {
+    await ctx.reply(body.slice(0, cut));
+    const tail = body.slice(cut + 2);
+    await replyButtons(ctx, tail, buttons, { fallback: tail });
+    return;
+  }
+  await replyButtons(ctx, body, buttons, { fallback: body });
 }
 
 /** La pregunta en curso (para repetirla). */
@@ -484,6 +534,7 @@ function currentPrompt(s: OcStep): string {
   if (s.phase === "check") return checkPrompt(s);
   if (s.phase === "origin") return originPrompt(s);
   if (s.phase === "stock") return stockPrompt(s);
+  if (s.proposal) return proposalPrompt(s);
   return (s.qctx && nextOrderQuestion(s.answers, s.qctx)?.text) ?? "";
 }
 
@@ -520,6 +571,11 @@ export function orderMissing(s: OcStep): string {
   if (s.phase === "check") return "falta confirmar las diferencias con la cotización";
   if (s.phase === "origin") return "falta de dónde sale un producto";
   if (s.phase === "stock") return "falta confirmar el stock";
+  if (s.proposal) {
+    const m = proposalMissing(s.answers, s.proposal);
+    const names = m.map((f) => fieldLabel(f).replace(/\*/g, "").replace(/\s*\(.*\)$/, ""));
+    return names.length ? `${names.length > 1 ? "faltan" : "falta"} ${names.join(", ")}` : "falta confirmar el pedido";
+  }
   const q = s.qctx ? nextOrderQuestion(s.answers, s.qctx) : null;
   return q ? FIELD_MISSING[q.field] : "falta generar el pedido";
 }
@@ -911,8 +967,143 @@ async function enterQuestions(ctx: PortalContext, s: OcStep, company: Company, i
   s.branches = branches.length ? branches : null;
   s.branchIdx = 0;
   s.branchAnswers = [];
+  if (!s.branches) {
+    // corrida O: todo propuesto de una vez (lo ya cambiado por el vendedor se conserva si el pedido se rehace)
+    const r = proposeOrder(await proposalInput(ctx, s, company), s.proposal ? { answers: s.answers, proposal: s.proposal } : undefined);
+    s.answers = r.answers;
+    s.proposal = r.proposal;
+    s.qctx = null;
+    s.field = null;
+    await save(ctx, s);
+    await ask(ctx, s, prefix ? `${prefix}\n\n${proposalPrompt(s)}` : proposalPrompt(s));
+    return;
+  }
+  s.proposal = null;
   s.qctx = await questionContext(ctx, s, company, 0);
   await askNext(ctx, s, company, prefix);
+}
+
+// ── corrida O: pedido propuesto ──
+
+const PROPOSAL_BUTTONS: QuickAnswer[] = [
+  { id: "generar así", title: "Generar así" },
+  { id: "cambiar algo", title: "Cambiar algo" },
+];
+export const PROPOSAL_CHANGE_PROMPT = "✏️ ¿Qué cambio? Escríbelo o dímelo por voz, todo en un mensaje (p. ej. *la entrega es en Lurín*, *crédito a 45 días*, *sin enllante*).";
+
+/** Lo que el sistema sabe del cliente para proponer el pedido (order/proposal.ts). */
+async function proposalInput(ctx: PortalContext, s: OcStep, company: Company): Promise<ProposalInput> {
+  const { store } = ctx;
+  const profile = ((await store.getOrderProfile(company.id))?.data ?? {}) as OrderProfile;
+  const sunat = await store.getSunat(company.ruc).catch(() => null);
+  const locales = sunat?.encontrado && sunat.anexos ? await store.listSunatLocales(company.ruc).catch(() => []) : [];
+  const contacts = await store.listContacts(company.id);
+  const c0 = contacts[0];
+  const ps = await priceStore();
+  const quote = s.quoteNumber ? await ps.getQuote(s.quoteNumber).catch(() => null) : null;
+  const quoteDays = plazoDiasFromTerm(s.quoteNumber ? (s.quoteTerm ?? undefined) : undefined);
+  // condición de venta más reciente en las ventas de Odoo (COND VTA) que se entienda en días
+  const sales = await store.salesByRuc(company.ruc).catch(() => []);
+  const cond = sales
+    .filter((x) => !x.isDemo && x.detalle?.condVenta && !x.detalle.excluida)
+    .sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : b.id - a.id))
+    .map((x) => ({ dias: condVentaDias(x.detalle!.condVenta), texto: x.detalle!.condVenta!.trim(), fecha: x.fecha }))
+    .find((x) => x.dias !== null);
+  const suppliers = await ps.listSuppliers().catch(() => [] as Supplier[]);
+  const names = [...new Set((s.items ?? []).filter((it) => it.terceros).map((it) => it.terceros!.proveedor.trim().toUpperCase()))];
+  const proveedores = names.map((nombre) => {
+    const x = findSupplier(nombre, suppliers) ?? supplierForProvider(nombre, suppliers);
+    return { nombre, ...(x?.lastPayment ? { pago: x.lastPayment } : {}), ...(x?.lastDelivery ? { entrega: x.lastDelivery } : {}) };
+  });
+  const cfg = loadPortalConfig();
+  return {
+    cliente: shortName(company.razonSocial),
+    profile,
+    sunat: sunat?.encontrado && sunat.direccion ? { direccion: sunat.direccion, fecha: sunat.fecha } : null,
+    locales: localesOrdenados(locales, company.departamento).map((l) => l.local.direccion).filter((d): d is string => !!d),
+    direccionOperacion: company.direccion ?? null,
+    quoteAddress: quote?.customer.address || null,
+    contacto: c0 ? [c0.nombre, c0.telefono ? `Cel. ${c0.telefono}` : ""].filter(Boolean).join(" - ") : null,
+    condVenta: cond ? { dias: cond.dias!, texto: cond.texto, fecha: cond.fecha } : null,
+    quotePlazo: quoteDays !== undefined ? { dias: quoteDays, numero: shortQuoteNumber(s.quoteNumber!) } : null,
+    companyPlazo: company.creditTermsDays,
+    proveedores,
+    defaults: cfg.orders.defaults,
+    holidays: cfg.holidays,
+    now: ctx.now,
+  };
+}
+
+/** El resumen del pedido propuesto: total, cada valor con su origen y lo que falta (o los botones). */
+function proposalPrompt(s: OcStep): string {
+  const items = s.items ?? [];
+  const n = items.reduce((k, it) => k + it.cantidad, 0);
+  const head = `📋 *Pedido${s.numero ? ` de la OC ${s.numero}` : ""}* — lo armé con lo que ya sé (${n} und. · ${money(itemsTotal(items), s.currency)} inc. IGV):`;
+  return [head, ...proposalLines(s.answers, s.proposal!), "", proposalAsk(proposalMissing(s.answers, s.proposal!))].join("\n");
+}
+
+/** Cambios por el modelo (solo si las reglas no entendieron algo), validados; {} sin modelo o si falla. */
+async function modelChanges(ctx: PortalContext, text: string, cctx: ChangeContext): Promise<OrderPatch> {
+  if (!llmAvailable()) return {};
+  try {
+    const r = await structuredCall<unknown>({
+      purpose: "correccion_libre",
+      system: `${MODEL_CHANGES_SYSTEM}\n${dataRule(["mensaje"])}`,
+      content: [{ type: "text", text: dataBlock("mensaje", text.slice(0, FREE_EDIT_MAX_CHARS)) }],
+      toolName: "cambios_pedido",
+      toolDescription: "Los datos del pedido que el vendedor cambia o completa.",
+      inputSchema: MODEL_CHANGES_SCHEMA,
+      maxTokens: 500,
+    });
+    return r ? validateModelChanges(r, text, cctx) : {};
+  } catch (err) {
+    ctx.log(`portal: oc sin modelo para el cambio libre: ${(err as Error).message}`);
+    return {};
+  }
+}
+
+/** Respuesta al pedido propuesto: generar, pedir qué cambia, o aplicar los cambios (y lo que faltaba) y volver a mostrarlo. */
+async function proposalAnswer(ctx: PortalContext, s: OcStep, company: Company, text: string): Promise<boolean> {
+  const p = s.proposal!;
+  const missing = proposalMissing(s.answers, p);
+  if (isGenerate(text)) {
+    if (!missing.length) {
+      await finishOrder(ctx, s, company, "");
+      return true;
+    }
+    await ask(ctx, s, proposalPrompt(s));
+    return true;
+  }
+  if (isChangeRequest(text)) {
+    await ctx.reply(PROPOSAL_CHANGE_PROMPT);
+    return true;
+  }
+  // un pedido nuevo no es un cambio: sigue al cotizador y el pedido queda en pausa (routePortal avisa)
+  if (orderShaped(text)) return false;
+  const cctx: ChangeContext = { answers: s.answers, proposal: p, missing, now: ctx.now };
+  const rules = parseOrderChanges(ctx.msg.type === "audio" ? spokenToDigits(text) : text, cctx);
+  let patch = rules.patch;
+  let unparsed = rules.unparsed;
+  if (unparsed.length) {
+    const model = await modelChanges(ctx, text, cctx);
+    if (Object.keys(model).length) {
+      // las reglas mandan sobre el modelo
+      patch = { ...model, ...patch, ...(model.proveedores || patch.proveedores ? { proveedores: { ...model.proveedores, ...patch.proveedores } } : {}) };
+      unparsed = [];
+    }
+  }
+  if (!Object.keys(patch).length) {
+    const shown = text.length > 60 ? `${text.slice(0, 59)}…` : text;
+    await ask(ctx, s, `No entendí qué cambiar en «${shown}». Dímelo así: *la entrega es en Lurín*, *crédito a 45 días*, *sin enllante*, *contacto: Ana 987 654 321*.\n\n${proposalPrompt(s)}`);
+    return true;
+  }
+  const r = applyOrderPatch(s.answers, p, patch);
+  s.answers = r.answers;
+  s.proposal = r.proposal;
+  await save(ctx, s);
+  const note = unparsed.length ? `\n⚠️ No entendí: ${unparsed.map((u) => `«${u}»`).join(", ")}.` : "";
+  await ask(ctx, s, `${changedText(s.answers, r.changed)}${note}\n\n${proposalPrompt(s)}`);
+  return true;
 }
 
 /** Ítems de la sucursal `i` (todos sin sucursales). */
@@ -1203,7 +1394,10 @@ registerPendingHandler(OC_STEP, async (ctx, step, rawText) => {
     if (edit) return voiceOrderEdit(ctx, s, company, edit);
   }
 
-  // preguntas
+  // corrida O: pedido propuesto (sin sucursales)
+  if (s.proposal) return proposalAnswer(ctx, s, company, text);
+
+  // preguntas (pedidos por sucursal)
   const q = nextOrderQuestion(s.answers, s.qctx!);
   if (!q) {
     await finishOrder(ctx, s, company, "");
@@ -1446,6 +1640,8 @@ async function finishOrder(ctx: PortalContext, s: OcStep, company: Company, pref
     const a = allAnswers[i] ?? s.answers;
     root = withBranchProfile(root, part.sucursal ?? undefined, profileFromAnswers(branchProfile(root, part.sucursal ?? undefined), a));
   });
+  // corrida O: el pedido propuesto también recuerda el plazo (los pedidos por sucursal no cambian)
+  if (s.proposal && a0.plazoCreditoDias != null) root = { ...root, last: { ...root.last, plazoCreditoDias: a0.plazoCreditoDias } };
   await store.setOrderProfile(company.id, root as Record<string, unknown>);
   await store.updatePurchaseOrder(s.orderId, { status: OC_STATUS_DONE, opportunityId: opp.id, quoteNumber: s.quoteNumber });
 

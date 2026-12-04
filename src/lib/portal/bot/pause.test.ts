@@ -75,16 +75,17 @@ const lastBody = (out: OutboundMessage[]) => lastOut(out)?.body ?? "";
 const paused = async () => pausedOf(await portal.getPortalConversation(FRANK));
 /** Reglas del enrutador registradas en `messages` (filas kind "route"), en orden. */
 const rules = async () => (await prices.listMessages(FRANK, 500)).filter((m) => m.kind === "route").map((m) => m.routeRule);
-const ORDER_TO_FECHA = ["Av. Industrial 300, Lurín", "la misma", "Pedro Soto 999888777", "ninguna"];
-// corrida H: + observaciones del despacho (pie de los bloques de stock / proveedor)
-const ORDER_REST = ["20/11", "sí", "no", "cliente", "contado", "ninguna", "ninguna"];
-/** `oc roca 7788` hasta la pregunta de la fecha de entrega. */
+// corrida O: el pedido se propone entero; aquí se completa todo salvo el plazo (lo único que falta)
+const ORDER_TO_PLAZO = ["fiscal: Av. Industrial 300, Lurín; contacto: Pedro Soto 999888777; fecha: 20/11; con enllante; flete: cliente"];
+const ORDER_REST = ["contado", "generar así"];
+const PLAZO_PROMPT = "❓ *Falta:* plazo de crédito (días o contado).";
+/** `oc roca 7788` hasta que solo falta el plazo de crédito. */
 async function orderToFecha(): Promise<OcStep> {
   await say("oc roca 7788");
   await say("4 x Fenixway Valor 87 295/80R22.5");
   let out: OutboundMessage[] = [];
-  for (const a of ORDER_TO_FECHA) out = await say(a);
-  expect(lastBody(out)).toContain("Fecha de entrega?");
+  for (const a of ORDER_TO_PLAZO) out = await say(a);
+  expect(lastBody(out)).toContain(PLAZO_PROMPT);
   return (await getPending(portal, FRANK, new Date())) as OcStep;
 }
 
@@ -181,7 +182,7 @@ describe("precedencia del enrutador (P1-P5), caso por caso", () => {
     const reminderAt = bodies(out).findIndex((b) => b.startsWith("⏸"));
     expect(quoteAt).toBeGreaterThanOrEqual(0);
     expect(reminderAt).toBe(bodies(out).length - 1);
-    expect(lastBody(out)).toBe("⏸ Dejaste pendiente: pedido de la OC 7788 de E.T. LA ROCA (falta fecha de entrega).");
+    expect(lastBody(out)).toBe("⏸ Dejaste pendiente: pedido de la OC 7788 de E.T. LA ROCA (falta plazo de crédito).");
     expect((await rules()).at(-1)).toBe("2_medida");
     const pure = (text: string) => routeIntent({ text, state: "idle", isPortalUser: true, pendingPortalStep: { kind: "cita_fecha" } }).rule;
     expect(["11R22.5 x10", "Michelin 215/75R17.5", "295/80R22.5 a 254", "295/80R22.5 precio 480"].map(pure)).toEqual(["2_medida", "2_medida", "2_medida", "2_medida"]);
@@ -242,12 +243,13 @@ describe("interrupción de un pedido con una cotización y reanudación", () => 
     await say("Fenixway Valor 87 295/80R22.5 x4 para Transportes Beta");
     expect(await getPending(portal, FRANK, new Date())).toBeNull();
     const [p] = await paused();
-    expect(p).toMatchObject({ ref: "1", companyId: ids[RUC_ROCA], label: "pedido de la OC 7788 de E.T. LA ROCA", missing: "falta fecha de entrega" });
+    expect(p).toMatchObject({ ref: "1", companyId: ids[RUC_ROCA], label: "pedido de la OC 7788 de E.T. LA ROCA", missing: "falta plazo de crédito" });
     // con la cotización a medio armar no se puede retomar todavía (las respuestas irían al cotizador)
     expect(lastBody(await say(pressId("continuar 1", "Continuar")))).toContain("termínala (p. ej. *ok*)");
     await say("ok"); // el cotizador guarda la cotización (revisión): ya se puede
     const out = await say(pressId("continuar 1", "Continuar"));
-    expect(lastBody(out)).toBe("▶️ Retomo: pedido de la OC 7788 de E.T. LA ROCA.\n\n📅 Fecha de entrega? (p. ej. *20/11*, *viernes* o *48 h post OC*)");
+    expect(lastBody(out).startsWith("▶️ Retomo: pedido de la OC 7788 de E.T. LA ROCA.\n\n📋 *Pedido de la OC 7788*")).toBe(true);
+    expect(lastBody(out)).toContain(PLAZO_PROMPT);
     expect((await prices.getConversation(FRANK))?.step ?? "idle").toBe("idle");
     const step = (await getPending(portal, FRANK, new Date())) as OcStep;
     expect(step.orderId).toBe(before.orderId);
@@ -284,7 +286,7 @@ describe("orden de compra sin cotización previa", () => {
     await say("oc roca 7788");
     await say("4 x Fenixway Valor 87 295/80R22.5");
     let out: OutboundMessage[] = [];
-    for (const a of ["Av. Industrial 300, Lurín", "la misma", "igual", "ninguna", "20/11", "sí", "no", "cliente", "contado", "ninguna", "ninguna"]) out = await say(a);
+    for (const a of ["Av. Industrial 300, Lurín; contado", "generar así"]) out = await say(a);
     expect(out.some((m) => m.kind === "document")).toBe(true);
     expect(lastBody(out).split("\n").at(-1)).toBe("✅ Paso 7 de 7 con E.T. LA ROCA: pedido a Patricia generado (paso 5 omitido). Proceso completo.");
     const estado = lastBody(await say("estado roca"));
@@ -313,7 +315,7 @@ describe("varios procesos en pausa", () => {
     await say("4 x Fenixway Valor 87 295/80R22.5");
     let out = await say("cita zeta bus"); // un comando nuevo: el pedido pasa a pausa y se recuerda al final
     expect(bodies(out)[0]).toContain("¿Qué día y a qué hora es la cita con *TRANSPORTES ZETA BUS S.A.C.*?");
-    expect(lastBody(out)).toBe("⏸ Dejaste pendiente: pedido de la OC 7788 de E.T. LA ROCA (falta la dirección fiscal).");
+    expect(lastBody(out)).toBe("⏸ Dejaste pendiente: pedido de la OC 7788 de E.T. LA ROCA (faltan dirección fiscal, dirección de entrega, contacto, plazo de crédito).");
     out = await say("cotízame 4 llantas Fenixway Valor 87 295/80R22.5");
     expect(lastBody(out)).toBe("⏸ Dejaste pendiente: cita con TRANSPORTES ZETA BUS (falta día y hora).");
     expect((await paused()).map((p) => [p.ref, p.companyId])).toEqual([
@@ -322,7 +324,7 @@ describe("varios procesos en pausa", () => {
     ]);
     const hoy = lastBody(await say("hoy"));
     expect(hoy).toContain("*En pausa*");
-    expect(hoy).toContain("• *1.* pedido de la OC 7788 de E.T. LA ROCA (falta la dirección fiscal) · vence ");
+    expect(hoy).toContain("• *1.* pedido de la OC 7788 de E.T. LA ROCA (faltan dirección fiscal, dirección de entrega, contacto, plazo de crédito) · vence ");
     expect(hoy).toContain("• *2.* cita con TRANSPORTES ZETA BUS (falta día y hora) · vence ");
     expect(hoy).not.toContain("✅ Paso");
     await say("cancelar");
@@ -331,7 +333,7 @@ describe("varios procesos en pausa", () => {
     out = await say("15/12 10:00");
     expect(lastBody(out)).toContain("📅 Cita con *TRANSPORTES ZETA BUS S.A.C.*");
     out = await say("continuar roca");
-    expect(lastBody(out)).toContain("Dirección fiscal de *E.T. LA ROCA*?");
+    expect(lastBody(out)).toContain("❓ *Falta:* dirección fiscal");
     expect(await paused()).toEqual([]);
   });
 

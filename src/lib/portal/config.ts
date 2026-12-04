@@ -197,6 +197,23 @@ const OrdersSchema = z.looseObject({
     .prefault({}),
   supplierProviders: z.record(z.string(), z.string()).default({}),
   branchFileName: z.string().default("{Mes}{aa}- {Cliente} - Venta {Venta} {Sucursal} UBs {UBs}"),
+  /**
+   * Corrida O: valores por defecto del pedido propuesto (`oc`: "propón todo y confirma una vez"), cuando el cliente no
+   * tiene uno de su último pedido. Se muestran como "por defecto". null = sin valor por defecto (se pregunta). Agencia ""
+   * = sin agencia; observaciones "" = ninguna. `fechaEntregaDiasHabiles`: la fecha propuesta es ese día hábil siguiente
+   * (lun–vie, sin los feriados de `holidays`); 0 = sin fecha por defecto.
+   */
+  defaults: z
+    .object({
+      agencia: z.string().nullable().default(""),
+      enllante: z.enum(["SI", "NO"]).nullable().default("NO"),
+      marcado: z.enum(["SI", "NO"]).nullable().default("NO"),
+      flete: z.string().nullable().default("NO"),
+      observaciones: z.string().nullable().default(""),
+      observacionesDespacho: z.string().nullable().default(""),
+      fechaEntregaDiasHabiles: z.number().int().min(0).max(30).default(1),
+    })
+    .prefault({}),
 });
 
 export const PortalConfigSchema = z.looseObject({

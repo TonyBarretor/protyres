@@ -142,7 +142,9 @@
     "_comment": "Corrida H — pedido para Patricia. ownStock: cómo se llena el bloque de PRODUCTOS DE TERCEROS de un producto de stock propio (almacén San Luis; Arriola, Frutales y Lurín son almacenes de un proveedor). supplierProviders: proveedor de la lista de contactos -> proveedor del cotizador. branchFileName: nombre del Excel de un pedido por sucursal (Prosegur).",
     "ownStock": { "proveedor": "STOCK 360PT", "contacto": "PATRICIA", "telefono": "", "email": "-", "precioCompra": 0, "pago": "contado", "entrega": "SAN LUIS STOCK", "warehouse": "SAN LUIS" },
     "supplierProviders": { "JCH LLANTAS": "JCH", "STEELS Y ASOCIADOS": "Steel" },
-    "branchFileName": "{Mes}{aa}- {Cliente} - Venta {Venta} {Sucursal} UBs {UBs}"
+    "branchFileName": "{Mes}{aa}- {Cliente} - Venta {Venta} {Sucursal} UBs {UBs}",
+    "_defaults": "Corrida O — pedido propuesto (oc): valor por defecto de cada campo cuando el cliente no tiene uno de su último pedido; se muestra como «por defecto». null = sin defecto (se pregunta). agencia \"\" = sin agencia; observaciones \"\" = ninguna; fechaEntregaDiasHabiles = n-ésimo día hábil siguiente (sin feriados de holidays).",
+    "defaults": { "agencia": "", "enllante": "NO", "marcado": "NO", "flete": "NO", "observaciones": "", "observacionesDespacho": "", "fechaEntregaDiasHabiles": 1 }
   },
   "match": {
     "_comment": "Corrida K — Match Venta. Match % (estimado) = encaje × pesos.encaje + volumen × pesos.volumen + historial × pesos.historial (+ puntos de la aplicación, sin excluir), tope 100. Encaje: unidades de la flota con esa medida probable / unidades. Volumen: llantas en piso en la medida / disponible de la medida (tope 1; con menos de minLlantasVolumen llantas vale 0). Historial: compró la medida (ventas reales, cliente final en leasing) / cliente de otras medidas / no cliente. Tras cambiar algo: npm run portal:recalc-match.",

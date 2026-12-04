@@ -37,6 +37,9 @@
  *   @empresa-prueba <RUC> <razón social>
  *                                crea en la copia de datos una empresa inventada como lo hace el import del padrón MTC
  *                                (upsertCompanies; la razón social es dato de terceros: HTML, instrucciones…), sin dueño
+ *   @sunat-prueba <RUC> <dirección>[ | <local anexo> | …]
+ *                                corrida O: domicilio fiscal de SUNAT inventado (y locales anexos, separados por |) para un
+ *                                RUC de la copia, como `npm run portal:import-sunat` (el pedido de `oc` lo propone)
  *   @flota-prueba <RUC> <placa> <marca> <año> <llantas>
  *                                corrida J: un vehículo inventado en la flota de esa empresa (copia de datos), para ver el
  *                                contraste de la placa de una cotización con el padrón
@@ -724,6 +727,20 @@ async function main() {
     } else thrown.push("@empresa-prueba solo sobre la copia de datos (sin --db ni --persist)");
   };
 
+  /** @sunat-prueba <RUC> <dirección>[ | <local> …]: domicilio fiscal y locales anexos de SUNAT inventados (copia de datos). */
+  const testSunat = async (ruc: string, parts: string[]) => {
+    if (!args.pgTest && (args.db || args.persist)) {
+      thrown.push("@sunat-prueba solo sobre la copia de datos (sin --db ni --persist)");
+      return;
+    }
+    const [direccion, ...locales] = parts;
+    const fecha = new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" });
+    const nada = { tipoVia: null, nombreVia: null, tipoZona: null, nombreZona: null, numero: null, interior: null, lote: null, dpto: null, manzana: null, kilometro: null };
+    await portal.upsertSunat([{ ruc, encontrado: true, razonSocial: null, estado: "ACTIVO", condicion: "HABIDO", ubigeo: "150103", departamento: "LIMA", provincia: "LIMA", distrito: "ATE", direccion, piezas: nada, anexos: locales.length, fecha }]);
+    await portal.replaceSunatLocales([ruc], locales.map((l) => ({ ruc, ubigeo: null, departamento: "LIMA", provincia: "LIMA", distrito: null, direccion: l, piezas: nada, fecha })));
+    console.log(`🏛️ SUNAT de prueba ${ruc}: ${direccion}${locales.length ? ` (+${locales.length} locales anexos)` : ""}`);
+  };
+
   /** @flota-prueba <RUC> <placa> <marca> <año> <llantas>: un vehículo inventado en la flota de esa empresa (copia de datos). */
   const testVehicle = async (ruc: string, placa: string, marca: string, anio: number, llantas: number) => {
     if (!args.pgTest && (args.db || args.persist)) {
@@ -880,6 +897,8 @@ async function main() {
     if (pausa) return pause(Number(pausa[1]));
     const empresa = line.match(/^@empresa-prueba\s+(\d{11})\s+(\S.*)$/);
     if (empresa) return testCompany(empresa[1], empresa[2].trim());
+    const sunat = line.match(/^@sunat-prueba\s+(\d{11})\s+(\S.*)$/);
+    if (sunat) return testSunat(sunat[1], sunat[2].split("|").map((x) => x.trim()).filter(Boolean));
     const flota = line.match(/^@flota-prueba\s+(\d{11})\s+(\S+)\s+(\S+)\s+(\d{4})\s+(\d{1,2})\s*$/);
     if (flota) return testVehicle(flota[1], flota[2], flota[3], Number(flota[4]), Number(flota[5]));
     const stock = line.match(/^@stock-prueba\s+(\S+)\s+(\S+)\s+(\S+)\s+(.+?)\s+(\d+)\s+(\d+)(?:\s+reserva\s+(\d+))?\s*$/i);
