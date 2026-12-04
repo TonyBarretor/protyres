@@ -127,7 +127,10 @@
     "recordatorioDias": 5,
     "envioDirecto": false,
     "asunto": "3 minutos para ayudarnos a atenderlo mejor",
-    "asuntoRecordatorio": "Recordatorio: 3 minutos para ayudarnos a atenderlo mejor"
+    "asuntoRecordatorio": "Recordatorio: 3 minutos para ayudarnos a atenderlo mejor",
+    "_commentFirma": "Cargo en la firma de la invitación (el usuario del portal no tiene cargo): cargoPorUsuario (WhatsApp del usuario, solo dígitos) manda; si no, cargoPorRol. El texto se puede editar en la página antes de copiar.",
+    "cargoPorRol": { "vendedor": "Asesor comercial", "supervisor": "Jefe comercial", "admin": "Gerente comercial" },
+    "cargoPorUsuario": {}
   },
   "resultados": {
     "_comment": "minSegmento: con menos respuestas completas en un segmento no se muestran porcentajes ('muestra insuficiente (n)'). Zonas del cuadro importancia/desempeño: importancia >= corteImportancia y nota >= corteNota.",

@@ -5,7 +5,7 @@
  *  1. Mensaje reenviado -> passthrough (pedido o lista de un tercero: lo maneja el cotizador).
  *  2. Comando explícito del portal al inicio (`portal`, `empresa …`, `asignarme …`, `contacto …`, `hoy`, `ayuda portal`,
  *     `cita …`, `oc …`, `avance`, `prepropuesta …`, `aprende X = Y`, `mejores`, `ultima venta …`, `cliente final …`,
- *     `nueva empresa …`) -> portal_command, en
+ *     `nueva empresa …`, `encuesta …`, `encuestas`) -> portal_command, en
  *     cualquier paso del cotizador.
  *     Un número que no está en `users` solo entra con `portal` (que le dice que no está registrado).
  *  3. `cancelar` (y sinónimos) -> passthrough: el cotizador cancela; quien llama limpia además el paso del portal.
@@ -119,7 +119,7 @@ export interface ClassifyInput {
 
 // ── comandos explícitos del portal ──
 
-export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion";
+export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion" | "encuesta" | "encuestas";
 
 interface CommandSpec {
   name: PortalCommandName;
@@ -182,6 +182,9 @@ const COMMANDS: CommandSpec[] = [
   { name: "oc", re: /^oc(?:\s+\S|$)/, acceptsMedia: true },
   // corrida K: antes que `avance` (que se queda con todo lo que empieza así)
   { name: "avance_match", re: /^(?:avance|como\s+voy)\s+(?:de\s+|del\s+|con\s+(?:el\s+)?)?match(?:\s+venta)?$/ },
+  // corrida N: avance de la encuesta de valor (antes que `avance`) y el enlace personal de una empresa para reenviar
+  { name: "encuestas", re: /^(?:encuestas|(?:avance|como\s+voy)\s+(?:de\s+|con\s+)?(?:las?\s+)?encuestas?(?:\s+de\s+valor)?)$/ },
+  { name: "encuesta", re: /^encuesta\s+\S/ },
   { name: "avance", re: /^avance(?:\s+\S.*)?$/ },
   { name: "prepropuesta", re: /^pre\s?propuesta(?:\s+\S|$)/ },
   { name: "aprende", re: /^aprende\s+\S/ },
@@ -234,6 +237,8 @@ const RAW_HEAD: Record<PortalCommandName, RegExp> = {
   prioridad: /^[¿¡\s]*(?:(?:marcar|marca|m[aá]rcale|poner|pon|p[oó]nle|dar|d[aá]le)\s+(?:como\s+|en\s+)?(?:la\s+)?)?prioridad(?![\p{L}\d])/iu,
   quitar_prioridad: /^[¿¡\s]*(?:quitar|quita|qu[ií]tale|quitarle|sacar|saca|s[aá]cale|desmarcar|desmarca)\s+(?:la\s+|de\s+)?prioridad(?![\p{L}\d])/iu,
   avance_match: /^[\s\S]*$/,
+  encuestas: /^[\s\S]*$/,
+  encuesta: /^encuesta(?:\s+de\s+valor)?(?:\s+(?:para|a|al)(?![\p{L}\d]))?/iu,
   direccion:
     /^[¿¡\s]*(?:(?:la\s+)?direcci[oó]n(?:es)?(?:\s+(?:de|del))?(?:\s+(?:la\s+)?empresa)?|(?:d[oó]nde|ad[oó]nde)\s+(?:queda|quedan|se\s+ubica|est[aá]\s+ubicad[ao])|c[oó]mo\s+llego\s+(?:a|al|donde)|ubicaci[oó]n\s+del?)(?![\p{L}\d])/iu,
 };

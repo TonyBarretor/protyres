@@ -41,6 +41,12 @@ const ValorConfigSchema = z.object({
     envioDirecto: z.boolean(),
     asunto: z.string().min(1),
     asuntoRecordatorio: z.string().min(1),
+    /**
+     * Firma de la invitación (PortalUser no tiene cargo): `cargoPorUsuario` (WhatsApp del usuario, solo dígitos -> cargo)
+     * manda; si no, `cargoPorRol`. Opcionales: sin ellos, "Asesor comercial".
+     */
+    cargoPorRol: z.record(z.string(), z.string().min(1)).default({}),
+    cargoPorUsuario: z.record(z.string(), z.string().min(1)).default({}),
   }),
   resultados: z.object({
     minSegmento: z.number().int().min(1).max(100),

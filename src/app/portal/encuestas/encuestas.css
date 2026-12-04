@@ -1,0 +1,91 @@
+/* Corrida N — /portal/encuestas: pestañas (enc-) e Invitaciones (inv-). Usable a 390 px sin desplazamiento horizontal. */
+.enc-tabs { display: flex; gap: 0.25rem; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 0.4rem; }
+.enc-tabs a {
+  padding: 0.45rem 0.8rem;
+  border-radius: 8px;
+  text-decoration: none;
+  color: var(--muted);
+  font-weight: 600;
+}
+.enc-tabs a:hover { background: var(--surface); color: var(--ink); }
+.enc-tabs a[aria-current="page"] { background: var(--ink); color: #fff; }
+
+.inv-wrap { display: grid; gap: 1rem; min-width: 0; }
+.inv-card { display: grid; gap: 0.6rem; min-width: 0; }
+.inv-card h3 { margin: 0; }
+.inv-card.inv-off { border-color: #f3dc8a; }
+.inv-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.inv-input,
+.inv-text {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.5rem 0.6rem;
+  background: var(--surface);
+}
+.inv-text { font-size: 0.9rem; line-height: 1.45; resize: vertical; }
+.inv-warn { margin: 0; }
+.inv-steps { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.15rem; }
+.inv-status { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.3rem; }
+.inv-file { max-width: 100%; }
+
+.inv-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.55rem 0.8rem;
+  background: var(--accent-soft);
+  border: 1px solid #f3dc8a;
+  border-radius: var(--radius);
+}
+.inv-check { display: inline-flex; gap: 0.5rem; align-items: center; cursor: pointer; min-height: 32px; }
+.inv-check input { width: 20px; height: 20px; flex: none; accent-color: var(--ink); }
+
+.inv-lists { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.inv-lists a { padding: 0.35rem 0.7rem; border: 1px solid var(--line); border-radius: 999px; text-decoration: none; color: var(--ink); background: var(--surface); font-size: 0.9rem; }
+.inv-lists a[aria-current="page"] { background: var(--accent); border-color: var(--accent); font-weight: 600; }
+
+.inv-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem; align-items: end; }
+.inv-filters select,
+.inv-filters input { width: 100%; box-sizing: border-box; min-height: 36px; font: inherit; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0.3rem 0.5rem; background: var(--surface); }
+
+.inv-list { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.6rem; }
+.inv-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.35rem 0.75rem;
+  padding: 0.7rem 0.8rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+.inv-row-on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.inv-row-head { min-width: 0; }
+.inv-name { font-weight: 600; overflow-wrap: anywhere; }
+.inv-meta,
+.inv-contacts,
+.inv-row .inv-actions { grid-column: 1 / -1; min-width: 0; }
+.inv-contacts { display: grid; gap: 0.2rem; }
+.inv-contact { display: flex; flex-wrap: wrap; gap: 0.15rem 0.6rem; }
+.inv-mail { overflow-wrap: anywhere; color: var(--muted); }
+.inv-wa { background: #e8f8ee; border-color: #abefc6; color: var(--ok); }
+.inv-sin { max-height: 320px; overflow-y: auto; margin: 0; padding-left: 1.1rem; }
+
+.inv-st { align-self: start; font-size: 0.78rem; font-weight: 600; padding: 0.15rem 0.5rem; border-radius: 999px; white-space: nowrap; border: 1px solid var(--line); }
+.inv-st-none { color: var(--muted); background: var(--bg); }
+.inv-st-inv { color: var(--cold); background: var(--cold-bg); border-color: #b2ccff; }
+.inv-st-open { color: var(--warm); background: var(--warm-bg); border-color: #f3dc8a; }
+.inv-st-part { color: var(--hot); background: var(--hot-bg); border-color: #f9c8b2; }
+.inv-st-done { color: var(--ok); background: #ecfdf3; border-color: #abefc6; }
+
+@media (min-width: 900px) {
+  .inv-row { grid-template-columns: minmax(0, 2fr) auto minmax(0, 2fr); }
+  .inv-meta { grid-column: 1 / 2; }
+  .inv-contacts { grid-column: 3 / 4; grid-row: 1 / 3; }
+}

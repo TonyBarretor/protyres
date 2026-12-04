@@ -39,6 +39,7 @@
     "portal:stock": "tsx --tsconfig tsconfig.cli.json src/cli/portal-stock.ts",
     "portal:cerrar-sesiones": "tsx --tsconfig tsconfig.cli.json src/cli/portal-cerrar-sesiones.ts",
     "portal:recalc-match": "tsx --tsconfig tsconfig.cli.json src/cli/portal-recalc-match.ts",
+    "portal:import-contactos": "tsx --tsconfig tsconfig.cli.json src/cli/portal-import-contactos.ts",
     "match:analisis-flotas": "tsx --tsconfig tsconfig.cli.json src/cli/match-analisis-flotas.ts",
     "match:equivalencias": "tsx --tsconfig tsconfig.cli.json src/cli/match-equivalencias.ts"
   },
