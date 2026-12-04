@@ -118,6 +118,12 @@ async function repoScenario(s: PortalStore, trace: (label: string, v: unknown) =
   trace("inv.listA", await s.listValueInvites({ companyIds: [A] }));
   trace("inv.listNone", await s.listValueInvites({ companyIds: [] }));
 
+  // ── agrupado por temas (resultados) ──
+  trace("themes.none", await s.getValueThemes("k1"));
+  trace("themes.save", await s.saveValueThemes({ key: "k1", data: { temas: [{ tema: "Stock", ids: [1, 2] }] }, createdBy: frank.id, at: at(50) }));
+  trace("themes.replace", await s.saveValueThemes({ key: "k1", data: { temas: [] }, at: at(51) }));
+  trace("themes.get", await s.getValueThemes("k1"));
+
   // ── lo que falla, al final ──
   trace("link.dupFails", await s.createValueLink({ companyId: B, tokenHash: "b".repeat(64), version: 9 }).then(() => "creó", () => "lanzó"));
   trace("resp.dupFails", await s.createValueResponse({ origen: "general", respondentHash: "h1" }).then(() => "creó", () => "lanzó"));
