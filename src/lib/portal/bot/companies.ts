@@ -17,6 +17,12 @@ import { clearPending, setPending, type ChooseCompanyStep, type CompanyNotFoundS
 
 export const MAX_OPTIONS = 5;
 
+/** Corrida O: las empresas del vendedor que escribe van primero (orden estable: el resto, como venía). */
+function ownFirst(rows: Company[], ownerUserId: number | null): Company[] {
+  if (ownerUserId === null) return rows;
+  return [...rows.filter((c) => c.ownerUserId === ownerUserId), ...rows.filter((c) => c.ownerUserId !== ownerUserId)];
+}
+
 /** Terminaciones societarias que no cuentan al buscar: S.A.C., S.A., E.I.R.L., S.R.L., SAC, EIRL... */
 const LEGAL_SUFFIX = /[\s,]+(?:s\.?\s?a\.?\s?c\.?(?:\s?s\.?)?|s\.?\s?a\.?\s?a\.?|s\.?\s?a\.?|e\.?\s?i\.?\s?r\.?\s?l\.?|s\.?\s?r\.?\s?l\.?|ltda\.?|sociedad\s+an[oó]nima(?:\s+cerrada)?)\s*$/i;
 
@@ -35,9 +41,10 @@ export function shortName(name: string): string {
 /**
  * Empresas para `q`: RUC de 11 dígitos -> esa; dígitos -> RUC que empieza así; texto -> razón social que lo contiene
  * (sin tildes ni terminación societaria). Si una coincide exactamente con el nombre buscado, solo esa.
- * Orden: más unidades primero. Devuelve hasta `limit` y el total.
+ * Orden: las del vendedor `ownerUserId` primero (corrida O), luego más unidades. Devuelve hasta `limit` y el total.
  */
-export async function findCompanies(store: PortalStore, q: string, limit = MAX_OPTIONS): Promise<{ rows: Company[]; total: number }> {
+export async function findCompanies(store: PortalStore, q: string, limit = MAX_OPTIONS, opts: { ownerUserId?: number | null } = {}): Promise<{ rows: Company[]; total: number }> {
+  const ownerUserId = opts.ownerUserId ?? null;
   const query = q.trim();
   if (!query) return { rows: [], total: 0 };
   const digitsOnly = query.replace(/[\s.-]/g, "");
@@ -47,7 +54,7 @@ export async function findCompanies(store: PortalStore, q: string, limit = MAX_O
   }
   if (/^\d{3,10}$/.test(digitsOnly)) {
     const r = await store.searchCompanies({ q: digitsOnly, pageSize: limit });
-    return { rows: r.rows, total: r.total };
+    return { rows: ownFirst(r.rows, ownerUserId), total: r.total };
   }
   const key = companyKey(query);
   if (!key) return { rows: [], total: 0 };
@@ -71,7 +78,7 @@ export async function findCompanies(store: PortalStore, q: string, limit = MAX_O
   }
   const exact = rows.filter((c) => companyKey(c.razonSocial).replace(/ /g, "") === key.replace(/ /g, ""));
   if (exact.length === 1) return { rows: exact, total: 1 };
-  return { rows: rows.slice(0, limit), total };
+  return { rows: ownFirst(rows, ownerUserId).slice(0, limit), total };
 }
 
 const STOP = new Set(["para", "que", "con", "los", "las", "del", "una", "uno", "por", "como", "pero", "hoy", "ayer", "manana", "esta", "este", "todo", "bien", "hola", "gracias", "buenos", "dias", "tardes", "noches", "favor", "ellos", "ella", "quiere", "quieren", "dijo", "dice"]);
@@ -182,6 +189,11 @@ export interface ResolveOptions {
    * crearla o encontrarla sigue `action` con `args` sin perder lo que ya se dio.
    */
   offerCreate?: boolean;
+  /**
+   * Corrida O: las empresas del vendedor que escribe van primero en la lista y, si de varias coincidencias solo una es
+   * suya, se toma esa (una OC llega de un cliente suyo: "OC 5915 PRISMA" con dos PRISMA en el padrón).
+   */
+  preferOwn?: boolean;
 }
 
 /** Corrida J: botones cuando la empresa no está en el padrón (id = el texto equivalente). */
@@ -227,7 +239,14 @@ export async function resolveCompany(ctx: PortalContext, query: string, action: 
     await ctx.reply(`${note}¿Qué empresa? Escribe el nombre o el RUC.`);
     return null;
   }
-  const { rows, total } = await findCompanies(ctx.store, q, LIST_ROWS_MAX);
+  const { rows, total } = await findCompanies(ctx.store, q, LIST_ROWS_MAX, opts.preferOwn ? { ownerUserId: ctx.user.id } : {});
+  if (opts.preferOwn && rows.length > 1) {
+    const own = rows.filter((c) => c.ownerUserId === ctx.user.id);
+    if (own.length === 1 && (total <= rows.length || total <= LIST_ROWS_MAX)) {
+      await clearPending(ctx.store, ctx.from);
+      return own[0];
+    }
+  }
   if (rows.length === 0) {
     if (opts.offerCreate) {
       const step: Omit<CompanyNotFoundStep, "createdAt"> = { kind: "company_not_found", action, args, query: q };

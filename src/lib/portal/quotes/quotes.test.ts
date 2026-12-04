@@ -209,6 +209,22 @@ describe("cotización enlazada", () => {
     expect((await portal.getOpenOpportunity(andesId, frank.id))?.quoteNumber).toBe("COT-0002");
   });
 
+  it("corrida O: dos PRISMA en el padrón y una es del vendedor: propone esa (y *enlazar* la toma sin lista)", async () => {
+    const r = await portal.upsertCompanies([
+      { ruc: "20999000301", razonSocial: "TECNOLOGIAS ECOLOGICAS PRISMA SAC", unidades: 336 },
+      { ruc: "20999000302", razonSocial: "PRISMA CONTRATISTAS GENERALES S.A.C.", unidades: 17 },
+    ]);
+    await portal.setOwner(r.ids["20999000301"]!, frank.id);
+    const h = await harness(portal);
+    await h.say("Michelin 11R22.5 XZE2+ x4 para Prisma");
+    const out = await h.say("ok");
+    expect(out.at(-1)).toContain("*TECNOLOGIAS ECOLOGICAS PRISMA SAC*");
+    const { ctx, replies } = ctxFor(portal, frank);
+    expect(await confirmQuoteLink(ctx, "")).toBe(true);
+    expect(replies.join("\n")).not.toMatch(/Encontré \d+ empresas/);
+    expect((await portal.getOpenOpportunity(r.ids["20999000301"]!, frank.id))?.quoteNumber).toBe("COT-0001");
+  });
+
   it("enlazar con otro número no enlaza; la propuesta vence a las 2 horas", async () => {
     const h = await harness(portal);
     await h.say(REQ_NAME);

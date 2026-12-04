@@ -251,6 +251,36 @@ export function parseOcLoose(args: string): { empresa: string; numero: string | 
   return { empresa: args.trim(), numero: null, rest: "" };
 }
 
+/**
+ * Corrida O: número de la orden en cualquier posición ("5915 prisma", "prisma 5915", "2359-2026 logística intermodal",
+ * "n° 5915 prisma", voz: "5915, Prisma."). Es número: un token con 5 o más dígitos; o con algún dígito tras `oc` / `n°` /
+ * `nro` / `#`; o solo dígitos (con - o /) de 3 o más al inicio o al final. Un RUC de 11 dígitos nunca es el número. El
+ * resto es la empresa. En producción "OC 5915 PRISMA" buscaba «5915 PRISMA» en el padrón (4 dígitos al inicio no
+ * contaban). Quien llama comprueba antes que el texto entero no sea una razón social con número ("expreso 2000").
+ */
+export function parseOcCommand(args: string): { empresa: string; numero: string | null } {
+  const toks = args.trim().replace(/\s+/g, " ").split(" ").filter(Boolean);
+  const clean = (t: string) => t.replace(/[,;.:!?]+$/, "").replace(/^#/, "");
+  const isNumber = (i: number, strong: boolean): boolean => {
+    const tok = clean(toks[i] ?? "");
+    if (/^\d{11}$/.test(tok) || !/^[A-Za-z0-9][\w/-]*$/.test(tok) || OC_KEYWORD.test(tok)) return false;
+    const nd = (tok.match(/\d/g) ?? []).length;
+    if (strong) return nd >= 5 || (i > 0 && OC_KEYWORD.test(clean(toks[i - 1]!)) && nd >= 1);
+    return /^\d[\d/-]*$/.test(tok) && nd >= 3 && (i === 0 || i === toks.length - 1 || (i === 1 && OC_KEYWORD.test(clean(toks[0]!))));
+  };
+  let at = toks.findIndex((_, i) => isNumber(i, true));
+  if (at < 0) at = toks.findIndex((_, i) => isNumber(i, false));
+  if (at < 0 || toks.length < 2) return { empresa: args.trim().replace(/[,;.:!?]+$/, ""), numero: null };
+  const numero = clean(toks[at]!);
+  const rest = toks.filter((_, i) => i !== at && !(i === at - 1 && OC_KEYWORD.test(clean(toks[i]!))));
+  const empresa = rest
+    .join(" ")
+    .replace(/^[\s,;.:]+|[\s,;.:!?]+$/g, "")
+    .replace(/^(?:de|del|para|a|al)\s+/i, "")
+    .trim();
+  return empresa ? { empresa, numero } : { empresa: args.trim(), numero: null };
+}
+
 /** "roca 7788" -> empresa "roca", número "7788" (el comando lo usa solo si "roca 7788" no es una empresa). */
 export function splitTrailingNumber(t: string): { empresa: string; numero: string } | null {
   const m = t.match(/^(.+?)[\s,]+#?([A-Za-z0-9][\w/-]*\d[\w/-]*)$/);
@@ -639,12 +669,9 @@ async function startOrder(ctx: PortalContext, company: Company, args: OcArgs): P
 registerCompanyAction("oc", (ctx, company, args) => startOrder(ctx, company, args as unknown as OcArgs));
 
 registerPortalCommand("oc", async (ctx, args) => {
-  let p = parseOcArgs(args);
-  if (!p.numero) {
-    // número corto al final ("oc roca 7788"): es el n° de OC si el texto entero no es una empresa ("expreso 2000")
-    const alt = splitTrailingNumber(p.empresa);
-    if (alt && /^\D/.test(p.empresa) && (await findCompanies(ctx.store, p.empresa)).total === 0) p = alt;
-  }
+  // corrida O: el número de la orden en cualquier posición, salvo que el texto entero sea una empresa ("expreso 2000")
+  let p = parseOcCommand(args);
+  if (p.numero && (await findCompanies(ctx.store, args.trim())).total > 0) p = { empresa: args.trim(), numero: null };
   let note = "";
   if (p.empresa && (await findCompanies(ctx.store, p.empresa)).total === 0) {
     // texto de más: número en cualquier parte y empresa al inicio de lo que queda; lo que sobra se dice en una línea
@@ -654,6 +681,11 @@ registerPortalCommand("oc", async (ctx, args) => {
       p = { empresa: split.query, numero: loose.numero ?? p.numero };
       note = unusedNote([split.rest, loose.rest].filter(Boolean).join(" "));
     }
+  }
+  if (p.empresa && /\d/.test(p.empresa) && !/^\d{11}$/.test(p.empresa.replace(/[\s.-]/g, "")) && (await findCompanies(ctx.store, p.empresa)).total === 0) {
+    // sin resultados: otra vez sin los números ("5915 2 prisma" -> "prisma")
+    const sinNumeros = p.empresa.replace(/(?:^|\s)[#n°º.]*[\d/-]+(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
+    if (sinNumeros && (await findCompanies(ctx.store, sinNumeros)).total > 0) p = { ...p, empresa: sinNumeros };
   }
   if (!p.empresa) {
     await ctx.reply(OC_USAGE);
@@ -666,7 +698,7 @@ registerPortalCommand("oc", async (ctx, args) => {
   }
   const a: OcArgs = { numero: p.numero, media: mediaOf(ctx), ...(note ? { note } : {}) };
   // corrida J: si no está en el padrón, *Crear empresa nueva* / *Buscar otra vez* y la OC sigue con la empresa elegida
-  const company = await resolveCompany(ctx, p.empresa, "oc", a as unknown as Record<string, unknown>, { note, offerCreate: true });
+  const company = await resolveCompany(ctx, p.empresa, "oc", a as unknown as Record<string, unknown>, { note, offerCreate: true, preferOwn: true });
   if (company) await startOrder(ctx, company, a);
 });
 

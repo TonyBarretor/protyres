@@ -185,14 +185,19 @@ export async function companyByRuc(store: PortalStore, rucs: string[]): Promise<
   return found.length === 1 ? found[0] : null;
 }
 
-/** Candidata por nombre (para preguntar): una coincidencia exacta sin S.A.C./tildes, o un único resultado. */
-async function companyByName(store: PortalStore, name: string | undefined): Promise<Company | null> {
+/**
+ * Candidata por nombre (para preguntar): una coincidencia exacta sin S.A.C./tildes, o un único resultado, o (corrida O)
+ * la única del vendedor entre pocas ("para Prisma" con dos PRISMA en el padrón y una suya).
+ */
+async function companyByName(store: PortalStore, name: string | undefined, userId: number): Promise<Company | null> {
   const key = name ? companyKey(name) : "";
   if (key.length < 3) return null;
-  const { rows, total } = await findCompanies(store, name!, 5);
+  const { rows, total } = await findCompanies(store, name!, 5, { ownerUserId: userId });
   const exact = rows.filter((c) => companyKey(c.razonSocial) === key);
   if (exact.length === 1) return exact[0];
   if (exact.length === 0 && total === 1 && key.length >= 5) return rows[0];
+  const own = rows.filter((c) => c.ownerUserId === userId);
+  if (exact.length === 0 && own.length === 1 && total <= rows.length) return own[0];
   return null;
 }
 
@@ -285,7 +290,7 @@ export async function linkQuoteToPortal(input: LinkQuoteInput): Promise<LinkOutc
       return "linked" as const;
     }
 
-    const candidate = await companyByName(store, q.customer.company || q.customer.name);
+    const candidate = await companyByName(store, q.customer.company || q.customer.name, user.id);
     if (!candidate) {
       // corrida J: el cliente no está en el portal; *Enlazar* lo busca otra vez u ofrece crearlo
       const rucs = rucsIn(q.requestText, q.customer.ref);

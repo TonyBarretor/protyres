@@ -13,7 +13,7 @@ registerPortalCommand("enlazar", async (ctx, args) => {
   const step = await getLinkStep(ctx.store, ctx.from, ctx.now);
   const typed = args.trim();
   if (step && step.companyId === null && (!typed || quoteNumberMatches(step.quoteNumber, typed))) {
-    const company = await resolveCompany(ctx, step.query || step.ruc || step.razonSocial, "enlazar", {}, { offerCreate: true });
+    const company = await resolveCompany(ctx, step.query || step.ruc || step.razonSocial, "enlazar", {}, { offerCreate: true, preferOwn: true });
     if (company) await linkStepTo(ctx, step, company);
     return;
   }
