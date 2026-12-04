@@ -1,0 +1,1186 @@
+{
+ "_comment": "Excel del pedido de ANDES (OC 4500123, cotización 032) generado con el flujo de preguntas una por una del código base 4ae92a4 (corrida O), el 11/11/2026. Datos inventados.",
+ "fileName": "Pedido ATC - TRANSPORTES ANDES DEL PERU - 11-11-2026.xlsx",
+ "cells": {
+  "C2": {
+   "v": "FORMATO PEDIDO ATC´S"
+  },
+  "D2": {
+   "v": "FORMATO PEDIDO ATC´S"
+  },
+  "E2": {
+   "v": "FORMATO PEDIDO ATC´S"
+  },
+  "F2": {
+   "v": "FORMATO PEDIDO ATC´S"
+  },
+  "G2": {
+   "v": "FORMATO PEDIDO ATC´S"
+  },
+  "H2": {
+   "v": "FORMATO PEDIDO ATC´S"
+  },
+  "I2": {
+   "v": "FORMATO PEDIDO ATC´S"
+  },
+  "J2": {
+   "v": "FORMATO PEDIDO ATC´S"
+  },
+  "C3": {
+   "v": "FORMATO PEDIDO ATC´S"
+  },
+  "D3": {
+   "v": "FORMATO PEDIDO ATC´S"
+  },
+  "E3": {
+   "v": "FORMATO PEDIDO ATC´S"
+  },
+  "F3": {
+   "v": "FORMATO PEDIDO ATC´S"
+  },
+  "G3": {
+   "v": "FORMATO PEDIDO ATC´S"
+  },
+  "H3": {
+   "v": "FORMATO PEDIDO ATC´S"
+  },
+  "I3": {
+   "v": "FORMATO PEDIDO ATC´S"
+  },
+  "J3": {
+   "v": "FORMATO PEDIDO ATC´S"
+  },
+  "C4": {
+   "v": "FECHA"
+  },
+  "D4": {
+   "v": "FECHA"
+  },
+  "E4": {
+   "v": "FECHA"
+  },
+  "F4": {
+   "v": "FECHA"
+  },
+  "G4": {
+   "v": "2026-11-11T00:00:00.000Z",
+   "fmt": "mm-dd-yy"
+  },
+  "H4": {
+   "v": "2026-11-11T00:00:00.000Z"
+  },
+  "I4": {
+   "v": "2026-11-11T00:00:00.000Z"
+  },
+  "J4": {
+   "v": "2026-11-11T00:00:00.000Z"
+  },
+  "C5": {
+   "v": "ATC"
+  },
+  "D5": {
+   "v": "ATC"
+  },
+  "E5": {
+   "v": "ATC"
+  },
+  "F5": {
+   "v": "ATC"
+  },
+  "G5": {
+   "v": "Frank Rodríguez"
+  },
+  "H5": {
+   "v": "Frank Rodríguez"
+  },
+  "I5": {
+   "v": "Frank Rodríguez"
+  },
+  "J5": {
+   "v": "Frank Rodríguez"
+  },
+  "C6": {
+   "v": "RAZON SOCIAL"
+  },
+  "D6": {
+   "v": "RAZON SOCIAL"
+  },
+  "E6": {
+   "v": "RAZON SOCIAL"
+  },
+  "F6": {
+   "v": "RAZON SOCIAL"
+  },
+  "G6": {
+   "v": "TRANSPORTES ANDES DEL PERU S.A.C."
+  },
+  "H6": {
+   "v": "TRANSPORTES ANDES DEL PERU S.A.C."
+  },
+  "I6": {
+   "v": "TRANSPORTES ANDES DEL PERU S.A.C."
+  },
+  "J6": {
+   "v": "TRANSPORTES ANDES DEL PERU S.A.C."
+  },
+  "C7": {
+   "v": "RUC"
+  },
+  "D7": {
+   "v": "RUC"
+  },
+  "E7": {
+   "v": "RUC"
+  },
+  "F7": {
+   "v": "RUC"
+  },
+  "G7": {
+   "v": 20999000011
+  },
+  "H7": {
+   "v": 20999000011
+  },
+  "I7": {
+   "v": 20999000011
+  },
+  "J7": {
+   "v": 20999000011
+  },
+  "C8": {
+   "v": "DIRECCION FISCAL"
+  },
+  "D8": {
+   "v": "DIRECCION FISCAL"
+  },
+  "E8": {
+   "v": "DIRECCION FISCAL"
+  },
+  "F8": {
+   "v": "DIRECCION FISCAL"
+  },
+  "G8": {
+   "v": "Av. Los Andes 450, Ate"
+  },
+  "H8": {
+   "v": "Av. Los Andes 450, Ate"
+  },
+  "I8": {
+   "v": "Av. Los Andes 450, Ate"
+  },
+  "J8": {
+   "v": "Av. Los Andes 450, Ate"
+  },
+  "C9": {
+   "v": "DIRECCION DE ENTREGA"
+  },
+  "D9": {
+   "v": "DIRECCION DE ENTREGA"
+  },
+  "E9": {
+   "v": "DIRECCION DE ENTREGA"
+  },
+  "F9": {
+   "v": "DIRECCION DE ENTREGA"
+  },
+  "G9": {
+   "v": "Jr. Las Palmeras 120, Ate"
+  },
+  "H9": {
+   "v": "Jr. Las Palmeras 120, Ate"
+  },
+  "I9": {
+   "v": "Jr. Las Palmeras 120, Ate"
+  },
+  "J9": {
+   "v": "Jr. Las Palmeras 120, Ate"
+  },
+  "C10": {
+   "v": "FECHA DE ENTREGA "
+  },
+  "D10": {
+   "v": "FECHA DE ENTREGA "
+  },
+  "E10": {
+   "v": "FECHA DE ENTREGA "
+  },
+  "F10": {
+   "v": "FECHA DE ENTREGA "
+  },
+  "G10": {
+   "v": "48 h post OC",
+   "fmt": "mm-dd-yy"
+  },
+  "H10": {
+   "v": "48 h post OC"
+  },
+  "I10": {
+   "v": "48 h post OC"
+  },
+  "J10": {
+   "v": "48 h post OC"
+  },
+  "C11": {
+   "v": "PLAZOS DE CREDITO NEGOCIADO"
+  },
+  "D11": {
+   "v": "PLAZOS DE CREDITO NEGOCIADO"
+  },
+  "E11": {
+   "v": "PLAZOS DE CREDITO NEGOCIADO"
+  },
+  "F11": {
+   "v": "PLAZOS DE CREDITO NEGOCIADO"
+  },
+  "G11": {
+   "v": "CREDITO 60 DÍAS"
+  },
+  "H11": {
+   "v": "CREDITO 60 DÍAS"
+  },
+  "I11": {
+   "v": "CREDITO 60 DÍAS"
+  },
+  "J11": {
+   "v": "CREDITO 60 DÍAS"
+  },
+  "C12": {
+   "v": "SERVICIO DE ENLLANTE"
+  },
+  "D12": {
+   "v": "SERVICIO DE ENLLANTE"
+  },
+  "E12": {
+   "v": "SERVICIO DE ENLLANTE"
+  },
+  "F12": {
+   "v": "SERVICIO DE ENLLANTE"
+  },
+  "G12": {
+   "v": "NO"
+  },
+  "H12": {
+   "v": "NO"
+  },
+  "I12": {
+   "v": "NO"
+  },
+  "J12": {
+   "v": "NO"
+  },
+  "C13": {
+   "v": "SERVICIO DE MARCADO"
+  },
+  "D13": {
+   "v": "SERVICIO DE MARCADO"
+  },
+  "E13": {
+   "v": "SERVICIO DE MARCADO"
+  },
+  "F13": {
+   "v": "SERVICIO DE MARCADO"
+  },
+  "G13": {
+   "v": "SI"
+  },
+  "H13": {
+   "v": "SI"
+  },
+  "I13": {
+   "v": "SI"
+  },
+  "J13": {
+   "v": "SI"
+  },
+  "C14": {
+   "v": "PERSONA DE CONTACTO EN PROVINCIA"
+  },
+  "D14": {
+   "v": "PERSONA DE CONTACTO EN PROVINCIA"
+  },
+  "E14": {
+   "v": "PERSONA DE CONTACTO EN PROVINCIA"
+  },
+  "F14": {
+   "v": "PERSONA DE CONTACTO EN PROVINCIA"
+  },
+  "G14": {
+   "v": "Rosa Díaz - Cel. 987654321"
+  },
+  "H14": {
+   "v": "Rosa Díaz - Cel. 987654321"
+  },
+  "I14": {
+   "v": "Rosa Díaz - Cel. 987654321"
+  },
+  "J14": {
+   "v": "Rosa Díaz - Cel. 987654321"
+  },
+  "C15": {
+   "v": "FLETE POR CUENTA DE:"
+  },
+  "D15": {
+   "v": "FLETE POR CUENTA DE:"
+  },
+  "E15": {
+   "v": "FLETE POR CUENTA DE:"
+  },
+  "F15": {
+   "v": "FLETE POR CUENTA DE:"
+  },
+  "G15": {
+   "v": "360TYRES"
+  },
+  "H15": {
+   "v": "360TYRES"
+  },
+  "I15": {
+   "v": "360TYRES"
+  },
+  "J15": {
+   "v": "VALOR FLETE: 20 SOLES X LLANTA"
+  },
+  "C16": {
+   "v": "DETALLE DE VENTA"
+  },
+  "D16": {
+   "v": "DETALLE DE VENTA"
+  },
+  "E16": {
+   "v": "DETALLE DE VENTA"
+  },
+  "F16": {
+   "v": "DETALLE DE VENTA"
+  },
+  "G16": {
+   "v": "DETALLE DE VENTA"
+  },
+  "H16": {
+   "v": "DETALLE DE VENTA"
+  },
+  "I16": {
+   "v": "DETALLE DE VENTA"
+  },
+  "J16": {
+   "v": "DETALLE DE VENTA"
+  },
+  "C17": {
+   "v": "CODIGO DE SISTEMA"
+  },
+  "D17": {
+   "v": "CODIGO DE SISTEMA"
+  },
+  "E17": {
+   "v": "Cantidad",
+   "fmt": "#,##0.00"
+  },
+  "F17": {
+   "v": "DESCRIPCION DE ITEM( MEDIDA, MARCA Y MODELO)"
+  },
+  "G17": {
+   "v": "DESCRIPCION DE ITEM( MEDIDA, MARCA Y MODELO)"
+  },
+  "H17": {
+   "v": "DESCRIPCION DE ITEM( MEDIDA, MARCA Y MODELO)"
+  },
+  "I17": {
+   "v": "Precio Unit  INC IGV $",
+   "fmt": "#,##0.00"
+  },
+  "J17": {
+   "v": "Precio Total Inc. IGV $",
+   "fmt": "#,##0.00"
+  },
+  "E18": {
+   "v": 8
+  },
+  "F18": {
+   "v": "295/80R22.5 18PR FENIXWAY VALOR 87"
+  },
+  "G18": {
+   "v": "295/80R22.5 18PR FENIXWAY VALOR 87"
+  },
+  "H18": {
+   "v": "295/80R22.5 18PR FENIXWAY VALOR 87"
+  },
+  "I18": {
+   "v": 299.72,
+   "f": "+K18*1.18",
+   "fmt": "0.00"
+  },
+  "J18": {
+   "v": 2397.76,
+   "f": "I18*E18",
+   "fmt": "0.00"
+  },
+  "K18": {
+   "v": 254
+  },
+  "E19": {
+   "v": 4
+  },
+  "F19": {
+   "v": "315/80R22.5 18PR FENIXWAY FLAMA 77"
+  },
+  "G19": {
+   "v": "315/80R22.5 18PR FENIXWAY FLAMA 77"
+  },
+  "H19": {
+   "v": "315/80R22.5 18PR FENIXWAY FLAMA 77"
+  },
+  "I19": {
+   "v": 271.4,
+   "f": "+K19*1.18",
+   "fmt": "0.00"
+  },
+  "J19": {
+   "v": 1085.6,
+   "f": "I19*E19",
+   "fmt": "0.00"
+  },
+  "K19": {
+   "v": 230
+  },
+  "J20": {
+   "v": null,
+   "f": "I20*E20",
+   "fmt": "0.00"
+  },
+  "J21": {
+   "v": null,
+   "f": "I21*E21",
+   "fmt": "0.00"
+  },
+  "J22": {
+   "v": null,
+   "f": "I22*E22",
+   "fmt": "0.00"
+  },
+  "J23": {
+   "v": null,
+   "f": "I23*E23",
+   "fmt": "0.00"
+  },
+  "J24": {
+   "v": null,
+   "f": "I24*E24",
+   "fmt": "0.00"
+  },
+  "E25": {
+   "v": 12,
+   "f": "SUM(E18:E24)"
+  },
+  "I25": {
+   "v": "Total $"
+  },
+  "J25": {
+   "v": 3483.36,
+   "f": "SUM(J18:J24)",
+   "fmt": "#,##0.00"
+  },
+  "K25": {
+   "v": 2952,
+   "f": "+J25/1.18"
+  },
+  "C26": {
+   "v": "En caso sea Llantas para amar set, se debe detallar precio de venta de llanta, camara y protector"
+  },
+  "D26": {
+   "v": "En caso sea Llantas para amar set, se debe detallar precio de venta de llanta, camara y protector"
+  },
+  "E26": {
+   "v": "En caso sea Llantas para amar set, se debe detallar precio de venta de llanta, camara y protector"
+  },
+  "F26": {
+   "v": "En caso sea Llantas para amar set, se debe detallar precio de venta de llanta, camara y protector"
+  },
+  "G26": {
+   "v": "En caso sea Llantas para amar set, se debe detallar precio de venta de llanta, camara y protector"
+  },
+  "H26": {
+   "v": "En caso sea Llantas para amar set, se debe detallar precio de venta de llanta, camara y protector"
+  },
+  "I26": {
+   "v": "En caso sea Llantas para amar set, se debe detallar precio de venta de llanta, camara y protector"
+  },
+  "J26": {
+   "v": "En caso sea Llantas para amar set, se debe detallar precio de venta de llanta, camara y protector"
+  },
+  "C27": {
+   "v": "Observaciones: entregar en horario de oficina"
+  },
+  "D27": {
+   "v": "Observaciones: entregar en horario de oficina"
+  },
+  "E27": {
+   "v": "Observaciones: entregar en horario de oficina"
+  },
+  "F27": {
+   "v": "Observaciones: entregar en horario de oficina"
+  },
+  "G27": {
+   "v": "Observaciones: entregar en horario de oficina"
+  },
+  "H27": {
+   "v": "Observaciones: entregar en horario de oficina"
+  },
+  "I27": {
+   "v": "Observaciones: entregar en horario de oficina"
+  },
+  "J27": {
+   "v": "Observaciones: entregar en horario de oficina"
+  },
+  "C28": {
+   "v": "SOBRE EL DETALLE DE MERCADERIA-PRODUCTOS DE TERCEROS PARA EMISION OC Y FACTURACION RESPECTIVA"
+  },
+  "D28": {
+   "v": "SOBRE EL DETALLE DE MERCADERIA-PRODUCTOS DE TERCEROS PARA EMISION OC Y FACTURACION RESPECTIVA"
+  },
+  "E28": {
+   "v": "SOBRE EL DETALLE DE MERCADERIA-PRODUCTOS DE TERCEROS PARA EMISION OC Y FACTURACION RESPECTIVA"
+  },
+  "F28": {
+   "v": "SOBRE EL DETALLE DE MERCADERIA-PRODUCTOS DE TERCEROS PARA EMISION OC Y FACTURACION RESPECTIVA"
+  },
+  "G28": {
+   "v": "SOBRE EL DETALLE DE MERCADERIA-PRODUCTOS DE TERCEROS PARA EMISION OC Y FACTURACION RESPECTIVA"
+  },
+  "H28": {
+   "v": "SOBRE EL DETALLE DE MERCADERIA-PRODUCTOS DE TERCEROS PARA EMISION OC Y FACTURACION RESPECTIVA"
+  },
+  "I28": {
+   "v": "SOBRE EL DETALLE DE MERCADERIA-PRODUCTOS DE TERCEROS PARA EMISION OC Y FACTURACION RESPECTIVA"
+  },
+  "J28": {
+   "v": "SOBRE EL DETALLE DE MERCADERIA-PRODUCTOS DE TERCEROS PARA EMISION OC Y FACTURACION RESPECTIVA"
+  },
+  "C29": {
+   "v": "PROVEEDOR"
+  },
+  "D29": {
+   "v": "PROVEEDOR"
+  },
+  "E29": {
+   "v": "PROVEEDOR"
+  },
+  "F29": {
+   "v": "PROVEEDOR"
+  },
+  "G29": {
+   "v": "STOCK 360PT"
+  },
+  "H29": {
+   "v": "STOCK 360PT"
+  },
+  "I29": {
+   "v": "STOCK 360PT"
+  },
+  "J29": {
+   "v": "STOCK 360PT"
+  },
+  "C30": {
+   "v": "PERSONA DE CONTACTO"
+  },
+  "D30": {
+   "v": "PERSONA DE CONTACTO"
+  },
+  "E30": {
+   "v": "PERSONA DE CONTACTO"
+  },
+  "F30": {
+   "v": "PERSONA DE CONTACTO"
+  },
+  "G30": {
+   "v": "PATRICIA"
+  },
+  "H30": {
+   "v": "PATRICIA"
+  },
+  "I30": {
+   "v": "PATRICIA"
+  },
+  "J30": {
+   "v": "PATRICIA"
+  },
+  "C31": {
+   "v": "TELEFONO"
+  },
+  "D31": {
+   "v": "TELEFONO"
+  },
+  "E31": {
+   "v": "TELEFONO"
+  },
+  "F31": {
+   "v": "TELEFONO"
+  },
+  "C32": {
+   "v": "EMAIL"
+  },
+  "D32": {
+   "v": "EMAIL"
+  },
+  "E32": {
+   "v": "EMAIL"
+  },
+  "F32": {
+   "v": "EMAIL"
+  },
+  "G32": {
+   "v": "-"
+  },
+  "H32": {
+   "v": "-"
+  },
+  "I32": {
+   "v": "-"
+  },
+  "J32": {
+   "v": "-"
+  },
+  "C33": {
+   "v": "MEDIDA"
+  },
+  "D33": {
+   "v": "MEDIDA"
+  },
+  "E33": {
+   "v": "MEDIDA"
+  },
+  "F33": {
+   "v": "MEDIDA"
+  },
+  "G33": {
+   "v": "295/80R22.5 18PR"
+  },
+  "H33": {
+   "v": "295/80R22.5 18PR"
+  },
+  "I33": {
+   "v": "295/80R22.5 18PR"
+  },
+  "J33": {
+   "v": "295/80R22.5 18PR"
+  },
+  "C34": {
+   "v": "MARCA"
+  },
+  "D34": {
+   "v": "MARCA"
+  },
+  "E34": {
+   "v": "MARCA"
+  },
+  "F34": {
+   "v": "MARCA"
+  },
+  "G34": {
+   "v": "FENIXWAY"
+  },
+  "H34": {
+   "v": "FENIXWAY"
+  },
+  "I34": {
+   "v": "FENIXWAY"
+  },
+  "J34": {
+   "v": "FENIXWAY"
+  },
+  "C35": {
+   "v": "MODELO"
+  },
+  "D35": {
+   "v": "MODELO"
+  },
+  "E35": {
+   "v": "MODELO"
+  },
+  "F35": {
+   "v": "MODELO"
+  },
+  "G35": {
+   "v": "VALOR 87"
+  },
+  "H35": {
+   "v": "VALOR 87"
+  },
+  "I35": {
+   "v": "VALOR 87"
+  },
+  "J35": {
+   "v": "VALOR 87"
+  },
+  "C36": {
+   "v": "PRECIO UNITARIO DE COMPRA INC IGV DOLARES"
+  },
+  "D36": {
+   "v": "PRECIO UNITARIO DE COMPRA INC IGV DOLARES"
+  },
+  "E36": {
+   "v": "PRECIO UNITARIO DE COMPRA INC IGV DOLARES"
+  },
+  "F36": {
+   "v": "PRECIO UNITARIO DE COMPRA INC IGV DOLARES"
+  },
+  "G36": {
+   "v": 0,
+   "fmt": "[$$-540A]#,##0.00"
+  },
+  "H36": {
+   "v": 0,
+   "fmt": "[$$-540A]#,##0.00"
+  },
+  "I36": {
+   "v": 0,
+   "fmt": "[$$-540A]#,##0.00"
+  },
+  "J36": {
+   "v": 0,
+   "fmt": "[$$-540A]#,##0.00"
+  },
+  "C37": {
+   "v": "CONDICIONES DE PAGO  DEL PROVEEDOR"
+  },
+  "D37": {
+   "v": "CONDICIONES DE PAGO  DEL PROVEEDOR"
+  },
+  "E37": {
+   "v": "CONDICIONES DE PAGO  DEL PROVEEDOR"
+  },
+  "F37": {
+   "v": "CONDICIONES DE PAGO  DEL PROVEEDOR"
+  },
+  "G37": {
+   "v": "contado"
+  },
+  "H37": {
+   "v": "contado"
+  },
+  "I37": {
+   "v": "contado"
+  },
+  "J37": {
+   "v": "contado"
+  },
+  "C38": {
+   "v": "ENTREGA DE MARCADERIA"
+  },
+  "D38": {
+   "v": "ENTREGA DE MARCADERIA"
+  },
+  "E38": {
+   "v": "ENTREGA DE MARCADERIA"
+  },
+  "F38": {
+   "v": "ENTREGA DE MARCADERIA"
+  },
+  "G38": {
+   "v": "SAN LUIS STOCK"
+  },
+  "H38": {
+   "v": "SAN LUIS STOCK"
+  },
+  "I38": {
+   "v": "SAN LUIS STOCK"
+  },
+  "J38": {
+   "v": "SAN LUIS STOCK"
+  },
+  "C39": {
+   "v": "Observaciones: despachar en agencia"
+  },
+  "D39": {
+   "v": "Observaciones: despachar en agencia"
+  },
+  "E39": {
+   "v": "Observaciones: despachar en agencia"
+  },
+  "F39": {
+   "v": "Observaciones: despachar en agencia"
+  },
+  "G39": {
+   "v": "Observaciones: despachar en agencia"
+  },
+  "H39": {
+   "v": "Observaciones: despachar en agencia"
+  },
+  "I39": {
+   "v": "Observaciones: despachar en agencia"
+  },
+  "J39": {
+   "v": "Observaciones: despachar en agencia"
+  },
+  "C41": {
+   "v": "SOBRE EL DETALLE DE MERCADERIA-PRODUCTOS DE TERCEROS PARA EMISION OC Y FACTURACION RESPECTIVA"
+  },
+  "D41": {
+   "v": "SOBRE EL DETALLE DE MERCADERIA-PRODUCTOS DE TERCEROS PARA EMISION OC Y FACTURACION RESPECTIVA"
+  },
+  "E41": {
+   "v": "SOBRE EL DETALLE DE MERCADERIA-PRODUCTOS DE TERCEROS PARA EMISION OC Y FACTURACION RESPECTIVA"
+  },
+  "F41": {
+   "v": "SOBRE EL DETALLE DE MERCADERIA-PRODUCTOS DE TERCEROS PARA EMISION OC Y FACTURACION RESPECTIVA"
+  },
+  "G41": {
+   "v": "SOBRE EL DETALLE DE MERCADERIA-PRODUCTOS DE TERCEROS PARA EMISION OC Y FACTURACION RESPECTIVA"
+  },
+  "H41": {
+   "v": "SOBRE EL DETALLE DE MERCADERIA-PRODUCTOS DE TERCEROS PARA EMISION OC Y FACTURACION RESPECTIVA"
+  },
+  "I41": {
+   "v": "SOBRE EL DETALLE DE MERCADERIA-PRODUCTOS DE TERCEROS PARA EMISION OC Y FACTURACION RESPECTIVA"
+  },
+  "J41": {
+   "v": "SOBRE EL DETALLE DE MERCADERIA-PRODUCTOS DE TERCEROS PARA EMISION OC Y FACTURACION RESPECTIVA"
+  },
+  "C42": {
+   "v": "PROVEEDOR"
+  },
+  "D42": {
+   "v": "PROVEEDOR"
+  },
+  "E42": {
+   "v": "PROVEEDOR"
+  },
+  "F42": {
+   "v": "PROVEEDOR"
+  },
+  "G42": {
+   "v": "LLANTAS DEL SUR"
+  },
+  "H42": {
+   "v": "LLANTAS DEL SUR"
+  },
+  "I42": {
+   "v": "LLANTAS DEL SUR"
+  },
+  "J42": {
+   "v": "LLANTAS DEL SUR"
+  },
+  "C43": {
+   "v": "PERSONA DE CONTACTO"
+  },
+  "D43": {
+   "v": "PERSONA DE CONTACTO"
+  },
+  "E43": {
+   "v": "PERSONA DE CONTACTO"
+  },
+  "F43": {
+   "v": "PERSONA DE CONTACTO"
+  },
+  "C44": {
+   "v": "TELEFONO"
+  },
+  "D44": {
+   "v": "TELEFONO"
+  },
+  "E44": {
+   "v": "TELEFONO"
+  },
+  "F44": {
+   "v": "TELEFONO"
+  },
+  "C45": {
+   "v": "EMAIL"
+  },
+  "D45": {
+   "v": "EMAIL"
+  },
+  "E45": {
+   "v": "EMAIL"
+  },
+  "F45": {
+   "v": "EMAIL"
+  },
+  "G45": {
+   "v": "-"
+  },
+  "H45": {
+   "v": "-"
+  },
+  "I45": {
+   "v": "-"
+  },
+  "J45": {
+   "v": "-"
+  },
+  "C46": {
+   "v": "MEDIDA"
+  },
+  "D46": {
+   "v": "MEDIDA"
+  },
+  "E46": {
+   "v": "MEDIDA"
+  },
+  "F46": {
+   "v": "MEDIDA"
+  },
+  "G46": {
+   "v": "315/80R22.5 18PR"
+  },
+  "H46": {
+   "v": "315/80R22.5 18PR"
+  },
+  "I46": {
+   "v": "315/80R22.5 18PR"
+  },
+  "J46": {
+   "v": "315/80R22.5 18PR"
+  },
+  "C47": {
+   "v": "MARCA"
+  },
+  "D47": {
+   "v": "MARCA"
+  },
+  "E47": {
+   "v": "MARCA"
+  },
+  "F47": {
+   "v": "MARCA"
+  },
+  "G47": {
+   "v": "FENIXWAY"
+  },
+  "H47": {
+   "v": "FENIXWAY"
+  },
+  "I47": {
+   "v": "FENIXWAY"
+  },
+  "J47": {
+   "v": "FENIXWAY"
+  },
+  "C48": {
+   "v": "MODELO"
+  },
+  "D48": {
+   "v": "MODELO"
+  },
+  "E48": {
+   "v": "MODELO"
+  },
+  "F48": {
+   "v": "MODELO"
+  },
+  "G48": {
+   "v": "FLAMA 77"
+  },
+  "H48": {
+   "v": "FLAMA 77"
+  },
+  "I48": {
+   "v": "FLAMA 77"
+  },
+  "J48": {
+   "v": "FLAMA 77"
+  },
+  "C49": {
+   "v": "PRECIO UNITARIO DE COMPRA INC IGV DOLARES"
+  },
+  "D49": {
+   "v": "PRECIO UNITARIO DE COMPRA INC IGV DOLARES"
+  },
+  "E49": {
+   "v": "PRECIO UNITARIO DE COMPRA INC IGV DOLARES"
+  },
+  "F49": {
+   "v": "PRECIO UNITARIO DE COMPRA INC IGV DOLARES"
+  },
+  "G49": {
+   "v": 236,
+   "fmt": "[$$-540A]#,##0.00"
+  },
+  "H49": {
+   "v": 236,
+   "fmt": "[$$-540A]#,##0.00"
+  },
+  "I49": {
+   "v": 236,
+   "fmt": "[$$-540A]#,##0.00"
+  },
+  "J49": {
+   "v": 236,
+   "fmt": "[$$-540A]#,##0.00"
+  },
+  "C50": {
+   "v": "CONDICIONES DE PAGO  DEL PROVEEDOR"
+  },
+  "D50": {
+   "v": "CONDICIONES DE PAGO  DEL PROVEEDOR"
+  },
+  "E50": {
+   "v": "CONDICIONES DE PAGO  DEL PROVEEDOR"
+  },
+  "F50": {
+   "v": "CONDICIONES DE PAGO  DEL PROVEEDOR"
+  },
+  "G50": {
+   "v": "LETRAS 90"
+  },
+  "H50": {
+   "v": "LETRAS 90"
+  },
+  "I50": {
+   "v": "LETRAS 90"
+  },
+  "J50": {
+   "v": "LETRAS 90"
+  },
+  "C51": {
+   "v": "ENTREGA DE MARCADERIA"
+  },
+  "D51": {
+   "v": "ENTREGA DE MARCADERIA"
+  },
+  "E51": {
+   "v": "ENTREGA DE MARCADERIA"
+  },
+  "F51": {
+   "v": "ENTREGA DE MARCADERIA"
+  },
+  "G51": {
+   "v": "ALMACÉN LURÍN"
+  },
+  "H51": {
+   "v": "ALMACÉN LURÍN"
+  },
+  "I51": {
+   "v": "ALMACÉN LURÍN"
+  },
+  "J51": {
+   "v": "ALMACÉN LURÍN"
+  },
+  "C52": {
+   "v": "Observaciones: despachar en agencia"
+  },
+  "D52": {
+   "v": "Observaciones: despachar en agencia"
+  },
+  "E52": {
+   "v": "Observaciones: despachar en agencia"
+  },
+  "F52": {
+   "v": "Observaciones: despachar en agencia"
+  },
+  "G52": {
+   "v": "Observaciones: despachar en agencia"
+  },
+  "H52": {
+   "v": "Observaciones: despachar en agencia"
+  },
+  "I52": {
+   "v": "Observaciones: despachar en agencia"
+  },
+  "J52": {
+   "v": "Observaciones: despachar en agencia"
+  },
+  "C54": {
+   "v": "CONTACTO DE PERSONA EN AGENCIA ANDESKAR"
+  },
+  "C55": {
+   "v": "Luis Pérez"
+  },
+  "C56": {
+   "v": "CELULAR"
+  },
+  "D56": {
+   "v": "987 654 321"
+  }
+ },
+ "merges": [
+  "C10:F10",
+  "C11:F11",
+  "C12:F12",
+  "C13:F13",
+  "C14:F14",
+  "C15:F15",
+  "C16:J16",
+  "C17:D17",
+  "C18:D18",
+  "C19:D19",
+  "C20:D20",
+  "C21:D21",
+  "C22:D22",
+  "C23:D23",
+  "C24:D24",
+  "C25:D25",
+  "C26:J26",
+  "C27:J27",
+  "C28:J28",
+  "C29:F29",
+  "C2:J3",
+  "C30:F30",
+  "C31:F31",
+  "C32:F32",
+  "C33:F33",
+  "C34:F34",
+  "C35:F35",
+  "C36:F36",
+  "C37:F37",
+  "C38:F38",
+  "C39:J39",
+  "C41:J41",
+  "C42:F42",
+  "C43:F43",
+  "C44:F44",
+  "C45:F45",
+  "C46:F46",
+  "C47:F47",
+  "C48:F48",
+  "C49:F49",
+  "C4:F4",
+  "C50:F50",
+  "C51:F51",
+  "C52:J52",
+  "C5:F5",
+  "C6:F6",
+  "C7:F7",
+  "C8:F8",
+  "C9:F9",
+  "F17:H17",
+  "F18:H18",
+  "F19:H19",
+  "F20:H20",
+  "F21:H21",
+  "F22:H22",
+  "F23:H23",
+  "F24:H24",
+  "F25:H25",
+  "G10:J10",
+  "G11:J11",
+  "G12:J12",
+  "G13:J13",
+  "G14:J14",
+  "G15:I15",
+  "G29:J29",
+  "G30:J30",
+  "G31:J31",
+  "G32:J32",
+  "G33:J33",
+  "G34:J34",
+  "G35:J35",
+  "G36:J36",
+  "G37:J37",
+  "G38:J38",
+  "G42:J42",
+  "G43:J43",
+  "G44:J44",
+  "G45:J45",
+  "G46:J46",
+  "G47:J47",
+  "G48:J48",
+  "G49:J49",
+  "G4:J4",
+  "G50:J50",
+  "G51:J51",
+  "G5:J5",
+  "G6:J6",
+  "G7:J7",
+  "G8:J8",
+  "G9:J9"
+ ]
+}

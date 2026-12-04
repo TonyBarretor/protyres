@@ -37,31 +37,29 @@ Visité ZBUSS, hablé con Carlos Quispe, jefe de flota. Tienen 82 ómnibus y qui
 Fenixway Flama 77 295/80R22.5 x8 precio 254 para ZBUSS S.A.C.
 ok
 @btn Enlazar || enlazar
-# 8. Orden de compra y pedido para Patricia (B5): usa la cotización enlazada y pregunta una cosa a la vez
-#    (con un PDF: @doc ruta/oc.pdf oc zbuss 4500123). Respuestas: cotización, dirección fiscal, entrega, contacto,
-#    agencia, fecha, enllante, marcado, flete, plazo, observaciones. Excel sin leyenda en out/simulacion/ + resumen.
-#    Con texto de más (corrida D): reconoce empresa y n° de OC y dice en una línea lo que no usó. Las preguntas con
-#    valor por defecto o sí/no se responden con botones; las demás, escritas.
+# 8. Orden de compra y pedido para Patricia (B5): usa la cotización enlazada (con un PDF: @doc ruta/oc.pdf oc zbuss
+#    4500123). Corrida O: no pregunta una cosa a la vez: propone el pedido completo con lo que ya sabe (contacto del
+#    portal, plazo de la cotización, valores por defecto…), con el origen de cada valor, y pregunta junto solo lo que
+#    falta (aquí la dirección fiscal: la copia no trae SUNAT de ZBUSS). Excel sin leyenda en out/simulacion/ + resumen.
+#    Con texto de más (corrida D): reconoce empresa y n° de OC y dice en una línea lo que no usó.
 oc zbuss 4500123 y responde las preguntas del pedido
 @btn Sí
-Av. Nicolás Ayllón 2480, Ate, Lima
-@btn La misma
-@btn Igual
-@btn Ninguna
-# 8b. Interrupción (corrida D, punto 7): con la pregunta de la fecha de entrega en curso llega una cotización urgente.
-#     El cotizador responde normal y al final: "⏸ Dejaste pendiente: pedido de la OC 4500123 de ZBUSS (falta fecha de
-#     entrega)." con *Continuar* / *Descartar*. *ok* guarda esa cotización y *Continuar* repite la pregunta de la fecha.
+@espera-texto lo armé con lo que ya sé
+@espera-texto 👤 Contacto: Carlos Quispe - Cel. 987
+@espera-texto ❓ *Falta:* dirección fiscal
+# 8b. Interrupción (corrida D, punto 7): con el pedido esperando la dirección fiscal llega una cotización urgente.
+#     El cotizador responde normal y al final: "⏸ Dejaste pendiente: pedido de la OC 4500123 de ZBUSS (faltan …)." con
+#     *Continuar* / *Descartar*. *ok* guarda esa cotización y *Continuar* vuelve a mostrar el pedido propuesto.
 Fenixway Valor 87 295/80R22.5 x4 para Transportes Beta
+@espera-texto Dejaste pendiente: pedido de la OC 4500123 de ZBUSS (faltan dirección fiscal
 ok
 @btn Continuar || continuar
-20/11
-@btn Sí
-@btn No
-@btn Cliente
-@btn Igual
-@btn Ninguna
-# corrida H: observaciones del despacho (al pie de cada bloque de stock / proveedor del Excel)
-despachar en la base de Ate, pedir guía firmada
+@espera-texto ❓ *Falta:* dirección fiscal
+#    Lo que falta y los cambios en un solo mensaje (también vale una nota de voz); luego *Generar así*
+Av. Nicolás Ayllón 2480, Ate, Lima; entrega el viernes; con enllante; flete cliente; despacho: despachar en la base de Ate, pedir guía firmada
+@espera-texto ✏️ Cambié:
+@no-texto No entendí
+@btn Generar así
 @espera-texto Reenvía este Excel por correo a Patricia
 # 8d. Corrida H: pedido con stock propio y un proveedor, y el contador de stock antes y después. Valor 87 sale del
 #     stock de Odoo (se descuenta) y Falken GI-388 de la lista de JCH (bloque de JCH con su costo con IGV); las
@@ -73,15 +71,13 @@ oc zbuss 4500124
 @btn No || no
 8 x Fenixway Valor 87 295/80R22.5, 4 x Falken GI-388 295/80R22.5
 @espera-texto Entendí:
-@btn Igual || igual
-21/11
-@btn Igual || no
-@btn Igual || no
-@btn Igual || cliente
-@btn Igual || 30
-letras 60, almacén Lurín
-@btn Ninguna
-@btn Igual || despachar en la base de Ate
+#    corrida O: los datos del pedido anterior de ZBUSS ya vienen propuestos ("último pedido", también el plazo); se cambia
+#    la fecha y se dan las condiciones del proveedor (con etiqueta: vale tanto si el proveedor ya tenía unas recordadas
+#    como si no)
+@espera-texto 💳 Plazo: crédito 30 días _(último pedido)_
+fecha: lunes; proveedor: letras 60, almacén Lurín
+@espera-texto ✏️ Cambié:
+@btn Generar así
 @espera-texto Descontado del stock
 stock 295/80R22.5
 @espera-texto 34 cargadas − 8 en pedidos
@@ -120,6 +116,36 @@ cliente final F003-96005 quimera prueba
 Fenixway Valor 89 295/80R22.5 x4 para Transportes Quimera Prueba RUC 20999000077
 @espera-texto Última venta a este cliente: Valor 89 a US$ 258 el 04/10/2026
 cancelar
+# 10f. Corrida O (medición): pedido de un cliente nuevo (sin pedido anterior) con domicilio fiscal de SUNAT y condición
+#      de venta de Odoo (la de las ventas de prueba de arriba: "30 días"), y luego el mismo cliente ya recurrente. Cuenta los
+#      mensajes del vendedor desde *oc …* hasta el Excel. SUNAT inventado en la copia (@sunat-prueba, con un local anexo).
+#      Antes (preguntas una por una): 13 mensajes el cliente nuevo y 10 el recurrente. Ahora: 4 y 3.
+@sunat-prueba 20999000077 Av. Quimera 123, Ate, Lima | Jr. Taller 45, Lurín, Lima
+asignarme 20999000077
+Fenixway Valor 87 295/80R22.5 x4 precio 300 para Transportes Quimera Prueba RUC 20999000077
+ok
+@btn Enlazar || enlazar
+#      [cliente nuevo] desde aquí cuentan los mensajes del vendedor
+oc quimera prueba 4500901
+@btn Sí
+@espera-texto Av. Quimera 123, Ate, Lima _(SUNAT: al
+@espera-texto *local 1*: Jr. Taller 45, Lurín, Lima
+@espera-texto crédito 30 días _(Odoo: venta del
+@espera-texto ❓ *Falta:* contacto
+Carlos Quimera 987 111 222
+@espera-texto 👤 Contacto: Carlos Quimera 987 111 222 _(cambiado)_
+@btn Generar así
+@espera-texto Reenvía este Excel por correo a Patricia
+#      [cliente recurrente] otra cotización y otra OC del mismo cliente
+Fenixway Valor 87 295/80R22.5 x2 precio 300 para Transportes Quimera Prueba RUC 20999000077
+ok
+@btn Enlazar || enlazar
+oc quimera prueba 4500902
+@btn Sí
+@espera-texto 👤 Contacto: Carlos Quimera 987 111 222 _(último pedido)_
+@no-texto ❓ *Falta:*
+@btn Generar así
+@espera-texto Reenvía este Excel por correo a Patricia
 # 10b. Corrida J: otra cita que se reprograma (misma invitación, SEQUENCE mayor: Outlook la mueve) y se cancela
 #    (METHOD:CANCEL: Outlook la quita). Los tres correos quedan como .eml en out/simulacion/
 cita zbuss jueves 4pm en su base de Ate

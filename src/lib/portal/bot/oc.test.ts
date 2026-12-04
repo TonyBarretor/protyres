@@ -90,6 +90,15 @@ async function say(msg: InboundMessage | string): Promise<OutboundMessage[]> {
 }
 /** Lo último que leyó el vendedor: texto o body de un interactivo (las preguntas con botones). */
 const lastText = (out: OutboundMessage[]) => [...out].reverse().find((m) => m.kind === "text" || m.kind === "interactive")?.body ?? "";
+/** Todo lo que leyó tras su mensaje (corrida O: un pedido propuesto largo llega en dos: el resumen y la pregunta con botones). */
+const allText = (out: OutboundMessage[]) =>
+  out
+    .filter((m) => m.kind === "text" || m.kind === "interactive")
+    .map((m) => m.body ?? "")
+    .join("\n");
+/** Corrida O: las respuestas de antes (una por pregunta) en un solo mensaje al pedido propuesto. */
+const ANDES_CHANGES =
+  "entrega: Jr. Las Palmeras 120, Ate; agencia: Andeskar, Luis Pérez 987 654 321; fecha: 48 h post OC; con marcado; flete: 360, 20 soles x llanta; crédito 60 días; proveedor: letras 90, recoge en almacén Lurín; obs: entregar en horario de oficina; despacho: despachar en agencia";
 
 async function sheetOf(doc: OutboundMessage): Promise<ExcelJS.Worksheet> {
   const wb = new ExcelJS.Workbook();
@@ -154,7 +163,9 @@ afterEach(() => {
 });
 
 describe("oc: con cotización enlazada y PDF adjunto", () => {
-  it("guarda la OC con el PDF, pregunta una por una, llena el Excel y cierra la oportunidad sin tocar sales", async () => {
+  // corrida O: ya no pregunta una por una: propone el pedido (con el origen de cada valor) y se confirma una vez; las mismas
+  // respuestas van en un mensaje y el Excel sale igual (las mismas celdas que antes)
+  it("guarda la OC con el PDF, propone el pedido, llena el Excel y cierra la oportunidad sin tocar sales", async () => {
     const { opp } = await seedQuote();
     const pdf = Buffer.from("%PDF-1.4 orden de compra de prueba");
     client.media.set("oc-pdf-1", { data: pdf, mimeType: "application/pdf", fileName: "OC-4500123.pdf" });
@@ -169,32 +180,17 @@ describe("oc: con cotización enlazada y PDF adjunto", () => {
     expect(Buffer.from((await portal.getPurchaseOrder(order.id))!.data!, "base64").equals(pdf)).toBe(true);
 
     out = await say("sí");
-    expect(lastText(out)).toContain("Dirección fiscal de *TRANSPORTES ANDES DEL PERU*? (de la cotización: Av. Los Andes 450, Ate — responde *igual*");
-    out = await say("igual");
-    expect(lastText(out)).toContain("Dirección de entrega?");
-    out = await say("Jr. Las Palmeras 120, Ate");
-    expect(lastText(out)).toContain("(del portal: Rosa Díaz - Cel. 987654321");
-    out = await say("igual");
-    expect(lastText(out)).toContain("Agencia de transporte");
-    out = await say("Andeskar, Luis Pérez 987 654 321");
-    expect(lastText(out)).toContain("Fecha de entrega?");
-    // una respuesta con forma de pedido o un "sí" no se van al cotizador: el paso del pedido se queda con todo
-    out = await say("48 h post OC");
-    expect(lastText(out)).toContain("Servicio de enllante?");
-    out = await say("no");
-    expect(lastText(out)).toContain("Servicio de marcado?");
-    out = await say("sí");
-    expect(lastText(out)).toContain("Flete por cuenta de quién?");
-    out = await say("360, 20 soles x llanta");
-    expect(lastText(out)).toContain("*45 días* según la cotización 032");
-    out = await say("60");
-    expect(lastText(out)).toContain("Condiciones de pago del proveedor y dónde se recoge?");
-    out = await say("letras 90, recoge en almacén Lurín");
-    expect(lastText(out)).toContain("Observaciones?");
-    out = await say("entregar en horario de oficina");
-    // corrida H: observaciones al pie de cada bloque (stock / proveedor), una vez por pedido
-    expect(lastText(out)).toContain("Observaciones del despacho para Patricia");
-    out = await say("despachar en agencia");
+    let t = allText(out);
+    expect(t).toContain("🏢 Dirección fiscal: Av. Los Andes 450, Ate _(cotización)_");
+    expect(t).toContain("👤 Contacto: Rosa Díaz - Cel. 987654321 _(portal)_");
+    expect(t).toContain("💳 Plazo: crédito 45 días _(cotización: cotización 032)_");
+    expect(t).toContain("❓ *Falta:* pago y recojo de *LLANTAS DEL SUR*.");
+    // las respuestas con forma de pedido ("48 h post OC") no se van al cotizador: el paso del pedido se queda con todo
+    out = await say(ANDES_CHANGES);
+    t = allText(out);
+    expect(t).toContain("✏️ Cambié: dirección de entrega → Jr. Las Palmeras 120, Ate;");
+    expect(t).toContain("¿Lo genero así?");
+    out = await say("generar así");
 
     // Excel sin leyenda y luego el resumen con el recordatorio
     const doc = out.find((m) => m.kind === "document")!;
@@ -275,9 +271,10 @@ describe("oc: sin cotización previa", () => {
     expect(t).toContain("Entendí:");
     expect(t).toContain("8 × 315/80R22.5 18PR FENIXWAY FLAMA 77 — US$ 299.72 c/u _(LLANTAS DEL SUR)_"); // 254 + IGV
     expect(t).toContain("4 × 295/80R22.5 18PR FENIXWAY VALOR 87 — US$ 472.00 c/u"); // lista propia
-    expect(t).toContain("Dirección fiscal de *E.T. LA ROCA*?");
-    const answers = ["Av. Industrial 300, Lurín", "la misma", "Pedro Soto 999888777", "ninguna", ENTREGA, "sí", "no", "cliente", "contado", "contado, recoge en almacén del proveedor", "ninguna", "ninguna"];
-    for (const a of answers) out = await say(a);
+    expect(allText(out)).toContain("❓ *Falta:* dirección fiscal, dirección de entrega, contacto (nombre y celular), plazo de crédito (días o contado), pago y recojo de *LLANTAS DEL SUR*.");
+    // corrida O: lo que falta (y lo que cambia) en un solo mensaje
+    out = await say(`fiscal: Av. Industrial 300, Lurín; contacto: Pedro Soto 999888777; fecha: ${ENTREGA}; con enllante; flete: cliente; contado; proveedor: contado, recoge en almacén del proveedor`);
+    out = await say("generar así");
     const doc = out.find((m) => m.kind === "document")!;
     const ws = await sheetOf(doc);
     expect(cell(ws, "G6")).toBe("E.T. LA ROCA S.R.L.");
@@ -306,7 +303,7 @@ describe("oc: sin cotización previa", () => {
     const lines = Array.from({ length: 8 }, (_, i) => `${i + 1} x Fenixway Valor 87 295/80R22.5 precio ${200 + i}`).join("\n");
     let out = await say(lines);
     expect(lastText(out)).toContain("Entendí:");
-    for (const a of ["Av. Industrial 300, Lurín", "la misma", "Pedro Soto 999888777", "ninguna", ENTREGA, "sí", "no", "cliente", "contado", "ninguna", "ninguna"]) out = await say(a);
+    for (const a of ["fiscal: Av. Industrial 300, Lurín; contacto: Pedro Soto 999888777; contado", "generar así"]) out = await say(a);
     const ws = await sheetOf(out.find((m) => m.kind === "document")!);
     expect(cell(ws, "E25")).toBe(8); // octava línea, en una fila insertada
     expect(ws.getCell("E26").formula).toBe("SUM(E18:E25)");
@@ -322,7 +319,7 @@ describe("oc: sin cotización previa", () => {
     out = await say("sí");
     expect(lastText(out)).toContain("¿De dónde sale *295/80R22.5 FENIXWAY VALOR 87*");
     out = await say("propio"); // ("stock …" es un comando del cotizador)
-    expect(lastText(out)).toContain("Dirección fiscal"); // el mismo producto en las otras líneas sale del mismo lugar: una sola pregunta
+    expect(allText(out)).toContain("🏢 Dirección fiscal:"); // el mismo producto en las otras líneas sale del mismo lugar: una sola pregunta
   });
 });
 
@@ -340,35 +337,22 @@ describe("oc: preguntas con botones (corrida D)", () => {
     return m?.interactive?.type === "button" ? m.interactive.buttons.map((b) => b.title) : [];
   };
 
-  it("cotización *Sí*/*No*, *Igual*, *La misma*, *Ninguna*, *Sí*/*No* y *Cliente*: pulsarlos completa el pedido como escribirlos", async () => {
+  // corrida O: el pedido propuesto se confirma con *Generar así* o se cambia con *Cambiar algo* (antes: un botón por pregunta)
+  it("cotización *Sí*/*No*; pedido propuesto con *Generar así* / *Cambiar algo*: pulsarlos completa el pedido como escribirlos", async () => {
     await seedQuote();
     let out = await say("oc andes 4500123");
     expect(titles(out)).toEqual(["Sí", "No"]);
     out = await say(press("Sí"));
-    expect(lastText(out)).toContain("Dirección fiscal de *TRANSPORTES ANDES DEL PERU*?");
-    expect(titles(out)).toEqual(["Igual"]);
-    out = await say(press("Igual"));
-    expect(titles(out)).toEqual(["La misma"]);
-    out = await say(press("La misma"));
-    expect(lastText(out)).toContain("Persona de contacto");
-    out = await say(press("Igual"));
-    expect(titles(out)).toEqual(["Ninguna"]);
-    out = await say(press("Ninguna"));
-    expect(lastText(out)).toContain("Fecha de entrega?");
-    expect(titles(out)).toEqual([]); // sin defecto: respuesta libre
-    out = await say(ENTREGA);
-    expect(titles(out)).toEqual(["Sí", "No"]);
-    out = await say(press("Sí"));
-    out = await say(press("No"));
-    expect(titles(out)).toEqual(["Cliente", "360", "Agencia"]);
-    out = await say(press("Cliente"));
-    expect(titles(out)).toEqual(["Igual", "Contado"]);
-    out = await say(press("Igual"));
+    expect(allText(out)).toContain("🏢 Dirección fiscal: Av. Los Andes 450, Ate _(cotización)_");
+    expect(titles(out)).toEqual([]); // falta el proveedor: sin botones, respuesta libre
     out = await say("letras 90, almacén Steel");
-    expect(titles(out)).toEqual(["Ninguna"]);
-    out = await say(press("Ninguna"));
-    expect(titles(out)).toEqual(["Ninguna"]); // observaciones del despacho (corrida H)
-    out = await say(press("Ninguna"));
+    expect(titles(out)).toEqual(["Generar así", "Cambiar algo"]);
+    out = await say(press("Cambiar algo"));
+    expect(lastText(out)).toContain("¿Qué cambio?");
+    out = await say("con enllante, flete cliente");
+    expect(allText(out)).toContain("✏️ Cambié: enllante → sí; flete → cliente.");
+    expect(titles(out)).toEqual(["Generar así", "Cambiar algo"]);
+    out = await say(press("Generar así"));
     const ws = await sheetOf(out.find((m) => m.kind === "document")!);
     expect(cell(ws, "G8")).toBe("Av. Los Andes 450, Ate");
     expect(cell(ws, "G9")).toBe("Av. Los Andes 450, Ate");
@@ -391,26 +375,17 @@ describe("oc: memoria del cliente", () => {
     await portal.updateCompany(roca.id, { creditTermsDays: 30 });
     await say("oc roca 5500");
     let out = await say("4 x Fenixway Valor 87 295/80R22.5");
-    let t = lastText(out);
-    expect(t).toContain("Datos de *E.T. LA ROCA* de la última vez:");
-    expect(t).toContain("• Dirección de entrega: Almacén Chilca km 62");
-    expect(t).toContain("• Agencia: ninguna");
+    // corrida O: todo lo de la última vez en el pedido propuesto; *Generar así* (o *igual*) lo acepta de una vez
+    const t = allText(out);
+    expect(t).toContain("📍 Entrega en: Almacén Chilca km 62 _(último pedido)_");
+    expect(t).toContain("🚛 Agencia: ninguna _(último pedido)_");
+    expect(t).toContain("📅 Fecha de entrega: 48 h post OC _(último pedido)_");
+    expect(t).toContain("🛞 Enllante: sí _(último pedido)_ · 🏷️ Marcado: no _(último pedido)_");
+    expect(t).toContain("🚚 Flete: agencia, 15 SOLES X LLANTA _(último pedido)_");
+    expect(t).toContain("💳 Plazo: crédito 30 días _(portal: plazo de E.T. LA ROCA)_");
+    expect(t).toContain("📝 Observaciones: llamar antes _(último pedido)_");
+    expect(t).not.toContain("🏭"); // sin ítems de terceros no hay proveedor
     out = await say("igual");
-    expect(lastText(out)).toContain("Fecha de entrega? (la última vez: 48 h post OC — responde *igual* o escribe otra)");
-    out = await say("igual");
-    expect(lastText(out)).toContain("la última vez: si — *igual*");
-    out = await say("igual");
-    expect(lastText(out)).toContain("la última vez: no — *igual*");
-    out = await say("ok");
-    expect(lastText(out)).toContain("La última vez: AGENCIA, 15 SOLES X LLANTA");
-    out = await say("igual");
-    t = lastText(out);
-    expect(t).toContain("*30 días* de E.T. LA ROCA en el portal");
-    out = await say("igual");
-    expect(lastText(out)).toContain("(la última vez: llamar antes — responde *igual*");
-    out = await say("igual"); // sin ítems de terceros no pregunta por el proveedor
-    expect(lastText(out)).toContain("Observaciones del despacho");
-    out = await say("ninguna");
     const ws = await sheetOf(out.find((m) => m.kind === "document")!);
     expect(cell(ws, "G8")).toBe("Av. Industrial 300, Lurín");
     expect(cell(ws, "G9")).toBe("Almacén Chilca km 62");
@@ -426,18 +401,17 @@ describe("oc: memoria del cliente", () => {
     expect((await portal.getCompany(roca.id))!.creditTermsDays).toBe(30); // aceptó el plazo de la empresa: no cambia
   });
 
-  it("corrige un dato recordado con *entrega: …* y una respuesta que no se entiende repite la pregunta", async () => {
+  it("corrige un dato recordado con *entrega: …* y lo que no se entiende se dice (y repite lo que falta)", async () => {
     await portal.setOrderProfile(roca.id, { direccionFiscal: "Av. Industrial 300, Lurín", direccionEntrega: "Almacén Chilca km 62", contacto: "Pedro Soto", agencia: "" });
     await say("oc roca");
     await say("4 x Fenixway Valor 87 295/80R22.5");
     let out = await say("entrega: Av. Nueva 500, Callao");
-    expect(lastText(out)).toContain("Fecha de entrega?");
-    out = await say("mañana");
-    expect(lastText(out)).toContain("Servicio de enllante?");
+    expect(allText(out)).toContain("✏️ Cambié: dirección de entrega → Av. Nueva 500, Callao.");
+    expect(allText(out)).toContain("❓ *Falta:* plazo de crédito (días o contado).");
     out = await say("tal vez");
-    expect(lastText(out)).toContain("Responde *sí* o *no*.");
-    expect(lastText(out)).toContain("Servicio de enllante?");
-    for (const a of ["no", "no", "cliente", "15", "ninguna", "ninguna"]) out = await say(a);
+    expect(allText(out)).toContain("No entendí qué cambiar en «tal vez»");
+    expect(allText(out)).toContain("❓ *Falta:* plazo de crédito");
+    for (const a of ["15", "generar así"]) out = await say(a);
     const ws = await sheetOf(out.find((m) => m.kind === "document")!);
     expect(cell(ws, "G9")).toBe("Av. Nueva 500, Callao");
     expect(cell(ws, "G8")).toBe("Av. Industrial 300, Lurín");
@@ -449,7 +423,7 @@ describe("oc: respuesta por voz", () => {
   it("una nota de voz en una pregunta se transcribe con el camino de los reportes y vale como respuesta", async () => {
     process.env.DEEPGRAM_API_KEY = "dg-test-key";
     const deepgramFetch = (async () =>
-      new Response(JSON.stringify({ metadata: { duration: 2 }, results: { channels: [{ alternatives: [{ transcript: "48 horas después de la OC", confidence: 0.9 }] }] } }), {
+      new Response(JSON.stringify({ metadata: { duration: 2 }, results: { channels: [{ alternatives: [{ transcript: "la entrega es 48 horas después de la OC", confidence: 0.9 }] }] } }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       })) as unknown as typeof fetch;
@@ -458,11 +432,10 @@ describe("oc: respuesta por voz", () => {
       await portal.setOrderProfile(roca.id, { direccionFiscal: "Av. Industrial 300", direccionEntrega: "Av. Industrial 300", contacto: "Pedro Soto", agencia: "" });
       await say("oc roca");
       await say("4 x Fenixway Valor 87 295/80R22.5");
-      await say("igual");
       const out = await say({ id: `wamid.oc${++seq}`, from: FRANK, timestamp: "1", type: "audio", forwarded: false, media: { id: "aud-oc", mimeType: "audio/ogg" } });
       const texts = out.filter((m) => m.kind === "text" || m.kind === "interactive").map((m) => m.body ?? "");
-      expect(texts[0]).toContain("🎙️ Entendí: «48 horas después de la OC»");
-      expect(texts[1]).toContain("Servicio de enllante?");
+      expect(texts[0]).toContain("🎙️ Entendí: «la entrega es 48 horas después de la OC»");
+      expect(texts[1]).toContain("✏️ Cambié: fecha de entrega → 48 horas después de la OC.");
       const step = (await getPending(portal, FRANK, new Date())) as OcStep;
       expect(step.answers.fechaEntrega).toBe("48 horas después de la OC");
     } finally {
@@ -576,7 +549,7 @@ describe("revisión B: el pedido de la OC no se queda con lo que no es suyo", ()
   async function toQuestions() {
     await say("oc roca 7788");
     const out = await say("4 x Fenixway Valor 87 295/80R22.5");
-    expect(lastText(out)).toContain("Dirección fiscal de *E.T. LA ROCA*?");
+    expect(allText(out)).toContain("📋 *Pedido de la OC 7788*"); // corrida O: el pedido propuesto
     const step = (await getPending(portal, FRANK, new Date())) as OcStep;
     expect(step).toMatchObject({ phase: "questions", captureText: false, keepText: true });
     return step;
@@ -613,7 +586,7 @@ describe("revisión B: el pedido de la OC no se queda con lo que no es suyo", ()
     // retomarlo conserva lo respondido (la pregunta en curso)
     await prices.setConversation(FRANK, null);
     const back = await say("oc roca 7788");
-    expect(lastText(back)).toContain("Dirección fiscal de *E.T. LA ROCA*?");
+    expect(allText(back)).toContain("❓ *Falta:* dirección fiscal");
     expect(((await getPending(portal, FRANK, new Date())) as OcStep).items).toEqual(step.items);
   });
 
@@ -633,23 +606,24 @@ describe("revisión B: el pedido de la OC no se queda con lo que no es suyo", ()
     expect(all(out)).toContain("Cotización nueva");
   });
 
-  it("Observaciones: un pedido no vale como observación (va al cotizador); una observación normal sí", async () => {
+  // corrida O: con el pedido propuesto (ya no hay una pregunta de observaciones) un pedido tampoco vale como cambio
+  it("Observaciones: un pedido no vale como observación ni como cambio (va al cotizador); una observación normal sí", async () => {
     await toQuestions();
-    for (const a of ["Av. Industrial 300, Lurín", "la misma", "Pedro Soto 999888777", "ninguna", ENTREGA, "sí", "no", "cliente", "contado"]) await say(a);
-    expect(((await getPending(portal, FRANK, new Date())) as OcStep).field).toBe("observaciones");
+    await say(`fiscal: Av. Industrial 300, Lurín; contacto: Pedro Soto 999888777; fecha: ${ENTREGA}; con enllante; flete: cliente; contado`);
     let out = await say("cotízame 8 llantas Fenixway para Transportes Beta");
     expect(all(out)).toContain(NOTICE);
     expect(out.some((m) => m.kind === "document" && /^Pedido ATC/.test(m.fileName ?? ""))).toBe(false);
-    expect((await parked())?.answers.observaciones).toBeUndefined();
+    expect((await parked())?.answers.observaciones).toBe(""); // la de por defecto (ninguna), no el pedido
     await prices.setConversation(FRANK, null);
     out = await say("oc roca");
-    expect(lastText(out)).toContain("Observaciones?");
+    expect(allText(out)).toContain("📝 Observaciones: ninguna _(por defecto)_");
     out = await say("295/80R22.5 x4 para Transportes Beta"); // con medida: el router ya lo manda al cotizador
     expect(all(out)).toContain(NOTICE);
     await prices.setConversation(FRANK, null);
     await say("oc roca");
-    out = await say("llamar antes de llegar");
-    out = await say("ninguna"); // observaciones del despacho (corrida H)
+    out = await say("obs: llamar antes de llegar");
+    expect(allText(out)).toContain("✏️ Cambié: observaciones → llamar antes de llegar.");
+    out = await say("generar así");
     expect(out.some((m) => m.kind === "document")).toBe(true);
     expect(lastText(out)).toContain("Obs.: llamar antes de llegar");
   });
@@ -718,7 +692,7 @@ describe("revisión B: oc y el cotizador, permisos, plazo y cancelar", () => {
     await say("oc roca 7788");
     await say("4 x Fenixway Valor 87 295/80R22.5");
     let out: OutboundMessage[] = [];
-    for (const a of ["Av. Industrial 300, Lurín", "la misma", "Pedro Soto 999888777", "ninguna", ENTREGA, "sí", "no", "cliente", "60", "ninguna", "ninguna"]) out = await say(a);
+    for (const a of ["fiscal: Av. Industrial 300, Lurín; contacto: Pedro Soto 999888777; crédito 60 días", "generar así"]) out = await say(a);
     const ws = await sheetOf(out.find((m) => m.kind === "document")!);
     expect(cell(ws, "G11")).toBe("CREDITO 60 DÍAS"); // el pedido lleva lo que dijo el vendedor
     expect(lastText(out)).toContain("El plazo habitual sigue en 30 días; cámbialo en el portal si corresponde.");

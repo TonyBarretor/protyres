@@ -143,13 +143,14 @@ describe("oc: pedido para Patricia con placas", () => {
     await portal.createOpportunity({ companyId: andes.id, ownerUserId: frank.id, etapa: "cotizacion_enviada", quoteNumber: quote.number, createdBy: frank.id });
     let out = await say("oc andes 4500123");
     expect(lastText(out)).toContain("Uso la cotización *032*");
-    for (const answer of ["sí", "igual", "Jr. Las Palmeras 120, Ate", "Rosa Díaz 987654321", "Andeskar, Luis Pérez 987 654 321", "48 h post OC", "no", "sí", "360, 20 soles x llanta", "60", "letras 90, recoge en almacén Lurín", "entregar en horario de oficina"]) {
+    // corrida O: el pedido propuesto; las respuestas de antes en un mensaje y *Generar así*
+    for (const answer of [
+      "sí",
+      "entrega: Jr. Las Palmeras 120, Ate; contacto: Rosa Díaz 987654321; agencia: Andeskar, Luis Pérez 987 654 321; fecha: 48 h post OC; con marcado; flete: 360, 20 soles x llanta; crédito 60 días; proveedor: letras 90, recoge en almacén Lurín; obs: entregar en horario de oficina",
+      "generar así",
+    ]) {
       out = await say(answer);
       if (out.some((m) => m.kind === "document")) break;
-      if (/Observaciones del despacho/.test(lastText(out))) {
-        out = await say("ninguna");
-        break;
-      }
     }
     const doc = out.find((m) => m.kind === "document");
     expect(doc, lastText(out)).toBeDefined();
