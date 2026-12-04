@@ -108,6 +108,7 @@ import type {
 import type { StageId } from "../stages";
 import { surveyCounts } from "./survey-shared";
 import type { Survey, SurveyAnswer, SurveyAnswerInput, SurveyAnswerResult, SurveyCanal, SurveyFilter, SurveyInput, SurveyResponse } from "./types";
+import type { ValueInvite, ValueInviteInput, ValueResponseFilter, ValueResponseInput, ValueResponsePatch, ValueSurveyAnswers, ValueSurveyLink, ValueSurveyLinkInput, ValueSurveyResponse } from "./types";
 import { resolveCreditSave } from "../credit/changes";
 import type { CompanyCredit, CreditHistoryEntry, CreditPdf, CreditSaveInput } from "./types";
 import type { DistritoCount, PortalRuc, SunatBrief, SunatLocal, SunatLocalInput, SunatRecord, SunatRecordInput } from "./types";
@@ -157,6 +158,10 @@ interface FileData {
   /** Encuesta (C3). */
   surveys?: Survey[];
   surveyAnswers?: SurveyAnswer[];
+  /** Corrida N: encuesta de valor. */
+  valueLinks?: ValueSurveyLink[];
+  valueResponses?: ValueSurveyResponse[];
+  valueInvites?: ValueInvite[];
   portalConversations?: PortalConversation[];
   vocabulary?: VocabularyEntry[];
   /** Transcripciones de voz con lo entendido (corrida F, punto 9), las últimas MAX_VOICE_TRANSCRIPTS. */
@@ -197,6 +202,9 @@ const DATE_FIELDS: Record<string, string[]> = {
   appointments: ["startsAt", "createdAt"],
   surveys: ["enviadaAt", "respondidaAt", "expiresAt", "createdAt"],
   surveyAnswers: ["createdAt"],
+  valueLinks: ["createdAt", "revokedAt", "firstOpenedAt", "lastOpenedAt"],
+  valueResponses: ["enlazadaAt", "startedAt", "updatedAt", "completedAt"],
+  valueInvites: ["createdAt"],
   portalConversations: ["updatedAt"],
   vocabulary: ["createdAt"],
   voiceTranscripts: ["createdAt"],
@@ -300,6 +308,11 @@ export class JsonPortalStore implements PortalStore {
   private surveys = new Map<number, Survey>();
   private surveyAnswers = new Map<number, SurveyAnswer>();
   private surveySeq = { surveys: 0, answers: 0 };
+  /** Corrida N: encuesta de valor. */
+  private valueLinks = new Map<number, ValueSurveyLink>();
+  private valueResponses = new Map<number, ValueSurveyResponse>();
+  private valueInvites: ValueInvite[] = [];
+  private valueSeq = { links: 0, responses: 0, invites: 0 };
   private portalConversations = new Map<string, PortalConversation>();
   private vocabulary: VocabularyEntry[] = [];
   private voiceTranscripts: VoiceTranscript[] = [];
@@ -402,6 +415,12 @@ export class JsonPortalStore implements PortalStore {
     for (const a of revive("surveyAnswers", raw.surveyAnswers)) this.surveyAnswers.set(a.surveyId, a);
     this.surveySeq.surveys = Math.max(0, ...this.surveys.keys());
     this.surveySeq.answers = Math.max(0, ...[...this.surveyAnswers.values()].map((a) => a.id));
+    for (const l of revive("valueLinks", raw.valueLinks)) this.valueLinks.set(l.id, l);
+    for (const r of revive("valueResponses", raw.valueResponses)) this.valueResponses.set(r.id, r);
+    this.valueInvites = revive("valueInvites", raw.valueInvites);
+    this.valueSeq.links = Math.max(0, ...this.valueLinks.keys());
+    this.valueSeq.responses = Math.max(0, ...this.valueResponses.keys());
+    this.valueSeq.invites = this.valueInvites.reduce((m, i) => Math.max(m, i.id), 0);
     for (const c of revive("portalConversations", raw.portalConversations)) this.portalConversations.set(c.phone, c);
     this.vocabulary = revive("vocabulary", raw.vocabulary);
     this.voiceTranscripts = revive("voiceTranscripts", raw.voiceTranscripts);
@@ -444,6 +463,9 @@ export class JsonPortalStore implements PortalStore {
       appointments: [...this.appointments.values()],
       surveys: [...this.surveys.values()],
       surveyAnswers: [...this.surveyAnswers.values()],
+      valueLinks: [...this.valueLinks.values()],
+      valueResponses: [...this.valueResponses.values()],
+      valueInvites: this.valueInvites,
       portalConversations: [...this.portalConversations.values()],
       vocabulary: this.vocabulary,
       voiceTranscripts: this.voiceTranscripts,
@@ -1694,6 +1716,173 @@ export class JsonPortalStore implements PortalStore {
     }
     out.sort((a, b) => time(b.createdAt) - time(a.createdAt) || b.id - a.id);
     return filter.limit ? out.slice(0, filter.limit) : out;
+  }
+
+  // ── encuesta de valor (corrida N) ──
+
+  async createValueLink(input: ValueSurveyLinkInput): Promise<ValueSurveyLink> {
+    if ([...this.valueLinks.values()].some((l) => l.tokenHash === input.tokenHash)) throw new Error("createValueLink: token repetido");
+    const l: ValueSurveyLink = {
+      id: ++this.valueSeq.links,
+      companyId: input.companyId,
+      tokenHash: input.tokenHash,
+      version: input.version,
+      createdBy: input.createdBy ?? null,
+      createdAt: input.at ?? new Date(),
+      revokedAt: null,
+      firstOpenedAt: null,
+      lastOpenedAt: null,
+      openCount: 0,
+    };
+    this.valueLinks.set(l.id, l);
+    this.changed();
+    return copy(l);
+  }
+
+  async getValueLinkByTokenHash(tokenHash: string): Promise<ValueSurveyLink | null> {
+    for (const l of this.valueLinks.values()) if (l.tokenHash === tokenHash) return copy(l);
+    return null;
+  }
+
+  async getActiveValueLink(companyId: number): Promise<ValueSurveyLink | null> {
+    let best: ValueSurveyLink | null = null;
+    for (const l of this.valueLinks.values()) if (l.companyId === companyId && !l.revokedAt && (!best || l.version > best.version || (l.version === best.version && l.id > best.id))) best = l;
+    return best ? copy(best) : null;
+  }
+
+  async listValueLinks(filter: { companyIds?: number[] } = {}): Promise<ValueSurveyLink[]> {
+    const ids = filter.companyIds ? new Set(filter.companyIds) : null;
+    return [...this.valueLinks.values()]
+      .filter((l) => !ids || ids.has(l.companyId))
+      .map(copy)
+      .sort((a, b) => a.companyId - b.companyId || a.version - b.version || a.id - b.id);
+  }
+
+  async revokeValueLink(id: number, at: Date): Promise<ValueSurveyLink | null> {
+    const l = this.valueLinks.get(id);
+    if (!l) return null;
+    if (!l.revokedAt) {
+      l.revokedAt = at;
+      this.changed();
+    }
+    return copy(l);
+  }
+
+  async markValueLinkOpened(id: number, at: Date): Promise<void> {
+    const l = this.valueLinks.get(id);
+    if (!l) return;
+    l.firstOpenedAt ??= at;
+    l.lastOpenedAt = at;
+    l.openCount++;
+    this.changed();
+  }
+
+  private copyValueResponse(r: ValueSurveyResponse): ValueSurveyResponse {
+    return { ...r, answers: structuredClone(r.answers) };
+  }
+
+  async createValueResponse(input: ValueResponseInput): Promise<ValueSurveyResponse> {
+    if ([...this.valueResponses.values()].some((r) => r.respondentHash === input.respondentHash)) throw new Error("createValueResponse: respondiente repetido");
+    const at = input.at ?? new Date();
+    const r: ValueSurveyResponse = {
+      id: ++this.valueSeq.responses,
+      origen: input.origen,
+      linkId: input.linkId ?? null,
+      companyId: input.companyId ?? null,
+      empresaTexto: input.empresaTexto ?? null,
+      respondentHash: input.respondentHash,
+      estado: "parcial",
+      paso: 0,
+      answers: structuredClone(input.answers ?? {}),
+      esPrueba: input.esPrueba ?? false,
+      pruebaMotivo: input.pruebaMotivo ?? null,
+      enlazadaBy: null,
+      enlazadaAt: null,
+      startedAt: at,
+      updatedAt: at,
+      completedAt: null,
+    };
+    this.valueResponses.set(r.id, r);
+    this.changed();
+    return this.copyValueResponse(r);
+  }
+
+  async getValueResponse(id: number): Promise<ValueSurveyResponse | null> {
+    const r = this.valueResponses.get(id);
+    return r ? this.copyValueResponse(r) : null;
+  }
+
+  async getValueResponseByRespondent(respondentHash: string): Promise<ValueSurveyResponse | null> {
+    for (const r of this.valueResponses.values()) if (r.respondentHash === respondentHash) return this.copyValueResponse(r);
+    return null;
+  }
+
+  async saveValueResponse(id: number, patch: ValueResponsePatch, at: Date): Promise<ValueSurveyResponse | null> {
+    const r = this.valueResponses.get(id);
+    if (!r) return null;
+    if (patch.answers) {
+      const next = { ...r.answers } as Record<string, unknown>;
+      for (const [k, v] of Object.entries(patch.answers)) {
+        if (v === undefined) continue;
+        if (v === null) delete next[k];
+        else next[k] = structuredClone(v);
+      }
+      r.answers = next as ValueSurveyAnswers;
+    }
+    if (patch.paso !== undefined) r.paso = Math.max(r.paso, patch.paso);
+    if (patch.completar && r.estado !== "completa") {
+      r.estado = "completa";
+      r.completedAt = at;
+    }
+    r.updatedAt = at;
+    this.changed();
+    return this.copyValueResponse(r);
+  }
+
+  async linkValueResponse(id: number, companyId: number | null, userId: number | null, at: Date): Promise<ValueSurveyResponse | null> {
+    const r = this.valueResponses.get(id);
+    if (!r) return null;
+    r.companyId = companyId;
+    r.enlazadaBy = companyId === null ? null : userId;
+    r.enlazadaAt = companyId === null ? null : at;
+    this.changed();
+    return this.copyValueResponse(r);
+  }
+
+  async listValueResponses(filter: ValueResponseFilter = {}): Promise<ValueSurveyResponse[]> {
+    const ids = filter.companyIds ? new Set(filter.companyIds) : null;
+    return [...this.valueResponses.values()]
+      .filter((r) => {
+        if (!filter.incluirPruebas && r.esPrueba) return false;
+        if (filter.estado && r.estado !== filter.estado) return false;
+        if (filter.origen && r.origen !== filter.origen) return false;
+        if (filter.sinEmpresa && r.companyId !== null) return false;
+        if (filter.companyId !== undefined && r.companyId !== filter.companyId) return false;
+        if (ids && (r.companyId === null || !ids.has(r.companyId))) return false;
+        if (filter.ownerUserId !== undefined && (r.companyId === null || this.companies.get(r.companyId)?.ownerUserId !== filter.ownerUserId)) return false;
+        return true;
+      })
+      .map((r) => this.copyValueResponse(r))
+      .sort((a, b) => time(b.updatedAt) - time(a.updatedAt) || b.id - a.id);
+  }
+
+  async recordValueInvites(rows: ValueInviteInput[]): Promise<ValueInvite[]> {
+    const out: ValueInvite[] = [];
+    for (const row of rows) {
+      const i: ValueInvite = { id: ++this.valueSeq.invites, companyId: row.companyId, canal: row.canal, tipo: row.tipo, userId: row.userId ?? null, createdAt: row.at ?? new Date() };
+      this.valueInvites.push(i);
+      out.push(copy(i));
+    }
+    if (out.length) this.changed();
+    return out;
+  }
+
+  async listValueInvites(filter: { companyIds?: number[] } = {}): Promise<ValueInvite[]> {
+    const ids = filter.companyIds ? new Set(filter.companyIds) : null;
+    return this.valueInvites
+      .filter((i) => !ids || ids.has(i.companyId))
+      .map(copy)
+      .sort((a, b) => time(a.createdAt) - time(b.createdAt) || a.id - b.id);
   }
 
   // ── conversación del bot ──

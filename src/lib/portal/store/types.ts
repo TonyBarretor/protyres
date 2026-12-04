@@ -1265,6 +1265,178 @@ export interface SurveyRepo {
   listSurveyResponses(filter?: SurveyFilter): Promise<SurveyResponse[]>;
 }
 
+// ── Encuesta de valor (corrida N): una vez a toda la cartera; enlace personal por empresa y enlace general ──
+
+/**
+ * Enlace personal de una empresa (/encuesta/v/<token>): sirve para varias personas, no vence y se puede revocar. El token
+ * es HMAC(secreto, empresa + versión) (src/lib/portal/survey/valor/tokens.ts): en la base solo va su sha256 y la versión.
+ * Revocar = `revokedAt`; el siguiente enlace de la empresa lleva la versión siguiente.
+ */
+export interface ValueSurveyLink {
+  id: number;
+  companyId: number;
+  tokenHash: string;
+  version: number;
+  createdBy: number | null;
+  createdAt: Date;
+  revokedAt: Date | null;
+  /** Aperturas reales (no de prueba) del enlace: alimentan el estado "abrió". */
+  firstOpenedAt: Date | null;
+  lastOpenedAt: Date | null;
+  openCount: number;
+}
+
+export interface ValueSurveyLinkInput {
+  companyId: number;
+  tokenHash: string;
+  version: number;
+  createdBy?: number | null;
+  /** Por defecto ahora. */
+  at?: Date;
+}
+
+/**
+ * Respuestas guardadas (ids de config/encuesta-valor.json). Todo opcional: se guarda pregunta por pregunta al avanzar.
+ * `orden`: orden aleatorio de los atributos para este respondiente (preguntas 2 y 3), fijado al empezar.
+ */
+export interface ValueSurveyAnswers {
+  orden?: string[];
+  cargo?: string;
+  cargoOtro?: string;
+  /** Pregunta 2: los 3 atributos más importantes. */
+  mas?: string[];
+  /** Pregunta 3: los 2 menos importantes (ninguno de `mas`). */
+  menos?: string[];
+  /** Pregunta 4: atributo de `mas` -> nota 1–5. */
+  notas?: Record<string, number>;
+  primeraVez?: string;
+  primeraVezOtro?: string;
+  /** Pregunta 6: proveedores y marcas (texto) y comparación por fila (precio/entrega/asesoria -> mejor/igual/peor). */
+  competidores?: string;
+  comparacion?: Record<string, string>;
+  participacion?: string;
+  masCompra?: string[];
+  masCompraOtro?: string;
+  nps?: number;
+  npsPorque?: string;
+  extranaria?: string;
+  mide?: string;
+  inspeccion?: string;
+  inspeccionNombre?: string;
+  inspeccionCelular?: string;
+  inspeccionHorario?: string;
+}
+
+export type ValueResponseEstado = "parcial" | "completa";
+/** empresa = enlace personal; general = enlace general (la empresa la escribe el respondiente). */
+export type ValueResponseOrigen = "empresa" | "general";
+
+export interface ValueSurveyResponse {
+  id: number;
+  origen: ValueResponseOrigen;
+  linkId: number | null;
+  /** null = enlace general sin empresa reconocida (se enlaza a mano después). */
+  companyId: number | null;
+  /** Lo que escribió en el enlace general (RUC o razón social). */
+  empresaTexto: string | null;
+  /** sha256 del identificador del respondiente (cookie): permite retomar con el mismo enlace. Único. */
+  respondentHash: string;
+  estado: ValueResponseEstado;
+  /** Última pregunta guardada (0 = solo empezó). */
+  paso: number;
+  answers: ValueSurveyAnswers;
+  /** Respuesta de prueba (usuario del portal con sesión o parámetro de prueba): se excluye de resultados y estados. */
+  esPrueba: boolean;
+  pruebaMotivo: string | null;
+  enlazadaBy: number | null;
+  enlazadaAt: Date | null;
+  startedAt: Date;
+  updatedAt: Date;
+  completedAt: Date | null;
+}
+
+export interface ValueResponseInput {
+  origen: ValueResponseOrigen;
+  linkId?: number | null;
+  companyId?: number | null;
+  empresaTexto?: string | null;
+  respondentHash: string;
+  answers?: ValueSurveyAnswers;
+  esPrueba?: boolean;
+  pruebaMotivo?: string | null;
+  at?: Date;
+}
+
+export interface ValueResponsePatch {
+  /** Se combina con lo guardado (clave por clave, primer nivel); una clave con null se borra. */
+  answers?: { [K in keyof ValueSurveyAnswers]?: ValueSurveyAnswers[K] | null };
+  /** paso = max(guardado, este). */
+  paso?: number;
+  /** true: pasa a completa (completedAt la primera vez). */
+  completar?: boolean;
+}
+
+export interface ValueResponseFilter {
+  companyId?: number;
+  companyIds?: number[];
+  /** Solo empresas cuyo dueño actual es este usuario. */
+  ownerUserId?: number;
+  /** Por defecto false: las de prueba no salen. */
+  incluirPruebas?: boolean;
+  estado?: ValueResponseEstado;
+  origen?: ValueResponseOrigen;
+  /** true: solo las del enlace general sin empresa. */
+  sinEmpresa?: boolean;
+}
+
+/** correo_cco = un solo correo con CCO; correo_personal = combinación de correspondencia; whatsapp = uno por uno; correo_portal = envío directo (apagado). */
+export type ValueInviteCanal = "correo_cco" | "correo_personal" | "whatsapp" | "correo_portal";
+export type ValueInviteTipo = "invitacion" | "recordatorio";
+
+export interface ValueInvite {
+  id: number;
+  companyId: number;
+  canal: ValueInviteCanal;
+  tipo: ValueInviteTipo;
+  userId: number | null;
+  createdAt: Date;
+}
+
+export interface ValueInviteInput {
+  companyId: number;
+  canal: ValueInviteCanal;
+  tipo: ValueInviteTipo;
+  userId?: number | null;
+  at?: Date;
+}
+
+export interface ValueSurveyRepo {
+  /** Crea el enlace (lanza si el token ya existe). */
+  createValueLink(input: ValueSurveyLinkInput): Promise<ValueSurveyLink>;
+  getValueLinkByTokenHash(tokenHash: string): Promise<ValueSurveyLink | null>;
+  /** El enlace sin revocar más reciente de la empresa. */
+  getActiveValueLink(companyId: number): Promise<ValueSurveyLink | null>;
+  /** Todos (también revocados), por empresa y versión. */
+  listValueLinks(filter?: { companyIds?: number[] }): Promise<ValueSurveyLink[]>;
+  /** Marca revocado (si no lo estaba). null si no existe. */
+  revokeValueLink(id: number, at: Date): Promise<ValueSurveyLink | null>;
+  /** Cuenta una apertura real (firstOpenedAt la primera vez). */
+  markValueLinkOpened(id: number, at: Date): Promise<void>;
+  /** Lanza si `respondentHash` ya existe. */
+  createValueResponse(input: ValueResponseInput): Promise<ValueSurveyResponse>;
+  getValueResponse(id: number): Promise<ValueSurveyResponse | null>;
+  getValueResponseByRespondent(respondentHash: string): Promise<ValueSurveyResponse | null>;
+  /** Guarda un paso (atómico: combina `answers` con lo guardado en la misma operación). null si no existe. */
+  saveValueResponse(id: number, patch: ValueResponsePatch, at: Date): Promise<ValueSurveyResponse | null>;
+  /** Enlaza a mano una respuesta del enlace general a una empresa (o la desenlaza con null). */
+  linkValueResponse(id: number, companyId: number | null, userId: number | null, at: Date): Promise<ValueSurveyResponse | null>;
+  /** Más reciente primero (updatedAt, id). */
+  listValueResponses(filter?: ValueResponseFilter): Promise<ValueSurveyResponse[]>;
+  recordValueInvites(rows: ValueInviteInput[]): Promise<ValueInvite[]>;
+  /** Más antigua primero. */
+  listValueInvites(filter?: { companyIds?: number[] }): Promise<ValueInvite[]>;
+}
+
 /**
  * Corrida E, punto 5: contadores del límite de intentos de las entradas públicas (src/lib/portal/auth/rate-limit.ts).
  * `bucket` ya viene hasheado (nunca una IP ni un token en claro).
@@ -1775,7 +1947,7 @@ export interface SunatRepo {
   listDistritos(q?: { departamento?: string }): Promise<DistritoCount[]>;
 }
 
-export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, RateLimitRepo, MatchRepo, SunatRepo {
+export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo {
   /** Escribe lo pendiente (JSON); no-op en Postgres. Los CLI la llaman antes de salir. */
   flush(): Promise<void>;
   close(): Promise<void>;

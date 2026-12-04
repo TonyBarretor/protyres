@@ -126,6 +126,21 @@ import type { CompanyCredit, CreditChanges, CreditEstado, CreditHistoryEntry, Cr
 
 import { ORPHAN_PENDING_MS, valoraList } from "./survey-shared";
 import type { Survey, SurveyAnswer, SurveyAnswerInput, SurveyAnswerResult, SurveyCanal, SurveyEstado, SurveyFilter, SurveyInput, SurveyResponse } from "./types";
+import type {
+  ValueInvite,
+  ValueInviteCanal,
+  ValueInviteInput,
+  ValueInviteTipo,
+  ValueResponseEstado,
+  ValueResponseFilter,
+  ValueResponseInput,
+  ValueResponseOrigen,
+  ValueResponsePatch,
+  ValueSurveyAnswers,
+  ValueSurveyLink,
+  ValueSurveyLinkInput,
+  ValueSurveyResponse,
+} from "./types";
 
 type Sql = ReturnType<typeof postgres>;
 type Row = Record<string, unknown>;
@@ -1864,6 +1879,122 @@ export class PgPortalStore implements PortalStore {
     return rows.map((r) => ({ ...toSurveyAnswer(r), companyId: Number(r.company_id), contactId: num(r.contact_id), canal: r.canal as SurveyCanal }));
   }
 
+  // ── encuesta de valor (corrida N) ──
+
+  async createValueLink(input: ValueSurveyLinkInput): Promise<ValueSurveyLink> {
+    const [r] = await this.sql`
+      insert into value_survey_links (company_id, token_hash, version, created_by, created_at)
+      values (${input.companyId}, ${input.tokenHash}, ${input.version}, ${input.createdBy ?? null}, ${input.at ?? new Date()})
+      returning *`;
+    return toValueLink(r);
+  }
+
+  async getValueLinkByTokenHash(tokenHash: string): Promise<ValueSurveyLink | null> {
+    const [r] = await this.sql`select * from value_survey_links where token_hash = ${tokenHash}`;
+    return r ? toValueLink(r) : null;
+  }
+
+  async getActiveValueLink(companyId: number): Promise<ValueSurveyLink | null> {
+    const [r] = await this.sql`
+      select * from value_survey_links where company_id = ${companyId} and revoked_at is null order by version desc, id desc limit 1`;
+    return r ? toValueLink(r) : null;
+  }
+
+  async listValueLinks(filter: { companyIds?: number[] } = {}): Promise<ValueSurveyLink[]> {
+    const sql = this.sql;
+    if (filter.companyIds && !filter.companyIds.length) return [];
+    const rows = await sql`
+      select * from value_survey_links ${filter.companyIds ? sql`where company_id in ${sql(filter.companyIds)}` : sql``}
+      order by company_id, version, id`;
+    return rows.map(toValueLink);
+  }
+
+  async revokeValueLink(id: number, at: Date): Promise<ValueSurveyLink | null> {
+    const [r] = await this.sql`update value_survey_links set revoked_at = coalesce(revoked_at, ${at}) where id = ${id} returning *`;
+    return r ? toValueLink(r) : null;
+  }
+
+  async markValueLinkOpened(id: number, at: Date): Promise<void> {
+    await this.sql`
+      update value_survey_links set first_opened_at = coalesce(first_opened_at, ${at}), last_opened_at = ${at}, open_count = open_count + 1
+      where id = ${id}`;
+  }
+
+  async createValueResponse(input: ValueResponseInput): Promise<ValueSurveyResponse> {
+    const at = input.at ?? new Date();
+    const [r] = await this.sql`
+      insert into value_survey_responses (origen, link_id, company_id, empresa_texto, respondent_hash, answers, es_prueba, prueba_motivo, started_at, updated_at)
+      values (${input.origen}, ${input.linkId ?? null}, ${input.companyId ?? null}, ${input.empresaTexto ?? null}, ${input.respondentHash},
+        ${this.sql.json((input.answers ?? {}) as postgres.JSONValue)}::jsonb, ${input.esPrueba ?? false}, ${input.pruebaMotivo ?? null}, ${at}, ${at})
+      returning *`;
+    return toValueResponse(r);
+  }
+
+  async getValueResponse(id: number): Promise<ValueSurveyResponse | null> {
+    const [r] = await this.sql`select * from value_survey_responses where id = ${id}`;
+    return r ? toValueResponse(r) : null;
+  }
+
+  async getValueResponseByRespondent(respondentHash: string): Promise<ValueSurveyResponse | null> {
+    const [r] = await this.sql`select * from value_survey_responses where respondent_hash = ${respondentHash}`;
+    return r ? toValueResponse(r) : null;
+  }
+
+  async saveValueResponse(id: number, patch: ValueResponsePatch, at: Date): Promise<ValueSurveyResponse | null> {
+    const sql = this.sql;
+    const answers = Object.fromEntries(Object.entries(patch.answers ?? {}).filter(([, v]) => v !== undefined));
+    // una sola sentencia: la combinación con lo guardado no se pisa con otro paso guardado a la vez; null borra la clave
+    const [r] = await sql`
+      update value_survey_responses set
+        answers = jsonb_strip_nulls(answers || ${sql.json(answers as postgres.JSONValue)}::jsonb),
+        paso = greatest(paso, ${patch.paso ?? 0}),
+        estado = case when ${patch.completar ?? false} then 'completa' else estado end,
+        completed_at = case when ${patch.completar ?? false} and estado <> 'completa' then ${at}::timestamptz else completed_at end,
+        updated_at = ${at}
+      where id = ${id} returning *`;
+    return r ? toValueResponse(r) : null;
+  }
+
+  async linkValueResponse(id: number, companyId: number | null, userId: number | null, at: Date): Promise<ValueSurveyResponse | null> {
+    const [r] = await this.sql`
+      update value_survey_responses set company_id = ${companyId},
+        enlazada_by = ${companyId === null ? null : userId}, enlazada_at = ${companyId === null ? null : at}
+      where id = ${id} returning *`;
+    return r ? toValueResponse(r) : null;
+  }
+
+  async listValueResponses(filter: ValueResponseFilter = {}): Promise<ValueSurveyResponse[]> {
+    const sql = this.sql;
+    if (filter.companyIds && !filter.companyIds.length) return [];
+    const conds: Fragment[] = [];
+    if (!filter.incluirPruebas) conds.push(sql`not r.es_prueba`);
+    if (filter.estado) conds.push(sql`r.estado = ${filter.estado}`);
+    if (filter.origen) conds.push(sql`r.origen = ${filter.origen}`);
+    if (filter.sinEmpresa) conds.push(sql`r.company_id is null`);
+    if (filter.companyId !== undefined) conds.push(sql`r.company_id = ${filter.companyId}`);
+    if (filter.companyIds) conds.push(sql`r.company_id in ${sql(filter.companyIds)}`);
+    if (filter.ownerUserId !== undefined) conds.push(sql`r.company_id in (select id from companies where owner_user_id = ${filter.ownerUserId})`);
+    const rows = await sql`select r.* from value_survey_responses r where ${where(sql, conds)} order by r.updated_at desc, r.id desc`;
+    return rows.map(toValueResponse);
+  }
+
+  async recordValueInvites(rows: ValueInviteInput[]): Promise<ValueInvite[]> {
+    if (!rows.length) return [];
+    const now = new Date();
+    const values = rows.map((r) => ({ company_id: r.companyId, canal: r.canal, tipo: r.tipo, user_id: r.userId ?? null, created_at: r.at ?? now }));
+    const out = await this.sql`insert into value_survey_invites ${this.sql(values)} returning *`;
+    return out.map(toValueInvite).sort((a, b) => a.id - b.id);
+  }
+
+  async listValueInvites(filter: { companyIds?: number[] } = {}): Promise<ValueInvite[]> {
+    const sql = this.sql;
+    if (filter.companyIds && !filter.companyIds.length) return [];
+    const rows = await sql`
+      select * from value_survey_invites ${filter.companyIds ? sql`where company_id in ${sql(filter.companyIds)}` : sql``}
+      order by created_at, id`;
+    return rows.map(toValueInvite);
+  }
+
   // ── vocabulario aprendido ──
 
   async listVocabulary(): Promise<VocabularyEntry[]> {
@@ -2444,6 +2575,53 @@ function toSurvey(r: Row): Survey {
     enviadaAt: date(r.enviada_at),
     respondidaAt: date(r.respondida_at),
     expiresAt: date(r.expires_at)!,
+    createdAt: date(r.created_at)!,
+  };
+}
+
+function toValueLink(r: Row): ValueSurveyLink {
+  return {
+    id: Number(r.id),
+    companyId: Number(r.company_id),
+    tokenHash: String(r.token_hash),
+    version: Number(r.version),
+    createdBy: num(r.created_by),
+    createdAt: date(r.created_at)!,
+    revokedAt: date(r.revoked_at),
+    firstOpenedAt: date(r.first_opened_at),
+    lastOpenedAt: date(r.last_opened_at),
+    openCount: Number(r.open_count ?? 0),
+  };
+}
+
+function toValueResponse(r: Row): ValueSurveyResponse {
+  return {
+    id: Number(r.id),
+    origen: r.origen as ValueResponseOrigen,
+    linkId: num(r.link_id),
+    companyId: num(r.company_id),
+    empresaTexto: str(r.empresa_texto),
+    respondentHash: String(r.respondent_hash),
+    estado: r.estado as ValueResponseEstado,
+    paso: Number(r.paso ?? 0),
+    answers: jsonOf<ValueSurveyAnswers>(r.answers) ?? {},
+    esPrueba: Boolean(r.es_prueba),
+    pruebaMotivo: str(r.prueba_motivo),
+    enlazadaBy: num(r.enlazada_by),
+    enlazadaAt: date(r.enlazada_at),
+    startedAt: date(r.started_at)!,
+    updatedAt: date(r.updated_at)!,
+    completedAt: date(r.completed_at),
+  };
+}
+
+function toValueInvite(r: Row): ValueInvite {
+  return {
+    id: Number(r.id),
+    companyId: Number(r.company_id),
+    canal: r.canal as ValueInviteCanal,
+    tipo: r.tipo as ValueInviteTipo,
+    userId: num(r.user_id),
     createdAt: date(r.created_at)!,
   };
 }

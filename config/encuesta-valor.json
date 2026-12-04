@@ -1,0 +1,138 @@
+{
+  "_comment": "Corrida N — encuesta de valor (una vez a toda la cartera). Preguntas, opciones y textos editables aquí; los id son lo que se guarda (no cambiarlos una vez enviada la encuesta: solo las etiquetas). Solo la pregunta 2 (mas) y la 9 (nps) son obligatorias.",
+  "encabezado": "Ayúdenos a servirle mejor · 10 preguntas · 3 minutos",
+  "pieDatos": "Sus respuestas se usan solo para mejorar el servicio de 360 Tyres y no se comparten con terceros.",
+  "mensajeFinal": "Gracias. En enero le enviaremos un resumen de lo que nos dijeron nuestros clientes y qué vamos a cambiar.",
+  "preguntas": {
+    "cargo": {
+      "texto": "¿Cuál es su cargo?",
+      "opciones": [
+        { "id": "dueno", "label": "Dueño o gerente" },
+        { "id": "flota", "label": "Jefe de mantenimiento o de flota" },
+        { "id": "compras", "label": "Compras o logística" },
+        { "id": "otro", "label": "Otro" }
+      ]
+    },
+    "mas": {
+      "texto": "Cuando elige a quién comprarle llantas, ¿qué es lo MÁS importante? Elija 3.",
+      "elegir": 3
+    },
+    "menos": {
+      "texto": "De esa misma lista, ¿qué es lo MENOS importante para usted? Elija 2.",
+      "elegir": 2
+    },
+    "notas": {
+      "texto": "En lo que más le importa, ¿cómo lo está haciendo 360 Tyres?",
+      "escala": { "1": "Muy mal", "2": "Mal", "3": "Regular", "4": "Bien", "5": "Muy bien" }
+    },
+    "primeraVez": {
+      "texto": "¿Por qué nos compró la primera vez?",
+      "opciones": [
+        { "id": "precio", "label": "Precio" },
+        { "id": "stock", "label": "Tenían stock cuando otros no" },
+        { "id": "recomendacion", "label": "Me lo recomendaron" },
+        { "id": "visita", "label": "Me visitó el vendedor" },
+        { "id": "credito", "label": "Me dieron crédito" },
+        { "id": "asesoria", "label": "Por la asesoría técnica" },
+        { "id": "otro", "label": "Otro" }
+      ]
+    },
+    "competencia": {
+      "texto": "¿A quién más le compra llantas y qué marcas usa?",
+      "comparacionTexto": "Comparado con ese proveedor, 360 Tyres es:",
+      "filas": [
+        { "id": "precio", "label": "Precio" },
+        { "id": "entrega", "label": "Entrega" },
+        { "id": "asesoria", "label": "Asesoría" }
+      ],
+      "valores": [
+        { "id": "mejor", "label": "Mejor" },
+        { "id": "igual", "label": "Igual" },
+        { "id": "peor", "label": "Peor" }
+      ]
+    },
+    "participacion": {
+      "texto": "De todas las llantas que compra en un año, ¿qué parte nos compra a nosotros?",
+      "opciones": [
+        { "id": "menos_cuarto", "label": "Menos de la cuarta parte" },
+        { "id": "cuarto_mitad", "label": "Entre un cuarto y la mitad" },
+        { "id": "mas_mitad", "label": "Más de la mitad" },
+        { "id": "casi_todo", "label": "Casi todo" }
+      ]
+    },
+    "masCompra": {
+      "texto": "¿Qué tendría que pasar para que nos compre más? Elija hasta 2.",
+      "elegir": 2,
+      "opciones": [
+        { "id": "precio", "label": "Mejor precio" },
+        { "id": "credito", "label": "Más plazo de crédito" },
+        { "id": "stock", "label": "Stock de mis medidas" },
+        { "id": "marcas", "label": "Otras marcas o modelos" },
+        { "id": "ciudad", "label": "Atención en mi ciudad" },
+        { "id": "reencauche", "label": "Servicio de reencauche" },
+        { "id": "entrega", "label": "Entregas más rápidas" },
+        { "id": "ya_todo", "label": "Ya les compro casi todo" },
+        { "id": "otro", "label": "Otro" }
+      ]
+    },
+    "nps": {
+      "texto": "¿Qué tan probable es que recomiende 360 Tyres a un colega?",
+      "porque": "¿Por qué esa nota?",
+      "extremos": ["Nada probable", "Muy probable"]
+    },
+    "extranaria": {
+      "texto": "Si mañana 360 Tyres dejara de atenderlo, ¿qué es lo que más extrañaría?"
+    },
+    "mide": {
+      "texto": "¿Cómo mide hoy el rendimiento de sus llantas?",
+      "opciones": [
+        { "id": "no", "label": "No lo mido" },
+        { "id": "meses", "label": "Por meses de duración" },
+        { "id": "km", "label": "Por kilómetros" },
+        { "id": "cpk", "label": "Por costo por kilómetro" }
+      ]
+    },
+    "inspeccion": {
+      "texto": "¿Desea una inspección gratuita de su flota con el informe de estado de sus llantas?",
+      "opciones": [
+        { "id": "si", "label": "Sí, contáctenme" },
+        { "id": "no", "label": "Por ahora no" }
+      ]
+    }
+  },
+  "atributos": [
+    { "id": "precio", "label": "Precio por llanta", "corto": "Precio" },
+    { "id": "cpk", "label": "Costo por kilómetro (cuánto rinde la llanta)", "corto": "Costo por km" },
+    { "id": "stock", "label": "Que tengan stock de mi medida cuando lo necesito", "corto": "Stock de mi medida" },
+    { "id": "entrega", "label": "Rapidez de entrega", "corto": "Rapidez de entrega" },
+    { "id": "credito", "label": "Crédito y plazo de pago", "corto": "Crédito" },
+    { "id": "asesoria", "label": "Asesoría técnica e inspección de mi flota", "corto": "Asesoría técnica" },
+    { "id": "garantia", "label": "Garantía y respuesta rápida ante un reclamo", "corto": "Garantía y reclamos" },
+    { "id": "reencauche", "label": "Que la llanta se pueda reencauchar", "corto": "Reencauchable" },
+    { "id": "servicio", "label": "Servicio en mi local (enllante, balanceo, alineamiento)", "corto": "Servicio en mi local" },
+    { "id": "marca", "label": "Marca reconocida", "corto": "Marca reconocida" },
+    { "id": "vendedor", "label": "Atención y seguimiento del vendedor", "corto": "Atención del vendedor" },
+    { "id": "documentos", "label": "Facturación, guías y documentos sin errores", "corto": "Documentos sin errores" }
+  ],
+  "limites": {
+    "_comment": "maxTextoCorto: respuestas de una línea (proveedores, otro, por qué, extrañaría, nombre, horario). maxEmpresaTexto: RUC o razón social del enlace general.",
+    "maxTextoCorto": 200,
+    "maxEmpresaTexto": 120
+  },
+  "invitaciones": {
+    "_comment": "grupoCco: correos por grupo al copiar la lista para CCO. avisoCco: más que esto en un solo envío, aviso (los proveedores de correo marcan como spam). maxMailto: hasta cuántos correos se ofrece el botón mailto:. recordatorioDias: días tras la invitación para que aparezca en 'Invitados sin responder' (un solo recordatorio). envioDirecto: envío desde el portal (apagado hasta configurar el remitente del proyecto).",
+    "grupoCco": 40,
+    "avisoCco": 40,
+    "maxMailto": 15,
+    "recordatorioDias": 5,
+    "envioDirecto": false,
+    "asunto": "3 minutos para ayudarnos a atenderlo mejor",
+    "asuntoRecordatorio": "Recordatorio: 3 minutos para ayudarnos a atenderlo mejor"
+  },
+  "resultados": {
+    "_comment": "minSegmento: con menos respuestas completas en un segmento no se muestran porcentajes ('muestra insuficiente (n)'). Zonas del cuadro importancia/desempeño: importancia >= corteImportancia y nota >= corteNota.",
+    "minSegmento": 5,
+    "corteImportancia": 0,
+    "corteNota": 4
+  }
+}

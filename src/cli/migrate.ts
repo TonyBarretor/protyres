@@ -692,6 +692,50 @@ export const STATEMENTS = [
     fecha date not null
   )`,
   `create index if not exists sunat_locales_ruc_idx on sunat_locales (ruc)`,
+  // Corrida N: encuesta de valor (una vez a toda la cartera). Enlace personal por empresa (solo el sha256 del token y su
+  // versión; no vence, se revoca), una fila por persona que responde (respuestas en jsonb, se guarda al avanzar; las de
+  // prueba se marcan) e invitaciones registradas por el vendedor (fecha y canal).
+  `create table if not exists value_survey_links (
+    id serial primary key,
+    company_id integer not null,
+    token_hash text not null unique,
+    version integer not null,
+    created_by integer,
+    created_at timestamptz not null default now(),
+    revoked_at timestamptz,
+    first_opened_at timestamptz,
+    last_opened_at timestamptz,
+    open_count integer not null default 0
+  )`,
+  `create index if not exists value_survey_links_company_idx on value_survey_links (company_id, version)`,
+  `create table if not exists value_survey_responses (
+    id serial primary key,
+    origen text not null,
+    link_id integer,
+    company_id integer,
+    empresa_texto text,
+    respondent_hash text not null unique,
+    estado text not null default 'parcial',
+    paso integer not null default 0,
+    answers jsonb not null default '{}'::jsonb,
+    es_prueba boolean not null default false,
+    prueba_motivo text,
+    enlazada_by integer,
+    enlazada_at timestamptz,
+    started_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    completed_at timestamptz
+  )`,
+  `create index if not exists value_survey_responses_company_idx on value_survey_responses (company_id)`,
+  `create table if not exists value_survey_invites (
+    id serial primary key,
+    company_id integer not null,
+    canal text not null,
+    tipo text not null,
+    user_id integer,
+    created_at timestamptz not null default now()
+  )`,
+  `create index if not exists value_survey_invites_company_idx on value_survey_invites (company_id, created_at)`,
 ];
 
 /** Desde aquí empiezan las sentencias del portal: antes de ejecutarlas se pasa la guardia (migrate-guard.ts). */
