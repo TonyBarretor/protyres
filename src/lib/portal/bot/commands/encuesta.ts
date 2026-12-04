@@ -70,6 +70,10 @@ registerPortalCommand("encuesta", async (ctx, args) => {
     await ctx.reply(ENCUESTA_ROLES_TEXT);
     return;
   }
+  if (!args.trim()) {
+    await ctx.reply("¿Para qué empresa? Escribe *encuesta* y el nombre o el RUC, por ejemplo *encuesta Transportes Alfa*: te doy el mensaje con su enlace personal para que se lo reenvíes. *encuestas* muestra el avance.");
+    return;
+  }
   const split = await splitCompany(ctx.store, args);
   const note = split ? unusedNote(split.rest) : "";
   const company = await resolveCompany(ctx, split?.query ?? args, "encuesta", {}, { note });

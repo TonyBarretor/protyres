@@ -185,6 +185,8 @@ const COMMANDS: CommandSpec[] = [
   // corrida N: avance de la encuesta de valor (antes que `avance`) y el enlace personal de una empresa para reenviar
   { name: "encuestas", re: /^(?:encuestas|(?:avance|como\s+voy)\s+(?:de\s+|con\s+)?(?:las?\s+)?encuestas?(?:\s+de\s+valor)?)$/ },
   { name: "encuesta", re: /^encuesta\s+\S/ },
+  // sola: el comando dice cómo se usa (si no, caía al cotizador con "No encontré ninguna medida")
+  { name: "encuesta", re: /^encuesta(?:\s+de\s+valor)?$/ },
   { name: "avance", re: /^avance(?:\s+\S.*)?$/ },
   { name: "prepropuesta", re: /^pre\s?propuesta(?:\s+\S|$)/ },
   { name: "aprende", re: /^aprende\s+\S/ },

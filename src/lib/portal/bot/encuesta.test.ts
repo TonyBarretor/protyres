@@ -55,7 +55,9 @@ describe("router", () => {
     expect(parsePortalCommand("encuestas")).toEqual({ name: "encuestas", args: "" });
     expect(parsePortalCommand("avance de encuestas")?.name).toBe("encuestas");
     expect(parsePortalCommand("avance")?.name).toBe("avance");
-    expect(parsePortalCommand("encuesta")).toBeNull();
+    // sola: dice cómo se usa (antes caía al cotizador: "No encontré ninguna medida…")
+    expect(parsePortalCommand("encuesta")).toEqual({ name: "encuesta", args: "" });
+    expect(parsePortalCommand("encuesta de valor")).toEqual({ name: "encuesta", args: "" });
     expect(parsePortalCommand("encuesta: Juan")).toBeNull();
     expect(parsePortalCommand("encuesta alfa 295/80R22.5 x4")).toBeNull();
     expect(routeIntent({ text: "encuesta alfa", state: "idle", isPortalUser: true }).intent).toBe("portal_command");
@@ -107,6 +109,15 @@ describe("`encuesta <empresa>`", () => {
     // el supervisor sí
     await bot.handle(text(f.sup.whatsapp!, "encuesta gamma logistica"));
     expect(textsTo(f.sup.whatsapp!).at(-1)).toContain((await ensureValueLink(f.store, f.ids.gamma, { env: FX_ENV })).url);
+  });
+});
+
+describe("`encuesta` sola", () => {
+  it("explica cómo pedir el enlace (no va al cotizador)", async () => {
+    await bot.handle(text(f.frank.whatsapp!, "encuesta"));
+    const t = textsTo(f.frank.whatsapp!).join("\n");
+    expect(t).toContain("*encuesta ");
+    expect(t).not.toContain("medida");
   });
 });
 
