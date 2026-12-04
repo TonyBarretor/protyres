@@ -210,7 +210,7 @@ export function InvitacionesClient(p: InvitacionesClientProps) {
       <section className="pt-card inv-card" aria-labelledby="inv-merge">
         <h3 id="inv-merge">2. Correos personalizados</h3>
         <p className="pt-small pt-muted">Un correo por contacto con su nombre y el enlace personal de su empresa (combinar correspondencia de Word y Outlook).</p>
-        <form method="post" action="/portal/encuestas/exportar" className="inv-actions">
+        <form method="post" action="/portal/encuestas/invitaciones/exportar" className="inv-actions">
           <input type="hidden" name="ids" value={[...selected].join(",")} />
           <button className="pt-btn pt-btn-sm pt-btn-primary" name="formato" value="xlsx" disabled={!selected.size}>
             Descargar Excel

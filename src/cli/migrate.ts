@@ -736,6 +736,14 @@ export const STATEMENTS = [
     created_at timestamptz not null default now()
   )`,
   `create index if not exists value_survey_invites_company_idx on value_survey_invites (company_id, created_at)`,
+  // Corrida N (resultados): agrupado por temas de las respuestas abiertas (modelo, al pedirlo), guardado por la clave de las
+  // respuestas agrupadas para no llamar al modelo en cada carga de la página.
+  `create table if not exists value_survey_themes (
+    key text primary key,
+    data jsonb not null default '{}'::jsonb,
+    created_by integer,
+    created_at timestamptz not null default now()
+  )`,
 ];
 
 /** Desde aquí empiezan las sentencias del portal: antes de ejecutarlas se pasa la guardia (migrate-guard.ts). */

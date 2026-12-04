@@ -1,49 +1,37 @@
 /**
- * POST /portal/encuestas/exportar -> Excel (.xlsx) o CSV para combinar correspondencia: una fila por contacto de los
- * clientes marcados, con razón social, contacto, correo, celular, enlace personal (el mismo de ensureValueLink) y saludo.
- * Formulario: ids (separados por coma) y formato (xlsx | csv). Solo clientes del alcance del usuario (el vendedor, los
- * suyos); sin sesión -> /portal/login. Lleva correos de clientes: no se guarda en caché.
+ * GET /portal/encuestas/exportar -> Excel con las respuestas de la encuesta de valor (una fila por persona). Sin sesión ->
+ * /portal/login. Alcance por rol (supervisor y administrador: todo; vendedor: sus clientes), los mismos filtros de segmento
+ * que la pestaña Resultados (parámetros de la URL) y nunca las respuestas de prueba.
  */
 import { NextResponse } from "next/server";
 import { LOGIN_PATH } from "@/lib/portal/auth/constants";
 import { getCurrentUser } from "@/lib/portal/auth/session";
-import { PortalAuthConfigError } from "@/lib/portal/auth/tokens";
 import { getPortalStore } from "@/lib/portal/store";
-import { canUseValueInvites, loadInviteData, mergeCsv, mergeRows, mergeXlsx } from "@/lib/portal/survey/valor/invites";
-import { limaDateKey } from "@/lib/portal/ui/time";
+import { loadValorConfig } from "@/lib/portal/survey/valor/config";
+import { loadValorDataset } from "@/lib/portal/survey/valor/dataset";
+import { canUseValueInvites } from "@/lib/portal/survey/valor/invites";
+import { buildValorWorkbook, valorExportFileName } from "@/lib/portal/survey/valor/export";
+import { applySegment, parseSegment } from "@/lib/portal/survey/valor/segments";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(req: Request): Promise<Response> {
+export async function GET(req: Request): Promise<Response> {
   const user = await getCurrentUser();
-  if (!user) return NextResponse.redirect(new URL(LOGIN_PATH, req.url), 303);
-  if (!canUseValueInvites(user)) return new Response("Tu rol no envía la encuesta.", { status: 403 });
-  const form = await req.formData();
-  const wanted = new Set(
-    String(form.get("ids") ?? "")
-      .split(",")
-      .map(Number)
-      .filter((n) => Number.isSafeInteger(n) && n > 0),
-  );
-  if (!wanted.size) return new Response("Marque al menos un cliente.", { status: 400 });
-  const csv = form.get("formato") === "csv";
-  let rows;
-  try {
-    rows = (await loadInviteData(await getPortalStore(), user, { withLinks: true })).rows.filter((r) => wanted.has(r.companyId));
-  } catch (err) {
-    if (err instanceof PortalAuthConfigError) return new Response(err.message, { status: 500 });
-    throw err;
-  }
-  const merge = mergeRows(rows);
-  const name = `encuesta-valor-invitaciones-${limaDateKey(new Date())}.${csv ? "csv" : "xlsx"}`;
-  const body = csv ? new TextEncoder().encode(mergeCsv(merge)) : new Uint8Array(await mergeXlsx(merge));
-  return new Response(body, {
+  if (!user) return NextResponse.redirect(new URL(LOGIN_PATH, req.url));
+  if (!canUseValueInvites(user)) return new Response("Tu rol no ve la encuesta de valor.", { status: 403 });
+  const store = await getPortalStore();
+  const cfg = loadValorConfig();
+  const ds = await loadValorDataset(store, user);
+  const seg = parseSegment(Object.fromEntries(new URL(req.url).searchParams));
+  if (ds.scope === "propio") delete seg.vendedor;
+  const buf = await buildValorWorkbook(applySegment(ds.items, seg), cfg, ds.users);
+  return new Response(new Uint8Array(buf), {
     status: 200,
     headers: {
-      "content-type": csv ? "text/csv; charset=utf-8" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "content-disposition": `attachment; filename="${name}"`,
-      "content-length": String(body.length),
+      "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "content-disposition": `attachment; filename="${valorExportFileName(new Date())}"`,
+      "content-length": String(buf.length),
       "cache-control": "private, no-store",
       "x-content-type-options": "nosniff",
     },

@@ -26,6 +26,7 @@ import { DemoTag, Flash, InferidaTag, MANUAL_LEGEND, ManualTag, MTC_LEGEND, MtcT
 import { CreditBlock } from "../../_components/CreditBlock";
 import { loadSalesHistory, SalesHistory } from "./SalesHistory";
 import { SurveyBlock } from "./SurveyBlock";
+import { loadValueSurveyBlock, ValueSurveyBlock } from "./ValueSurveyBlock";
 import { WhyLevel } from "./WhyLevel";
 import { loadMatchBlock, MatchBlock } from "./MatchBlock";
 import { loadPortalConfig } from "@/lib/portal/config";
@@ -386,6 +387,7 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
           </section>
 
           <SurveyBlock company={company} user={user} searchParams={sp} />
+          <ValueSurveyBlock data={await loadValueSurveyBlock(store, company, user)} />
 
           <section className="pt-card" aria-labelledby="actividad-title">
             <h2 id="actividad-title">Actividad</h2>
