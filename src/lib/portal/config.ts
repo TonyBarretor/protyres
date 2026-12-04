@@ -4,6 +4,7 @@ import { z } from "zod";
 import { ScoringSchema } from "./scoring/config";
 import { MatchSchema } from "./match/config";
 import { SunatSchema } from "./sunat/config";
+import { DatosSchema } from "./datos/config";
 
 /** Portal settings (config/portal.json). Other blocks add their own keys here; unknown keys are kept. */
 const ImportSchema = z.object({
@@ -220,6 +221,8 @@ export const PortalConfigSchema = z.looseObject({
   match: MatchSchema.prefault({}),
   /** Corrida L: padrón reducido del RUC de SUNAT (src/lib/portal/sunat/config.ts). */
   sunat: SunatSchema.prefault({}),
+  /** Corrida O: semáforo de los datos del sistema (src/lib/portal/datos/config.ts). */
+  datos: DatosSchema.prefault({}),
 });
 
 export type PortalConfig = z.infer<typeof PortalConfigSchema>;
@@ -237,6 +240,7 @@ export type PortalOrdersConfig = PortalConfig["orders"];
 export type PortalAccessConfig = PortalConfig["access"];
 export type PortalMatchConfig = PortalConfig["match"];
 export type PortalSunatConfig = PortalConfig["sunat"];
+export type PortalDatosConfig = PortalConfig["datos"];
 
 export function portalConfigPath(): string {
   return process.env.PORTAL_CONFIG || path.join(process.cwd(), "config", "portal.json");

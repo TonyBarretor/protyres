@@ -67,6 +67,8 @@ import type {
   ManualVehicleInput,
   ManualVehicleResult,
   CurrentLoginToken,
+  DataLoad,
+  DataLoadInput,
   LoginToken,
   MarcaCount,
   Opportunity,
@@ -75,6 +77,7 @@ import type {
   OpportunityPatch,
   Participation,
   PortalConversation,
+  PortalDataCounts,
   PortalSession,
   PortalStore,
   PortalUser,
@@ -99,6 +102,7 @@ import type {
   StageHistoryEntry,
   UpsertCompaniesResult,
   UserInput,
+  UserRole,
   VocabularyEntry,
   VocabularyInput,
   VoiceTranscript,
@@ -188,6 +192,8 @@ interface FileData {
   /** Corrida L: padrón reducido del RUC de SUNAT (un registro por RUC del portal) y sus locales anexos. */
   sunatPadron?: SunatRecord[];
   sunatLocales?: SunatLocal[];
+  /** Corrida O: registro de cargas de datos (quién cargó qué). */
+  dataLoads?: DataLoad[];
 }
 
 /** Campos Date por colección (JSON los guarda como texto ISO). */
@@ -224,6 +230,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   matchRuns: ["runAt"],
   matchVisits: ["reportedAt", "createdAt"],
   sunatPadron: ["updatedAt"],
+  dataLoads: ["createdAt"],
 };
 
 const DEBOUNCE_MS = 300;
@@ -340,6 +347,8 @@ export class JsonPortalStore implements PortalStore {
   private sunat = new Map<string, SunatRecord>();
   private sunatLocales = new Map<string, SunatLocal[]>();
   private sunatLocalSeq = 0;
+  /** Corrida O: cargas de datos. */
+  private dataLoads: DataLoad[] = [];
   /**
    * Límite de intentos (corrida E, punto 5): solo en memoria, no va al archivo (el store JSON es de un proceso; en
    * producción manda la tabla rate_limit_hits de Postgres). Clave `bucket|ventana`.
@@ -449,6 +458,7 @@ export class JsonPortalStore implements PortalStore {
       else this.sunatLocales.set(l.ruc, [l]);
       this.sunatLocalSeq = Math.max(this.sunatLocalSeq, l.id);
     }
+    this.dataLoads = revive("dataLoads", raw.dataLoads);
   }
 
   private snapshot(): FileData {
@@ -490,6 +500,7 @@ export class JsonPortalStore implements PortalStore {
       matchVisits: [...this.matchVisits.values()],
       sunatPadron: [...this.sunat.values()],
       sunatLocales: [...this.sunatLocales.values()].flat(),
+      dataLoads: this.dataLoads,
     };
   }
 
@@ -1276,6 +1287,107 @@ export class JsonPortalStore implements PortalStore {
 
   async listSalesUploads(limit = 20): Promise<SalesUpload[]> {
     return this.salesUploads.slice(-limit).reverse().map((u) => ({ ...u }));
+  }
+
+  // ── corrida O: datos del sistema ──
+
+  async dataCounts(): Promise<PortalDataCounts> {
+    const maxDate = (a: Date | null, b: Date | null | undefined) => (b && (!a || b > a) ? b : a);
+    const companies = { mtc: 0, manual: 0, clientes: 0, lastManualAt: null as Date | null };
+    for (const c of this.companies.values()) {
+      if (c.origen === "manual") {
+        companies.manual++;
+        companies.lastManualAt = maxDate(companies.lastManualAt, c.createdAt);
+      } else companies.mtc++;
+      if (c.esCliente) companies.clientes++;
+    }
+    const sales = { reales: 0, demo: 0, desde: null as string | null, hasta: null as string | null };
+    for (const x of this.sales) {
+      if (x.isDemo) {
+        sales.demo++;
+        continue;
+      }
+      sales.reales++;
+      if (!sales.desde || x.fecha < sales.desde) sales.desde = x.fecha;
+      if (!sales.hasta || x.fecha > sales.hasta) sales.hasta = x.fecha;
+    }
+    let sunatFecha: string | null = null;
+    for (const r of this.sunat.values()) if (!sunatFecha || r.fecha > sunatFecha) sunatFecha = r.fecha;
+    let locales = 0;
+    let localesFecha: string | null = null;
+    for (const list of this.sunatLocales.values()) {
+      locales += list.length;
+      for (const l of list) if (!localesFecha || l.fecha > localesFecha) localesFecha = l.fecha;
+    }
+    const users = new Map<UserRole, { rol: UserRole; activos: number; inactivos: number }>();
+    for (const u of this.users.values()) {
+      const cur = users.get(u.rol) ?? { rol: u.rol, activos: 0, inactivos: 0 };
+      if (u.activo) cur.activos++;
+      else cur.inactivos++;
+      users.set(u.rol, cur);
+    }
+    const contacts = { total: 0, empresas: 0, lastAt: null as Date | null, lastBy: null as number | null };
+    const contactCompanies = new Set<number>();
+    for (const c of this.contacts.values()) {
+      contacts.total++;
+      contactCompanies.add(c.companyId);
+      const at = c.updatedAt > c.createdAt ? c.updatedAt : c.createdAt;
+      if (!contacts.lastAt || at > contacts.lastAt) {
+        contacts.lastAt = at;
+        contacts.lastBy = c.createdBy;
+      }
+    }
+    contacts.empresas = contactCompanies.size;
+    const orderProfiles = { total: 0, lastAt: null as Date | null, sucursales: [] as { companyId: number; razonSocial: string; sucursales: number }[] };
+    for (const p of this.orderProfiles.values()) {
+      orderProfiles.total++;
+      orderProfiles.lastAt = maxDate(orderProfiles.lastAt, p.updatedAt);
+      const suc = p.data?.sucursales;
+      const n = suc && typeof suc === "object" && !Array.isArray(suc) ? Object.keys(suc).length : 0;
+      if (n > 0) orderProfiles.sucursales.push({ companyId: p.companyId, razonSocial: this.companies.get(p.companyId)?.razonSocial ?? "", sucursales: n });
+    }
+    orderProfiles.sucursales.sort((a, b) => a.companyId - b.companyId);
+    const matchProducts = { total: 0, prioritarios: 0, lastPrioridadAt: null as Date | null };
+    for (const m of this.matchProducts.values()) {
+      matchProducts.total++;
+      if (m.prioridad) matchProducts.prioritarios++;
+      matchProducts.lastPrioridadAt = maxDate(matchProducts.lastPrioridadAt, m.prioridadAt);
+    }
+    return {
+      companies,
+      fleet: this.fleet.size,
+      sales,
+      sunat: { padron: this.sunat.size, fecha: sunatFecha, locales, localesRucs: [...this.sunatLocales.values()].filter((l) => l.length > 0).length, localesFecha },
+      users: [...users.values()].sort((a, b) => a.rol.localeCompare(b.rol)),
+      contacts,
+      orderProfiles,
+      matchProducts,
+    };
+  }
+
+  async recordDataLoad(input: DataLoadInput): Promise<DataLoad> {
+    const row: DataLoad = {
+      id: (this.dataLoads.at(-1)?.id ?? 0) + 1,
+      fuente: input.fuente,
+      archivo: input.archivo ?? null,
+      filas: input.filas ?? null,
+      userId: input.userId ?? null,
+      usuario: input.usuario ?? null,
+      canal: input.canal,
+      createdAt: input.at ?? new Date(),
+    };
+    this.dataLoads.push(row);
+    this.changed();
+    return { ...row };
+  }
+
+  async lastDataLoads(): Promise<DataLoad[]> {
+    const last = new Map<string, DataLoad>();
+    for (const l of this.dataLoads) {
+      const prev = last.get(l.fuente);
+      if (!prev || l.createdAt.getTime() > prev.createdAt.getTime() || (l.createdAt.getTime() === prev.createdAt.getTime() && l.id > prev.id)) last.set(l.fuente, l);
+    }
+    return [...last.values()].sort((a, b) => a.fuente.localeCompare(b.fuente)).map((l) => ({ ...l }));
   }
 
   // ── usuarios y sesiones ──

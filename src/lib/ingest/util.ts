@@ -16,7 +16,8 @@ export function parseDateLoose(s: string | undefined | null): string | undefined
   if (m) return `${m[1]}-${m[2]}-${m[3]}`;
   m = t.match(/\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/);
   if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
-  m = t.match(/\b(\d{2})(\d{2})(\d{4})\b/); // 05102026 in file names
+  // 05102026 in file names, also after "_" ("STOCK_PROTYRES_23112026.pdf": \b does not split "_2"), never inside a longer number
+  m = t.match(/(?<!\d)(\d{2})(\d{2})(\d{4})(?!\d)/);
   if (m) return `${m[3]}-${m[2]}-${m[1]}`;
   return undefined;
 }

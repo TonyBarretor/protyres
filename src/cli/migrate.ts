@@ -744,6 +744,20 @@ export const STATEMENTS = [
     created_by integer,
     created_at timestamptz not null default now()
   )`,
+  // Corrida O: registro de cargas de datos (/portal/datos y el comando `datos`): fuente ("stock", "precios:jch",
+  // "proveedores", "contactos", "mtc", "sunat"…), archivo, filas, quién y por dónde. Lo cargado antes queda sin registro
+  // ("desconocido"); ninguna carga lo borra.
+  `create table if not exists data_loads (
+    id serial primary key,
+    fuente text not null,
+    archivo text,
+    filas integer,
+    user_id integer,
+    usuario text,
+    canal text not null default 'portal',
+    created_at timestamptz not null default now()
+  )`,
+  `create index if not exists data_loads_fuente_idx on data_loads (fuente, created_at desc)`,
 ];
 
 /** Desde aquí empiezan las sentencias del portal: antes de ejecutarlas se pasa la guardia (migrate-guard.ts). */

@@ -30,6 +30,7 @@ import {
   type FleetAggRow,
 } from "./shared";
 import type { SaleClientDoc, SaleDetail, SaleDocType, SaleLineType, SalesClientRow, SalesClientSort, SalesListClientRow, SalesListFilter, SalesListSummary, SalesQuery, SalesUpload, SalesUploadInput, ServiceType } from "./types";
+import type { DataLoad, DataLoadCanal, DataLoadInput, PortalDataCounts } from "./types";
 import type { DistritoCount, PortalRuc, SunatAlertMatch, SunatBrief, SunatLocal, SunatLocalInput, SunatPiezasRecord, SunatRecord, SunatRecordInput } from "./types";
 import { distritoCounts } from "./shared";
 import { foldPlace, lookupUbigeo } from "../sunat/ubigeo";
@@ -154,6 +155,20 @@ const LIST_CACHE_MS = 10 * 60_000;
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 const str = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
 const date = (v: unknown): Date | null => (v === null || v === undefined ? null : v instanceof Date ? v : new Date(String(v)));
+
+/** Corrida O: fila de data_loads. */
+function toDataLoad(r: Record<string, unknown>): DataLoad {
+  return {
+    id: Number(r.id),
+    fuente: String(r.fuente),
+    archivo: (r.archivo as string | null) ?? null,
+    filas: r.filas === null || r.filas === undefined ? null : Number(r.filas),
+    userId: r.user_id === null || r.user_id === undefined ? null : Number(r.user_id),
+    usuario: (r.usuario as string | null) ?? null,
+    canal: String(r.canal) as DataLoadCanal,
+    createdAt: date(r.created_at) ?? new Date(0),
+  };
+}
 const normPlaca = (p: string) => p.trim().toUpperCase().replace(/\s+/g, "");
 
 /** jsonb: la librería ya lo entrega como objeto; por si llega como texto. */
@@ -1422,6 +1437,75 @@ export class PgPortalStore implements PortalStore {
   async listSalesUploads(limit = 20): Promise<SalesUpload[]> {
     const rows = await this.sql`select * from sales_uploads order by created_at desc, id desc limit ${limit}`;
     return rows.map(toSalesUpload);
+  }
+
+  // ── corrida O: datos del sistema (solo agregados: fleet_vehicles tiene ~150.000 filas) ──
+
+  async dataCounts(): Promise<PortalDataCounts> {
+    const sql = this.sql;
+    // una tabla que aún no existe (base sin migrar) cuenta como vacía
+    const optional = async <R,>(q: () => PromiseLike<readonly R[]>, empty: R[]): Promise<readonly R[]> => {
+      try {
+        return await q();
+      } catch (err) {
+        if ((err as { code?: string }).code !== "42P01") throw err;
+        return empty;
+      }
+    };
+    const [co] = await sql`
+      select count(*) filter (where origen <> 'manual')::int as mtc, count(*) filter (where origen = 'manual')::int as manual,
+        count(*) filter (where es_cliente)::int as clientes, max(created_at) filter (where origen = 'manual') as last_manual
+      from companies`;
+    const [fl] = await sql`select count(*)::int as n from fleet_vehicles`;
+    const [sa] = await sql`
+      select count(*) filter (where not is_demo)::int as reales, count(*) filter (where is_demo)::int as demo,
+        (min(fecha) filter (where not is_demo))::text as desde, (max(fecha) filter (where not is_demo))::text as hasta
+      from sales`;
+    const [su] = await optional(() => sql`select count(*)::int as n, max(fecha)::text as fecha from sunat_padron`, [{ n: 0, fecha: null }]);
+    const [lo] = await optional(() => sql`select count(*)::int as n, count(distinct ruc)::int as rucs, max(fecha)::text as fecha from sunat_locales`, [{ n: 0, rucs: 0, fecha: null }]);
+    const us = await sql`select rol, count(*) filter (where activo)::int as activos, count(*) filter (where not activo)::int as inactivos from users group by rol order by rol`;
+    const [ct] = await sql`select count(*)::int as n, count(distinct company_id)::int as empresas from contacts`;
+    const [cl] = await sql`select greatest(created_at, updated_at) as at, created_by from contacts order by greatest(created_at, updated_at) desc, id desc limit 1`;
+    const [op] = await sql`select count(*)::int as n, max(updated_at) as last from company_order_profile`;
+    const suc = await sql`
+      select p.company_id, coalesce(c.razon_social, '') as razon, (select count(*) from jsonb_object_keys(p.data->'sucursales'))::int as n
+      from company_order_profile p left join companies c on c.id = p.company_id
+      where jsonb_typeof(p.data->'sucursales') = 'object' order by p.company_id`;
+    const [mp] = await optional(() => sql`select count(*)::int as n, count(*) filter (where prioridad)::int as prio, max(prioridad_at) as last from match_products`, [
+      { n: 0, prio: 0, last: null },
+    ]);
+    return {
+      companies: { mtc: Number(co?.mtc ?? 0), manual: Number(co?.manual ?? 0), clientes: Number(co?.clientes ?? 0), lastManualAt: date(co?.last_manual) },
+      fleet: Number(fl?.n ?? 0),
+      sales: { reales: Number(sa?.reales ?? 0), demo: Number(sa?.demo ?? 0), desde: (sa?.desde as string | null) ?? null, hasta: (sa?.hasta as string | null) ?? null },
+      sunat: { padron: Number(su?.n ?? 0), fecha: (su?.fecha as string | null) ?? null, locales: Number(lo?.n ?? 0), localesRucs: Number(lo?.rucs ?? 0), localesFecha: (lo?.fecha as string | null) ?? null },
+      users: us.map((r) => ({ rol: r.rol as UserRole, activos: Number(r.activos), inactivos: Number(r.inactivos) })),
+      contacts: { total: Number(ct?.n ?? 0), empresas: Number(ct?.empresas ?? 0), lastAt: date(cl?.at), lastBy: cl?.created_by === null || cl?.created_by === undefined ? null : Number(cl.created_by) },
+      orderProfiles: {
+        total: Number(op?.n ?? 0),
+        lastAt: date(op?.last),
+        sucursales: suc.filter((r) => Number(r.n) > 0).map((r) => ({ companyId: Number(r.company_id), razonSocial: String(r.razon), sucursales: Number(r.n) })),
+      },
+      matchProducts: { total: Number(mp?.n ?? 0), prioritarios: Number(mp?.prio ?? 0), lastPrioridadAt: date(mp?.last) },
+    };
+  }
+
+  async recordDataLoad(input: DataLoadInput): Promise<DataLoad> {
+    const [r] = await this.sql`
+      insert into data_loads (fuente, archivo, filas, user_id, usuario, canal, created_at)
+      values (${input.fuente}, ${input.archivo ?? null}, ${input.filas ?? null}, ${input.userId ?? null}, ${input.usuario ?? null}, ${input.canal}, ${input.at ?? new Date()})
+      returning *`;
+    return toDataLoad(r);
+  }
+
+  async lastDataLoads(): Promise<DataLoad[]> {
+    try {
+      const rows = await this.sql`select distinct on (fuente) * from data_loads order by fuente, created_at desc, id desc`;
+      return rows.map(toDataLoad);
+    } catch (err) {
+      if ((err as { code?: string }).code !== "42P01") throw err; // sin migrar: aún no hay registro de cargas
+      return [];
+    }
   }
 
   async deleteDemoSales(): Promise<number> {

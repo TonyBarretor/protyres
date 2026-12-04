@@ -1970,7 +1970,61 @@ export interface SunatRepo {
   listDistritos(q?: { departamento?: string }): Promise<DistritoCount[]>;
 }
 
-export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo {
+// ── Corrida O: datos del sistema (/portal/datos y el comando `datos`) ──
+
+/** Por dónde entró una carga de datos. */
+export type DataLoadCanal = "portal" | "whatsapp" | "terminal";
+
+/**
+ * Una carga de datos (tabla data_loads): qué fuente, qué archivo, cuántas filas y quién. La escriben desde la corrida O los
+ * cargadores (stock y listas por WhatsApp y por el portal, proveedores, contactos, padrón del MTC y SUNAT); lo cargado antes
+ * no tiene registro y se muestra como "desconocido".
+ */
+export interface DataLoadInput {
+  /** "stock", "lista_propia", "precios:jch", "proveedores", "contactos", "mtc", "sunat" (ver portal/datos/loads.ts). */
+  fuente: string;
+  archivo?: string | null;
+  filas?: number | null;
+  userId?: number | null;
+  /** Nombre de quien cargó (o su número si no es usuario del portal). */
+  usuario?: string | null;
+  canal: DataLoadCanal;
+  at?: Date;
+}
+
+export interface DataLoad {
+  id: number;
+  fuente: string;
+  archivo: string | null;
+  filas: number | null;
+  userId: number | null;
+  usuario: string | null;
+  canal: DataLoadCanal;
+  createdAt: Date;
+}
+
+/** Agregados del store del portal para el inventario de datos (conteos y fechas; nada de traer tablas enteras). */
+export interface PortalDataCounts {
+  companies: { mtc: number; manual: number; clientes: number; lastManualAt: Date | null };
+  fleet: number;
+  /** Ventas reales (sin demo) y su rango de fechas (AAAA-MM-DD). */
+  sales: { reales: number; demo: number; desde: string | null; hasta: string | null };
+  sunat: { padron: number; fecha: string | null; locales: number; localesRucs: number; localesFecha: string | null };
+  users: { rol: UserRole; activos: number; inactivos: number }[];
+  contacts: { total: number; empresas: number; lastAt: Date | null; lastBy: number | null };
+  /** Perfiles de pedido recordados; `sucursales`: los que tienen memoria por sucursal (Prosegur), con cuántas. */
+  orderProfiles: { total: number; lastAt: Date | null; sucursales: { companyId: number; razonSocial: string; sucursales: number }[] };
+  matchProducts: { total: number; prioritarios: number; lastPrioridadAt: Date | null };
+}
+
+export interface DataInventoryRepo {
+  dataCounts(): Promise<PortalDataCounts>;
+  recordDataLoad(input: DataLoadInput): Promise<DataLoad>;
+  /** La última carga de cada fuente (una fila por fuente). */
+  lastDataLoads(): Promise<DataLoad[]>;
+}
+
+export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo, DataInventoryRepo {
   /** Escribe lo pendiente (JSON); no-op en Postgres. Los CLI la llaman antes de salir. */
   flush(): Promise<void>;
   close(): Promise<void>;

@@ -21,6 +21,7 @@ import "./nueva-empresa";
 import "./match";
 import "./direccion";
 import "./encuesta";
+import "./datos";
 
 export const COMMAND_LABEL: Record<string, string> = {
   cita: "cita",

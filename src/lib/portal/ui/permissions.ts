@@ -63,3 +63,11 @@ export function canValidateRanking(user: UserLike | null | undefined): boolean {
 export function canSeeRankingReport(user: UserLike | null | undefined): boolean {
   return canSeeUsage(user);
 }
+
+/**
+ * Corrida O: "Datos del sistema" (/portal/datos y el comando `datos`): qué está cargado, de qué fecha y quién lo cargó, y
+ * subir stock, proveedores y contactos. Supervisor y administrador activos; el vendedor y el técnico no.
+ */
+export function canSeeData(user: UserLike | null | undefined): boolean {
+  return canSeeAll(user);
+}

@@ -17,6 +17,7 @@ import { parseArgs } from "node:util";
 import { loadPortalConfig } from "../lib/portal/config";
 import { formatSunatSummary, importSunat } from "../lib/portal/sunat/import";
 import { getPortalStore } from "../lib/portal/store";
+import { FUENTE, recordLoadSafely } from "../lib/portal/datos/loads";
 
 const { values } = parseArgs({
   options: {
@@ -41,6 +42,8 @@ async function main(): Promise<void> {
   try {
     const summary = await importSunat({ store, archivo, anexos, fecha: values.fecha, log: (m) => console.log(m) });
     await store.flush();
+    // corrida O: registro de cargas (Datos del sistema)
+    await recordLoadSafely(store, { fuente: FUENTE.sunat, archivo: path.basename(archivo), filas: summary.encontradas, canal: "terminal" }, (m) => console.log(m));
     console.log("");
     console.log(formatSunatSummary(summary));
   } finally {

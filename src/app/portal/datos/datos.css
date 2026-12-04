@@ -1,0 +1,65 @@
+/* Corrida O — /portal/datos: tarjetas por fuente con semáforo y subidas con vista previa. Sin desplazamiento horizontal a 390 px. */
+.dt-summary { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.dt-group { display: grid; gap: 0.6rem; min-width: 0; }
+.dt-group > h2 { margin: 0.4rem 0 0; font-size: 1.05rem; }
+.dt-grid { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); min-width: 0; }
+.dt-card { display: grid; gap: 0.35rem; align-content: start; min-width: 0; border-left: 4px solid var(--line); }
+.dt-card[data-estado="al_dia"] { border-left-color: var(--ok); }
+.dt-card[data-estado="desactualizado"] { border-left-color: var(--accent); }
+.dt-card[data-estado="falta"] { border-left-color: var(--danger); }
+.dt-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; flex-wrap: wrap; }
+.dt-head h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.dt-que { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.dt-detalle { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.dt-meta { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.1rem 0.6rem; font-size: 0.85rem; }
+.dt-meta dt { color: var(--muted); }
+.dt-meta dd { margin: 0; overflow-wrap: anywhere; min-width: 0; }
+.dt-nota { margin: 0; font-size: 0.82rem; color: var(--muted); }
+.dt-nota-warn { color: var(--warm); }
+.dt-link { font-size: 0.88rem; font-weight: 600; }
+
+.dt-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  background: #f2f4f7;
+  color: var(--muted);
+}
+.dt-badge::before { content: ""; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: currentColor; }
+.dt-badge[data-estado="al_dia"] { background: #ecfdf3; color: var(--ok); }
+.dt-badge[data-estado="desactualizado"] { background: var(--warm-bg); color: var(--warm); }
+.dt-badge[data-estado="falta"] { background: #fef3f2; color: var(--danger); }
+
+.dt-upload { min-width: 0; }
+.dt-upload h2 { margin: 0; }
+.dt-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; min-width: 0; }
+.dt-file { max-width: 100%; min-width: 0; font: inherit; }
+.dt-preview { border-top: 1px solid var(--line); padding-top: 0.6rem; min-width: 0; }
+.dt-preview-title { margin: 0; font-size: 1rem; }
+.dt-anywhere { overflow-wrap: anywhere; }
+.dt-resumen,
+.dt-avisos { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.2rem; }
+.dt-avisos { color: var(--warm); }
+.dt-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.dt-table-wrap { min-width: 0; }
+.dt-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.dt-table th,
+.dt-table td { text-align: left; padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+.dt-table th { color: var(--muted); font-weight: 600; }
+
+/* teléfono: cada fila de la tabla como tarjeta (etiqueta: valor), sin desplazamiento horizontal */
+@media (max-width: 640px) {
+  .dt-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .dt-table,
+  .dt-table tbody,
+  .dt-table tr,
+  .dt-table td { display: block; width: 100%; }
+  .dt-table tr { border-bottom: 1px solid var(--line); padding: 0.3rem 0; }
+  .dt-table td { border: 0; padding: 0.1rem 0; display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.4rem; }
+  .dt-table td::before { content: attr(data-label); color: var(--muted); font-weight: 600; }
+}

@@ -336,7 +336,35 @@ export interface PriceStore {
   releaseStockDeductions(orderKey: string, at?: Date): Promise<number>;
   /** Descuentos activos: sin liberar y hechos sobre la última carga de su origen (una carga nueva los deja sin efecto). */
   listStockDeductions(): Promise<StockDeduction[]>;
+  /**
+   * Corrida O: inventario de datos para /portal/datos y el comando `datos`. Solo agregados (count, sum, max): nunca trae
+   * las tablas enteras.
+   */
+  dataSummary(): Promise<PriceDataSummary>;
   close(): Promise<void>;
+}
+
+/** Filas de precios o stock de un archivo (sourceRef sin el "#…" de página u hoja), por proveedor y tipo. */
+export interface PriceSourceSummary {
+  provider: string;
+  kind: string;
+  /** Archivo o referencia de la carga ("STOCK_PROTYRES_23112026.pdf", id de Drive, "wa-…"). */
+  sourceRef: string;
+  rows: number;
+  /** Suma de la columna stock (null si ninguna fila trae stock). */
+  units: number | null;
+  /** Fecha más reciente de las filas (AAAA-MM-DD): la del archivo. */
+  lastPriceDate: string;
+}
+
+/** Corrida O: lo que hay cargado en el store del cotizador (agregados). */
+export interface PriceDataSummary {
+  sources: PriceSourceSummary[];
+  /** Hora de la última carga de cada origen (stockOriginKey: "protyres|stock", "jch|provider"), ISO. */
+  stockLoads: { origin: string; loadedAt: string }[];
+  suppliers: { count: number; withTerms: number; lastUpdated: string | null };
+  /** Ajustes de contrato hechos desde WhatsApp (contract_prices), por cliente. */
+  contractItems: { customer: string; count: number; lastUpdated: string | null }[];
 }
 
 /** Proveedor de la lista de contactos (corrida H, 3b): a quién se le compra lo que no está en stock propio. */

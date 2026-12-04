@@ -48,6 +48,8 @@ import { FIELD_LABEL, askRequired, detectProfile, findProfile, hasExcelFormat, l
 import { invalidPlateReply, lineRefs, lineRefsChat, normalizePlate, parsePlateCommand, type PlateCommand } from "../quote/line-refs";
 import { portalPlateNotes } from "../portal/quotes/plates";
 import { recalcMatchAfterStockLoad } from "../portal/match/recalc";
+import { fuenteDePrecios, recordLoadSafely } from "../portal/datos/loads";
+import { staleStockNotice } from "../portal/datos/stock-notice";
 import { PROSEGUR_MAX_ITEMS, prosegurTooManyItems, renderProsegurXlsx } from "../quote/prosegur-xlsx";
 import { describeLine, describeRequest, parseEmail, parseQuantity, parseRequest, parseRequestRegex, shadowCompare, stripMargin, unparsedHintInfo } from "../quote/request";
 import type { Candidate, EmailDraft, LineCandidates, Quote, QuoteItem, QuoteRequest, RequestLine } from "../quote/types";
@@ -822,6 +824,8 @@ export class BotHandler {
     const warn = result.warnings.length ? `\n⚠️ ${result.warnings[0]}` : "";
     const what = kind === "stock" ? "stock" : kind === "own" ? "precios de lista" : "precios";
     await this.reply(from, `Guardé *${result.rows.length} ${what}* de *${canonical}*:\n${preview}${more}${warn}`);
+    // corrida O: quién cargó qué (datos del sistema); nunca hace fallar la carga
+    await recordLoadSafely(async () => this.deps.portalStore ?? (await getPortalStore()), { fuente: fuenteDePrecios(canonical, kind), archivo: state.pendingMedia?.fileName ?? null, filas: result.rows.length, canal: "whatsapp", phone: from }, (m) => this.log(m));
     // corrida K: Match Venta se recalcula con el stock nuevo, después de responder (nunca hace fallar la carga)
     if (kind === "stock") await recalcMatchAfterStockLoad(async () => this.deps.portalStore ?? (await getPortalStore()), this.store, (m) => this.log(m));
   }
@@ -1053,7 +1057,21 @@ export class BotHandler {
     // the first options message of a quote whose request (and memory) says nothing of the terms: the default, once
     const term = this.settings.quote.paymentTerm;
     const defaultTerm = opts.newQuote && term && req.paymentTerm === undefined && req.paymentType === undefined ? `\nPlazo ${term} por defecto (escribe plazo: 45 días para cambiarlo).` : "";
-    await this.reply(from, `${intro}\n${this.renderOptions(req, lcs, pending)}${defaultTerm}`);
+    // corrida O: stock propio desactualizado, una vez al día por vendedor (una línea al final; la cotización no cambia)
+    const stale = await this.staleStockLine(from);
+    await this.reply(from, `${intro}\n${this.renderOptions(req, lcs, pending)}${defaultTerm}${stale ? `\n\n${stale}` : ""}`);
+  }
+
+  /** Corrida O: "⚠️ Ojo: stock propio del 23/11 (hace 11 días)." si el stock pasó su umbral y hoy no se le dijo a este número. */
+  private async staleStockLine(from: string): Promise<string | null> {
+    let cfg: { umbral: number; enabled: boolean };
+    try {
+      const d = loadPortalConfig().datos;
+      cfg = { umbral: d.umbralesDias.stock, enabled: d.avisoStock };
+    } catch {
+      return null;
+    }
+    return staleStockNotice(this.store, from, { ...cfg, log: (m) => this.log(m) });
   }
 
   /**

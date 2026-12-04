@@ -13,6 +13,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { getPortalStore } from "../lib/portal/store";
 import { importContacts, importSummary, readContactsFile } from "../lib/portal/survey/valor/contacts-import";
+import { FUENTE, recordLoadSafely } from "../lib/portal/datos/loads";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -40,7 +41,11 @@ async function main(): Promise<void> {
     // el motivo puede llevar el correo tal cual: no se muestra entero en la consola
     for (const x of r.invalidas.slice(0, 30)) console.log(`  fila ${x.fila}: ${x.motivo.replace(/\(([^)@]*)@[^)]*\)/, "($1@…)")}`);
     if (r.invalidas.length > 30) console.log(`  … y ${r.invalidas.length - 30} más`);
-    if (!values["dry-run"]) await store.flush();
+    if (!values["dry-run"]) {
+      await store.flush();
+      // corrida O: registro de cargas (Datos del sistema)
+      await recordLoadSafely(store, { fuente: FUENTE.contactos, archivo: path.basename(file), filas: r.creados + r.actualizados, canal: "terminal" }, (m) => console.log(m));
+    }
   } finally {
     await store.close();
   }

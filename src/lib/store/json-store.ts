@@ -10,7 +10,7 @@ import type { PriceRow } from "../ingest/types";
 import { normalizePlate } from "../quote/line-refs";
 import type { Quote } from "../quote/types";
 import type { QuoteShadowEntry, QuoteShadowRow } from "../quote/shadow";
-import { foldKey, photoKey, stockOriginKey, type BlockedInbound, type ConversationState, type ListQuotesOptions, type LoggedMessage, type MessageLogEntry, type PriceStore, type ProductPhoto, type ProviderSummary, type QuoteFile, type ReplaceScope, type StoredContractItem, type StockDeduction, type StockDeductionInput, type Supplier, type UsageEntry, type UsageSummaryRow } from "./types";
+import { foldKey, photoKey, stockOriginKey, type BlockedInbound, type ConversationState, type ListQuotesOptions, type LoggedMessage, type MessageLogEntry, type PriceDataSummary, type PriceSourceSummary, type PriceStore, type ProductPhoto, type ProviderSummary, type QuoteFile, type ReplaceScope, type StoredContractItem, type StockDeduction, type StockDeductionInput, type Supplier, type UsageEntry, type UsageSummaryRow } from "./types";
 
 interface Data {
   prices: Record<string, PriceRow>;
@@ -521,6 +521,37 @@ export class JsonStore implements PriceStore {
         .filter((d) => !d.releasedAt && d.loadAt === (this.data.stockLoads[d.origin] ?? null))
         .map(({ loadAt: _l, releasedAt: _r, ...d }) => d),
     );
+  }
+
+  /** Corrida O: inventario de datos (los mismos agregados que PgStore.dataSummary). */
+  dataSummary(): Promise<PriceDataSummary> {
+    return this.run(() => {
+      const bySource = new Map<string, PriceSourceSummary>();
+      for (const r of Object.values(this.data.prices)) {
+        const ref = r.sourceRef.split("#")[0];
+        const key = `${r.provider}\u0000${r.kind}\u0000${ref}`;
+        const cur = bySource.get(key) ?? { provider: r.provider, kind: r.kind, sourceRef: ref, rows: 0, units: null, lastPriceDate: "" };
+        cur.rows++;
+        if (r.stock !== null && r.stock !== undefined) cur.units = (cur.units ?? 0) + r.stock;
+        if (r.priceDate > cur.lastPriceDate) cur.lastPriceDate = r.priceDate;
+        bySource.set(key, cur);
+      }
+      const suppliers = Object.values(this.data.suppliers);
+      const maxIso = (xs: (string | undefined)[]) => xs.reduce<string | null>((m, x) => (x && (!m || x > m) ? x : m), null);
+      const contract = new Map<string, { customer: string; count: number; lastUpdated: string | null }>();
+      for (const c of Object.values(this.data.contractPrices)) {
+        const cur = contract.get(c.customer) ?? { customer: c.customer, count: 0, lastUpdated: null };
+        cur.count++;
+        cur.lastUpdated = maxIso([cur.lastUpdated ?? undefined, c.updatedAt]);
+        contract.set(c.customer, cur);
+      }
+      return {
+        sources: [...bySource.values()],
+        stockLoads: Object.entries(this.data.stockLoads).map(([origin, v]) => ({ origin, loadedAt: v.split("#")[0] })),
+        suppliers: { count: suppliers.length, withTerms: suppliers.filter((x) => x.lastPayment || x.lastDelivery).length, lastUpdated: maxIso(suppliers.map((x) => x.updatedAt)) },
+        contractItems: [...contract.values()],
+      };
+    });
   }
 
   async close(): Promise<void> {

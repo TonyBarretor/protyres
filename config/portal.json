@@ -217,5 +217,10 @@
     "condicionesAlerta": ["NO HABIDO"],
     "condicionesAviso": ["NO HALLADO"],
     "anexosEnBot": 5
+  },
+  "datos": {
+    "_comment": "Corrida O — semáforo de /portal/datos y del comando datos: días desde la fecha de los datos tras los que una fuente pasa a Desactualizado (el porqué de cada valor está en src/lib/portal/datos/config.ts). avisoStock: el bot avisa una vez al día por vendedor, al cotizar, si el stock propio pasa su umbral.",
+    "umbralesDias": { "stock": 7, "ventas": 35, "precios": 30, "listaPropia": 60, "proveedores": 180, "mtc": 400, "sunat": 45, "match": 7, "puntajes": 35 },
+    "avisoStock": true
   }
 }
