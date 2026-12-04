@@ -293,8 +293,8 @@ describe("orden de compra sin cotización previa", () => {
     expect(estado).toContain("⏭️ 5. Cotización — omitido");
     expect(estado).toContain("✅ 7. Pedido a Patricia — hecho");
     expect(estado).not.toContain("✅ Paso"); // consulta: sin línea de avance
-    // proceso completo con una cita aún en agenda: no se presenta como "próxima acción"
-    await portal.addAppointment({ companyId: roca, opportunityId: opp.id, userId: frank.id, startsAt: new Date("2026-12-01T15:00:00Z"), lugar: null, conTecnico: false, estado: "programada" });
+    // proceso completo con una cita aún en agenda (en 3 días: una fecha fija quedó en el pasado): no se presenta como "próxima acción"
+    await portal.addAppointment({ companyId: roca, opportunityId: opp.id, userId: frank.id, startsAt: new Date(Date.now() + 3 * 86_400_000), lugar: null, conTecnico: false, estado: "programada" });
     const done = lastBody(await say("estado roca"));
     expect(done).toContain("Proceso completo. Cita en agenda:");
     expect(done).not.toContain("Próxima acción");

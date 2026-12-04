@@ -18,6 +18,7 @@ import { JsonPortalStore } from "../store";
 import type { Company, PortalUser } from "../store/types";
 import { branchFileName, configureOrderBot, parseAnular, parseOriginAnswer, PATRICIA_REMINDER_BRANCHES, quoteNumbersIn, type OcStep } from "./commands/oc";
 import { getPending } from "./state";
+import { limaDateKey } from "../ui/time";
 
 const settings: Settings = SettingsSchema.parse({
   company: { name: "Professional Tyres", tradeName: "360° Tyres", signatureName: "360 by Professional Tyres", taxId: "RUC: 20565716396" },
@@ -334,7 +335,9 @@ describe("Prosegur: un pedido por sucursal", () => {
     expect(lastText(out)).toContain("(sugerido: 010");
     out = await say("igual");
     const docs = out.filter((m) => m.kind === "document");
-    expect(docs.map((d) => d.fileName)).toEqual(["Nov26- Prosegur - Venta 009 Juliaca UBs 0101-0202-0303-0404-0505.xlsx", "Nov26- Prosegur - Venta 010 Arequipa UBs 0606.xlsx"]);
+    // el mes del nombre es el del pedido (hoy en Lima): "Nov26" fijo fallaba desde diciembre
+    const mes = branchFileName("{Mes}{aa}", { fecha: limaDateKey(new Date()), cliente: "", venta: "", sucursal: "", ubs: [] }).replace(/\.xlsx$/, "");
+    expect(docs.map((d) => d.fileName)).toEqual([`${mes}- Prosegur - Venta 009 Juliaca UBs 0101-0202-0303-0404-0505.xlsx`, `${mes}- Prosegur - Venta 010 Arequipa UBs 0606.xlsx`]);
     expect(lastText(out)).toContain(PATRICIA_REMINDER_BRANCHES);
     const jul = await sheetOf(docs[0]);
     // 5 líneas -> 2 (6 y 12); stock propio (contrato que está en el stock de Odoo)
