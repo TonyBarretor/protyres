@@ -1435,6 +1435,29 @@ export interface ValueSurveyRepo {
   recordValueInvites(rows: ValueInviteInput[]): Promise<ValueInvite[]>;
   /** Más antigua primero. */
   listValueInvites(filter?: { companyIds?: number[] }): Promise<ValueInvite[]>;
+  /** Corrida N (resultados): agrupado por temas guardado (null si no hay para esa clave). */
+  getValueThemes(key: string): Promise<ValueThemesEntry | null>;
+  /** Guarda (o reemplaza) el agrupado de esa clave. */
+  saveValueThemes(input: ValueThemesInput): Promise<ValueThemesEntry>;
+}
+
+/**
+ * Corrida N (resultados): agrupado por temas de las respuestas abiertas, hecho con el modelo al pedirlo ("Agrupar por
+ * temas") y guardado para no volver a llamar al modelo en cada carga. `key` = sha256 de las respuestas agrupadas (ids y
+ * textos): si cambian, la clave cambia y hay que volver a pedirlo. `data` lo arma src/lib/portal/survey/valor/themes.ts.
+ */
+export interface ValueThemesEntry {
+  key: string;
+  data: Record<string, unknown>;
+  createdBy: number | null;
+  createdAt: Date;
+}
+
+export interface ValueThemesInput {
+  key: string;
+  data: Record<string, unknown>;
+  createdBy?: number | null;
+  at?: Date;
 }
 
 /**

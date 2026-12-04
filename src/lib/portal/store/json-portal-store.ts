@@ -109,6 +109,7 @@ import type { StageId } from "../stages";
 import { surveyCounts } from "./survey-shared";
 import type { Survey, SurveyAnswer, SurveyAnswerInput, SurveyAnswerResult, SurveyCanal, SurveyFilter, SurveyInput, SurveyResponse } from "./types";
 import type { ValueInvite, ValueInviteInput, ValueResponseFilter, ValueResponseInput, ValueResponsePatch, ValueSurveyAnswers, ValueSurveyLink, ValueSurveyLinkInput, ValueSurveyResponse } from "./types";
+import type { ValueThemesEntry, ValueThemesInput } from "./types";
 import { resolveCreditSave } from "../credit/changes";
 import type { CompanyCredit, CreditHistoryEntry, CreditPdf, CreditSaveInput } from "./types";
 import type { DistritoCount, PortalRuc, SunatBrief, SunatLocal, SunatLocalInput, SunatRecord, SunatRecordInput } from "./types";
@@ -162,6 +163,7 @@ interface FileData {
   valueLinks?: ValueSurveyLink[];
   valueResponses?: ValueSurveyResponse[];
   valueInvites?: ValueInvite[];
+  valueThemes?: ValueThemesEntry[];
   portalConversations?: PortalConversation[];
   vocabulary?: VocabularyEntry[];
   /** Transcripciones de voz con lo entendido (corrida F, punto 9), las últimas MAX_VOICE_TRANSCRIPTS. */
@@ -205,6 +207,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   valueLinks: ["createdAt", "revokedAt", "firstOpenedAt", "lastOpenedAt"],
   valueResponses: ["enlazadaAt", "startedAt", "updatedAt", "completedAt"],
   valueInvites: ["createdAt"],
+  valueThemes: ["createdAt"],
   portalConversations: ["updatedAt"],
   vocabulary: ["createdAt"],
   voiceTranscripts: ["createdAt"],
@@ -313,6 +316,7 @@ export class JsonPortalStore implements PortalStore {
   private valueResponses = new Map<number, ValueSurveyResponse>();
   private valueInvites: ValueInvite[] = [];
   private valueSeq = { links: 0, responses: 0, invites: 0 };
+  private valueThemes = new Map<string, ValueThemesEntry>();
   private portalConversations = new Map<string, PortalConversation>();
   private vocabulary: VocabularyEntry[] = [];
   private voiceTranscripts: VoiceTranscript[] = [];
@@ -421,6 +425,7 @@ export class JsonPortalStore implements PortalStore {
     this.valueSeq.links = Math.max(0, ...this.valueLinks.keys());
     this.valueSeq.responses = Math.max(0, ...this.valueResponses.keys());
     this.valueSeq.invites = this.valueInvites.reduce((m, i) => Math.max(m, i.id), 0);
+    for (const t of revive("valueThemes", raw.valueThemes)) this.valueThemes.set(t.key, t);
     for (const c of revive("portalConversations", raw.portalConversations)) this.portalConversations.set(c.phone, c);
     this.vocabulary = revive("vocabulary", raw.vocabulary);
     this.voiceTranscripts = revive("voiceTranscripts", raw.voiceTranscripts);
@@ -466,6 +471,7 @@ export class JsonPortalStore implements PortalStore {
       valueLinks: [...this.valueLinks.values()],
       valueResponses: [...this.valueResponses.values()],
       valueInvites: this.valueInvites,
+      valueThemes: [...this.valueThemes.values()],
       portalConversations: [...this.portalConversations.values()],
       vocabulary: this.vocabulary,
       voiceTranscripts: this.voiceTranscripts,
@@ -1883,6 +1889,18 @@ export class JsonPortalStore implements PortalStore {
       .filter((i) => !ids || ids.has(i.companyId))
       .map(copy)
       .sort((a, b) => time(a.createdAt) - time(b.createdAt) || a.id - b.id);
+  }
+
+  async getValueThemes(key: string): Promise<ValueThemesEntry | null> {
+    const t = this.valueThemes.get(key);
+    return t ? { ...t, data: structuredClone(t.data) } : null;
+  }
+
+  async saveValueThemes(input: ValueThemesInput): Promise<ValueThemesEntry> {
+    const t: ValueThemesEntry = { key: input.key, data: structuredClone(input.data), createdBy: input.createdBy ?? null, createdAt: input.at ?? new Date() };
+    this.valueThemes.set(t.key, t);
+    this.changed();
+    return { ...t, data: structuredClone(t.data) };
   }
 
   // ── conversación del bot ──

@@ -126,6 +126,7 @@ import type { CompanyCredit, CreditChanges, CreditEstado, CreditHistoryEntry, Cr
 
 import { ORPHAN_PENDING_MS, valoraList } from "./survey-shared";
 import type { Survey, SurveyAnswer, SurveyAnswerInput, SurveyAnswerResult, SurveyCanal, SurveyEstado, SurveyFilter, SurveyInput, SurveyResponse } from "./types";
+import type { ValueThemesEntry, ValueThemesInput } from "./types";
 import type {
   ValueInvite,
   ValueInviteCanal,
@@ -1995,6 +1996,21 @@ export class PgPortalStore implements PortalStore {
     return rows.map(toValueInvite);
   }
 
+  async getValueThemes(key: string): Promise<ValueThemesEntry | null> {
+    const [r] = await this.sql`select * from value_survey_themes where key = ${key}`;
+    return r ? toValueThemes(r) : null;
+  }
+
+  async saveValueThemes(input: ValueThemesInput): Promise<ValueThemesEntry> {
+    const at = input.at ?? new Date();
+    const [r] = await this.sql`
+      insert into value_survey_themes (key, data, created_by, created_at)
+      values (${input.key}, ${this.sql.json(input.data as postgres.JSONValue)}::jsonb, ${input.createdBy ?? null}, ${at})
+      on conflict (key) do update set data = excluded.data, created_by = excluded.created_by, created_at = excluded.created_at
+      returning *`;
+    return toValueThemes(r!);
+  }
+
   // ── vocabulario aprendido ──
 
   async listVocabulary(): Promise<VocabularyEntry[]> {
@@ -2613,6 +2629,10 @@ function toValueResponse(r: Row): ValueSurveyResponse {
     updatedAt: date(r.updated_at)!,
     completedAt: date(r.completed_at),
   };
+}
+
+function toValueThemes(r: Row): ValueThemesEntry {
+  return { key: String(r.key), data: (r.data ?? {}) as Record<string, unknown>, createdBy: num(r.created_by), createdAt: date(r.created_at)! };
 }
 
 function toValueInvite(r: Row): ValueInvite {

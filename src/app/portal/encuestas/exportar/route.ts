@@ -1,0 +1,37 @@
+/**
+ * GET /portal/encuestas/exportar -> Excel con las respuestas de la encuesta de valor (una fila por persona). Sin sesión ->
+ * /portal/login. Alcance por rol (supervisor y administrador: todo; vendedor: sus clientes), los mismos filtros de segmento
+ * que la pestaña Resultados (parámetros de la URL) y nunca las respuestas de prueba.
+ */
+import { NextResponse } from "next/server";
+import { LOGIN_PATH } from "@/lib/portal/auth/constants";
+import { getCurrentUser } from "@/lib/portal/auth/session";
+import { getPortalStore } from "@/lib/portal/store";
+import { loadValorConfig } from "@/lib/portal/survey/valor/config";
+import { loadValorDataset } from "@/lib/portal/survey/valor/dataset";
+import { buildValorWorkbook, valorExportFileName } from "@/lib/portal/survey/valor/export";
+import { applySegment, parseSegment } from "@/lib/portal/survey/valor/segments";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET(req: Request): Promise<Response> {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.redirect(new URL(LOGIN_PATH, req.url));
+  const store = await getPortalStore();
+  const cfg = loadValorConfig();
+  const ds = await loadValorDataset(store, user);
+  const seg = parseSegment(Object.fromEntries(new URL(req.url).searchParams));
+  if (ds.scope === "propio") delete seg.vendedor;
+  const buf = await buildValorWorkbook(applySegment(ds.items, seg), cfg, ds.users);
+  return new Response(new Uint8Array(buf), {
+    status: 200,
+    headers: {
+      "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "content-disposition": `attachment; filename="${valorExportFileName(new Date())}"`,
+      "content-length": String(buf.length),
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
