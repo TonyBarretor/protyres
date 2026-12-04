@@ -1,0 +1,189 @@
+/**
+ * Corrida O — "Datos del sistema" (supervisor y administrador): una tarjeta por fuente (stock propio, listas de precios,
+ * proveedores, ventas, padrones, contactos, perfiles de pedido, clientes con contrato, Match Venta, puntajes, usuarios) con
+ * qué es, cuántos registros, fecha de los datos, cuándo y quién la cargó, y un semáforo con texto. Desde aquí se suben el
+ * stock en PDF, los proveedores y los contactos (con vista previa); las ventas, en "Subir ventas". Lo que solo se carga en
+ * el servidor (padrón del MTC, SUNAT) dice "contacta al administrador".
+ */
+import Link from "next/link";
+import { requireUser } from "@/lib/portal/auth/session";
+import { loadPortalConfig } from "@/lib/portal/config";
+import { countByEstado, fmtIso, GRUPOS, loadInventory, type FuenteDatos } from "@/lib/portal/datos/inventory";
+import { getPortalStore } from "@/lib/portal/store";
+import { fmtInt } from "@/lib/portal/ui/labels";
+import { canSeeData } from "@/lib/portal/ui/permissions";
+import { formatLimaShort, formatLimaTime } from "@/lib/portal/ui/time";
+import { loadSettings } from "@/lib/settings";
+import { getStore } from "@/lib/store";
+import { UploadData } from "./UploadData";
+import "./datos.css";
+
+export const metadata = { title: "Datos del sistema · Portal 360 Tyres" };
+export const dynamic = "force-dynamic";
+
+const SERVER_NOTE = "Se carga en el servidor: si hace falta actualizarlo, contacta al administrador.";
+
+function cargado(f: FuenteDatos): string {
+  if (!f.cargadoAt) return f.cargadoPor ? f.cargadoPor : "desconocido";
+  const when = `${formatLimaShort(f.cargadoAt)} ${formatLimaTime(f.cargadoAt)}`;
+  return `${when} · ${f.cargadoPor ?? "quién: desconocido"}`;
+}
+
+function Accion({ f }: { f: FuenteDatos }) {
+  if (f.subida === "ventas")
+    return (
+      <Link className="dt-link" href="/portal/ventas">
+        Subir el reporte de ventas →
+      </Link>
+    );
+  if (f.subida === "stock")
+    return (
+      <a className="dt-link" href="#subir-stock">
+        Subir el PDF de stock ↓
+      </a>
+    );
+  if (f.subida === "proveedores")
+    return (
+      <a className="dt-link" href="#subir-proveedores">
+        Subir la lista de proveedores ↓
+      </a>
+    );
+  if (f.subida === "contactos")
+    return (
+      <a className="dt-link" href="#subir-contactos">
+        Subir contactos ↓
+      </a>
+    );
+  return null;
+}
+
+function Card({ f }: { f: FuenteDatos }) {
+  return (
+    <article className="pt-card dt-card" data-estado={f.estado} aria-labelledby={`dt-${f.id}`}>
+      <div className="dt-head">
+        <h3 id={`dt-${f.id}`}>{f.nombre}</h3>
+        <span className="dt-badge" data-estado={f.estado}>
+          {f.estadoTexto}
+        </span>
+      </div>
+      <p className="dt-que">{f.que}</p>
+      <p className="dt-detalle">{f.detalle}</p>
+      <dl className="dt-meta">
+        {f.fecha && (
+          <>
+            <dt>Fecha</dt>
+            <dd>
+              {fmtIso(f.fecha)} ({f.fechaEtiqueta}){f.dias !== null && f.dias > 0 ? ` · hace ${fmtInt(f.dias)} ${f.dias === 1 ? "día" : "días"}` : ""}
+            </dd>
+          </>
+        )}
+        <dt>Cargado</dt>
+        <dd>{cargado(f)}</dd>
+        {f.archivo && (
+          <>
+            <dt>Archivo</dt>
+            <dd>{f.archivo}</dd>
+          </>
+        )}
+        {f.umbral !== null && (
+          <>
+            <dt>Al día</dt>
+            <dd>hasta {fmtInt(f.umbral)} días</dd>
+          </>
+        )}
+      </dl>
+      {f.nota && <p className={`dt-nota${/siguen contando|más viejo/.test(f.nota) ? " dt-nota-warn" : ""}`}>{f.nota}</p>}
+      {f.soloAdministrador && !f.nota && <p className="dt-nota">{SERVER_NOTE}</p>}
+      <Accion f={f} />
+    </article>
+  );
+}
+
+export default async function DatosPage() {
+  const user = await requireUser();
+  if (!canSeeData(user)) {
+    return (
+      <div className="pt-stack">
+        <div className="pt-page-head">
+          <h1>Datos del sistema</h1>
+        </div>
+        <p className="pt-notice" role="alert">
+          Esta página es para el supervisor y el administrador. Si ves algo raro en el stock o en los precios, avísales.
+        </p>
+      </div>
+    );
+  }
+  const cfg = loadPortalConfig();
+  const now = new Date();
+  const list = await loadInventory(await getStore(), await getPortalStore(), { customers: loadSettings().customers, umbrales: cfg.datos.umbralesDias, mtcCut: cfg.import.currentCut, now });
+  const c = countByEstado(list);
+
+  return (
+    <div className="pt-stack">
+      <div className="pt-page-head" style={{ marginBottom: 0 }}>
+        <h1>Datos del sistema</h1>
+        <span className="pt-muted pt-small">Al {formatLimaShort(now)}</span>
+      </div>
+      <div className="dt-summary" aria-label="Resumen">
+        <span className="dt-badge" data-estado="al_dia">
+          {c.al_dia} al día
+        </span>
+        {c.desactualizado > 0 && (
+          <span className="dt-badge" data-estado="desactualizado">
+            {c.desactualizado} desactualizada{c.desactualizado === 1 ? "" : "s"}
+          </span>
+        )}
+        {c.falta > 0 && (
+          <span className="dt-badge" data-estado="falta">
+            {c.falta} por cargar
+          </span>
+        )}
+        {c.uso > 0 && (
+          <span className="dt-badge" data-estado="uso">
+            {c.uso} se llenan con el uso
+          </span>
+        )}
+      </div>
+
+      {GRUPOS.map((g) => {
+        const items = list.filter((f) => f.grupo === g);
+        if (!items.length) return null;
+        return (
+          <section key={g} className="dt-group" aria-label={g}>
+            <h2>{g}</h2>
+            <div className="dt-grid">
+              {items.map((f) => (
+                <Card key={f.id} f={f} />
+              ))}
+            </div>
+          </section>
+        );
+      })}
+
+      <UploadData
+        kind="stock"
+        id="subir-stock"
+        title="Subir stock propio (PDF)"
+        help="El reporte de stock de Odoo en PDF, el mismo que se le envía al bot. Se guarda igual que por WhatsApp: reemplaza lo cargado de ese mismo archivo y recalcula Match Venta."
+      />
+      <UploadData
+        kind="proveedores"
+        id="subir-proveedores"
+        title="Subir lista de proveedores (Excel)"
+        help="Excel de contactos de proveedores (empresa, contacto, teléfono, correo y marcas). Actualiza por nombre y conserva las condiciones de pago y entrega recordadas."
+      />
+      <UploadData
+        kind="contactos"
+        id="subir-contactos"
+        title="Subir contactos de clientes (Excel o CSV)"
+        help="Columnas de RUC (o razón social), nombre, cargo, correo y celular; los nombres de las columnas pueden variar. No borra contactos: completa los que ya están."
+      />
+      <section className="pt-card">
+        <h2 style={{ marginTop: 0 }}>Ventas</h2>
+        <p className="pt-small" style={{ margin: 0 }}>
+          El reporte de ventas de Odoo se sube en <Link href="/portal/ventas">Subir ventas</Link>, con su vista previa.
+        </p>
+      </section>
+    </div>
+  );
+}

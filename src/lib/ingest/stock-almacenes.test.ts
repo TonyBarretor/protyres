@@ -12,6 +12,7 @@ import { detectPdfLayout } from "./protyres-pdf";
 import { ingestPdf, pdfToText } from "./pdf";
 import { reservedOf } from "./stock-warehouses";
 import { resolveSourceOptions } from "./sources";
+import { parseDateLoose } from "./util";
 
 beforeAll(() => {
   process.env.LLM_DISABLED = "1";
@@ -59,6 +60,24 @@ describe("stock de Odoo con almacenes (fixture inventado)", () => {
     // lo que no es neumático se guarda (el stock es de todo), pero sin medida
     expect(by.get("AR9001")?.isTyre).toBe(false);
     expect(res.rows).toHaveLength(7);
+  });
+});
+
+describe("fecha del stock por el nombre del archivo (corrida O)", () => {
+  // el archivo real se llama STOCK_PROTYRES_23112026.pdf: con "_" antes de la fecha, \b no la veía y el stock quedaba con
+  // la fecha del día de la carga (la página de datos decía "Al día" para un stock viejo)
+  it.each([
+    ["STOCK_PROTYRES_23112026.pdf", "2026-11-23"],
+    ["STOCK PROTYRES 05102026 From Odoo.pdf", "2026-10-05"],
+    ["STOCK-PROTYRES-17112026.pdf", "2026-11-17"],
+  ])("%s es del %s", async (name, date) => {
+    const res = await ingestPdf(FIXTURE, { provider: "Protyres", sourceRef: name, kind: "stock" });
+    expect(new Set(res.rows.map((r) => r.priceDate))).toEqual(new Set([date]));
+  });
+
+  it("un número más largo no es una fecha", () => {
+    expect(parseDateLoose("pedido_123456789012.pdf")).toBeUndefined();
+    expect(parseDateLoose("STOCK_PROTYRES_23112026.pdf")).toBe("2026-11-23");
   });
 });
 

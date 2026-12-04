@@ -12,9 +12,12 @@
  */
 import "./env";
 import fs from "node:fs";
+import path from "node:path";
 import { parseArgs } from "node:util";
 import { importSuppliers } from "../lib/portal/order/suppliers-import";
 import { getStore } from "../lib/store";
+import { FUENTE, recordLoadSafely } from "../lib/portal/datos/loads";
+import { getPortalStore } from "../lib/portal/store";
 
 const DEFAULT_FILE = "data/referencia-360tyres/Contactos_de_Proveedores.xlsx";
 
@@ -39,6 +42,12 @@ async function main(): Promise<void> {
       const r = await importSuppliers(store, fs.readFileSync(file), { dryRun: values["dry-run"] });
       for (const w of r.warnings) console.log(`⚠️ ${w}`);
       console.log(values["dry-run"] ? `Se importarían ${r.suppliers.length} proveedores:` : `Proveedores: ${r.inserted} nuevos, ${r.updated} actualizados.`);
+      // corrida O: registro de cargas (Datos del sistema)
+      if (!values["dry-run"] && r.suppliers.length) {
+        const portal = await getPortalStore();
+        await recordLoadSafely(portal, { fuente: FUENTE.proveedores, archivo: path.basename(file), filas: r.suppliers.length, canal: "terminal" }, (m) => console.log(m));
+        await portal.close();
+      }
       for (const x of r.suppliers) console.log(`  ${x.name.padEnd(22)} ${(x.contact ?? "—").padEnd(20)} ${maskPhone(x.phone).padEnd(13)} cotizador: ${(x.provider ?? "—").padEnd(6)} marcas: ${x.brands.join(", ") || "—"}`);
       return;
     }

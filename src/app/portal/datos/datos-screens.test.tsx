@@ -1,0 +1,105 @@
+/**
+ * Corrida O — /portal/datos (server component real) con los stores JSON en memoria: base vacía, parcial y completa; acceso
+ * negado al vendedor; las subidas con vista previa; lo que se carga en el servidor dice "contacta al administrador" y no
+ * hay comandos ni nombres técnicos en pantalla. Solo se reemplazan la sesión, los stores y las server actions.
+ */
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { hasTechText } from "@/lib/guard/user-text";
+import { partialStores, row } from "@/lib/portal/datos/__fixtures__/data";
+import type { JsonPortalStore } from "@/lib/portal/store/json-portal-store";
+import { JsonPortalStore as Portal } from "@/lib/portal/store/json-portal-store";
+import type { PortalUser } from "@/lib/portal/store/types";
+import { JsonStore } from "@/lib/store/json-store";
+
+let portal: JsonPortalStore;
+let prices: JsonStore;
+let user: PortalUser;
+
+vi.mock("@/lib/portal/auth/session", async (orig) => ({ ...(await orig<object>()), requireUser: async () => user }));
+vi.mock("@/lib/portal/store", () => ({ getPortalStore: async () => portal }));
+vi.mock("@/lib/store", () => ({ getStore: async () => prices }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
+vi.mock("./actions", () => ({ previewDataUpload: async () => ({ ok: false, error: "" }), confirmDataUpload: async () => ({ ok: false, error: "" }) }));
+
+const visible = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&[a-z#0-9]+;/g, " ");
+
+async function render(): Promise<string> {
+  const { default: Page } = await import("./page");
+  return renderToStaticMarkup(await Page());
+}
+
+let admin: PortalUser;
+let vendedor: PortalUser;
+
+beforeAll(async () => {
+  const s = await partialStores();
+  prices = s.prices;
+  portal = s.portal;
+  admin = (await portal.getUserByWhatsapp("51900000009"))!;
+  vendedor = (await portal.getUserByWhatsapp("51900000001"))!;
+});
+
+describe("/portal/datos", () => {
+  it("base parcial (administrador): tarjetas por fuente con semáforo, fecha, quién y las subidas", async () => {
+    user = admin;
+    const html = await render();
+    const text = visible(html);
+    expect(text).toContain("Datos del sistema");
+    for (const g of ["Cotizador", "Ventas", "Empresas y clientes", "Match Venta y puntajes", "Equipo"]) expect(text).toContain(g);
+    expect(html).toMatch(/<h3 id="dt-stock">Stock propio<\/h3><span class="dt-badge" data-estado="desactualizado">Desactualizado hace \d+ días<\/span>/);
+    expect(text).toContain("2 productos · 36 unidades");
+    expect(text).toContain("23/11/2026 (del archivo)");
+    expect(text).toContain("quién: desconocido");
+    expect(text).toContain("STOCK PROTYRES 23112026.pdf");
+    expect(text).toContain("siguen contando como stock");
+    expect(html).toMatch(/<h3 id="dt-ventas">Ventas reales<\/h3><span class="dt-badge" data-estado="falta">Falta cargar<\/span>/);
+    // subidas: stock, proveedores y contactos aquí; ventas en "Subir ventas"
+    for (const id of ["subir-stock", "subir-proveedores", "subir-contactos"]) expect(html).toContain(`id="${id}"`);
+    expect(html).toContain('href="/portal/ventas"');
+    expect(text).toContain("Vista previa");
+    // lo del servidor (padrón del MTC, SUNAT): contacta al administrador, sin comandos
+    expect(text).toContain("contacta al administrador");
+    // el nombre de un archivo subido ("STOCK PROTYRES 23112026.pdf") es un dato, no un comando ni una variable
+    const tech = text
+      .replace(/\S+\.(?:pdf|xlsx|csv)\b/gi, " ")
+      .split(/\s{2,}/)
+      .filter((t) => hasTechText(t));
+    expect(tech).toEqual([]);
+  });
+
+  it("base vacía: todo lo que se carga con un archivo dice Falta cargar", async () => {
+    const savedP = portal;
+    const savedS = prices;
+    portal = Portal.memory();
+    prices = JsonStore.memory();
+    admin = await portal.upsertUser({ nombre: "Ana Admin", whatsapp: "51900000009", rol: "admin" });
+    user = admin;
+    const html = await render();
+    // stock, lista propia, precios, proveedores, ventas, MTC, SUNAT, contactos y prioritarios; Match Venta y puntajes se calculan
+    expect((html.match(/data-estado="falta">Falta cargar/g) ?? []).length).toBe(9);
+    expect((html.match(/data-estado="falta">Falta calcular/g) ?? []).length).toBe(2);
+    expect(visible(html)).toContain("Nunca se cargó el reporte de Odoo");
+    portal = savedP;
+    prices = savedS;
+    admin = (await portal.getUserByWhatsapp("51900000009"))!;
+  });
+
+  it("base completa: el stock de hoy queda al día y dice quién lo subió", async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    await prices.upsertRows([row("p1", { priceDate: today, sourceRef: "STOCK_HOY.pdf" })]);
+    await portal.recordDataLoad({ fuente: "stock", archivo: "STOCK_HOY.pdf", filas: 1, canal: "portal", usuario: "Ana Admin", userId: admin.id });
+    user = admin;
+    const html = await render();
+    expect(html).toMatch(/<h3 id="dt-stock">Stock propio<\/h3><span class="dt-badge" data-estado="al_dia">Al día<\/span>/);
+    expect(visible(html)).toContain("· Ana Admin");
+  });
+
+  it("vendedor: acceso negado, sin datos ni subidas", async () => {
+    user = vendedor;
+    const html = await render();
+    expect(visible(html)).toContain("Esta página es para el supervisor y el administrador.");
+    expect(html).not.toContain("dt-card");
+    expect(html).not.toContain("subir-stock");
+  });
+});

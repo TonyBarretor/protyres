@@ -18,6 +18,7 @@ import { formatImportSummary, importMtc } from "../lib/portal/mtc/import";
 import { loadTyreRules } from "../lib/portal/mtc/inference";
 import { recalcScoresSafely } from "../lib/portal/scoring/recalc";
 import { getPortalStore } from "../lib/portal/store";
+import { FUENTE, recordLoadSafely } from "../lib/portal/datos/loads";
 import { getStore } from "../lib/store";
 import { recalcMatchSafely } from "../lib/portal/match/recalc";
 import { importUbicaciones } from "../lib/portal/mtc/ubicacion";
@@ -83,6 +84,8 @@ async function main(): Promise<void> {
       await recalcMatchSafely({ store, prices, why: "import del padrón", log: (m) => console.log(m) });
       await prices.close();
       await store.flush();
+      // corrida O: registro de cargas (Datos del sistema); un import con --ruc (algunas empresas) no es una carga del padrón
+      if (!summary.pedidas) await recordLoadSafely(store, { fuente: FUENTE.mtc, archivo: `corte ${config.currentCut}`, filas: summary.empresas, canal: "terminal" }, (m) => console.log(m));
     }
     console.log(`\nListo en ${((Date.now() - t0) / 1000).toFixed(1)} s.`);
   } finally {

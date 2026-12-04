@@ -10,7 +10,7 @@ import type { PriceRow, PriceSource } from "../ingest/types";
 import { normalizePlate } from "../quote/line-refs";
 import type { Quote } from "../quote/types";
 import type { QuoteShadowEntry, QuoteShadowRow } from "../quote/shadow";
-import { foldKey, photoKey, stockOriginKey, type BlockedInbound, type ConversationState, type ListQuotesOptions, type LoggedMessage, type MessageLogEntry, type PriceStore, type ProductPhoto, type ProviderSummary, type QuoteFile, type ReplaceScope, type StoredContractItem, type StockDeduction, type StockDeductionInput, type Supplier, type UsageEntry, type UsageSummaryRow } from "./types";
+import { foldKey, photoKey, stockOriginKey, type BlockedInbound, type ConversationState, type ListQuotesOptions, type LoggedMessage, type MessageLogEntry, type PriceDataSummary, type PriceStore, type ProductPhoto, type ProviderSummary, type QuoteFile, type ReplaceScope, type StoredContractItem, type StockDeduction, type StockDeductionInput, type Supplier, type UsageEntry, type UsageSummaryRow } from "./types";
 
 type Db = PostgresJsDatabase<typeof schema>;
 
@@ -745,6 +745,38 @@ export class PgStore implements PriceStore {
       if (!isMissingTable(err)) throw err;
       return [];
     }
+  }
+
+  /** Corrida O: inventario de datos. Agregados en SQL (prices tiene ~9.500 filas): nunca trae la tabla. */
+  async dataSummary(): Promise<PriceDataSummary> {
+    const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
+    const src = await this.sqlClient<{ provider: string; kind: string; source_ref: string; rows: number; units: number | null; last: string | null }[]>`
+      select provider, kind, split_part(source_ref, '#', 1) as source_ref, count(*)::int as rows, sum(stock)::int as units, max(price_date) as last
+      from prices group by 1, 2, 3 order by 1, 2, 3`;
+    const optional = async <R,>(q: () => PromiseLike<readonly R[]>, empty: R[]): Promise<readonly R[]> => {
+      try {
+        return await q();
+      } catch (err) {
+        if (!isMissingTable(err)) throw err;
+        return empty;
+      }
+    };
+    const loads = await optional(() => this.sqlClient<{ origin: string; loaded_at: Date }[]>`select origin, loaded_at from stock_loads order by origin`, []);
+    const [sup] = await optional(
+      () => this.sqlClient<{ n: number; terms: number; last: Date | null }[]>`
+        select count(*)::int as n, count(*) filter (where last_payment is not null or last_delivery is not null)::int as terms, max(updated_at) as last from suppliers`,
+      [{ n: 0, terms: 0, last: null }],
+    );
+    const contract = await optional(
+      () => this.sqlClient<{ customer: string; n: number; last: Date | null }[]>`select customer, count(*)::int as n, max(updated_at) as last from contract_prices group by customer order by customer`,
+      [],
+    );
+    return {
+      sources: src.map((r) => ({ provider: r.provider, kind: r.kind, sourceRef: r.source_ref, rows: Number(r.rows), units: r.units === null ? null : Number(r.units), lastPriceDate: r.last ?? "" })),
+      stockLoads: loads.map((r) => ({ origin: r.origin, loadedAt: iso(r.loaded_at)! })),
+      suppliers: { count: Number(sup?.n ?? 0), withTerms: Number(sup?.terms ?? 0), lastUpdated: iso(sup?.last ?? null) },
+      contractItems: contract.map((r) => ({ customer: r.customer, count: Number(r.n), lastUpdated: iso(r.last) })),
+    };
   }
 
   async close(): Promise<void> {

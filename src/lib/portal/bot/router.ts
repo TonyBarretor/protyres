@@ -5,7 +5,7 @@
  *  1. Mensaje reenviado -> passthrough (pedido o lista de un tercero: lo maneja el cotizador).
  *  2. Comando explícito del portal al inicio (`portal`, `empresa …`, `asignarme …`, `contacto …`, `hoy`, `ayuda portal`,
  *     `cita …`, `oc …`, `avance`, `prepropuesta …`, `aprende X = Y`, `mejores`, `ultima venta …`, `cliente final …`,
- *     `nueva empresa …`, `encuesta …`, `encuestas`) -> portal_command, en
+ *     `nueva empresa …`, `encuesta …`, `encuestas`, `datos`) -> portal_command, en
  *     cualquier paso del cotizador.
  *     Un número que no está en `users` solo entra con `portal` (que le dice que no está registrado).
  *  3. `cancelar` (y sinónimos) -> passthrough: el cotizador cancela; quien llama limpia además el paso del portal.
@@ -119,7 +119,7 @@ export interface ClassifyInput {
 
 // ── comandos explícitos del portal ──
 
-export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion" | "encuesta" | "encuestas";
+export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion" | "encuesta" | "encuestas" | "datos";
 
 interface CommandSpec {
   name: PortalCommandName;
@@ -166,6 +166,9 @@ const QUITAR_PRIORIDAD_RE = /^(?:quitar|quita|quitale|quitarle|sacar|saca|sacale
 const DIRECCION_RE =
   /^(?:(?:la\s+)?direccion(?:es)?(?:\s+(?:de|del))?(?:\s+(?:la\s+)?empresa)?\s+(?!(?:fiscal|entrega|de\s+entrega|envio|de\s+envio|despacho|de\s+despacho|operacion|de\s+operacion|av|avenida|jr|jiron|calle|ca|cal|psje|pasaje|pj|mz|manzana|carretera|car|km|prol|prolongacion|urb|lt|lote)\b)\S.*|(?:donde|adonde)\s+(?:queda|quedan|se\s+ubica|esta\s+ubicad[ao])\s+\S.*|como\s+llego\s+(?:a|al|donde)\s+\S.*|ubicacion\s+de(?:l)?\s+\S.*)$/;
 
+/** `datos`, "datos del sistema", "estado de los datos", "¿qué datos hay (cargados)?" (escrito o dictado). */
+const DATOS_RE = /^(?:datos(?:\s+del\s+sistema)?|estado\s+de\s+(?:los\s+)?datos|(?:que|cuales)\s+datos\s+(?:hay|tenemos|estan)(?:\s+cargados)?)$/;
+
 const COMMANDS: CommandSpec[] = [
   { name: "portal", re: /^portal$/ },
   // hotfix login 2: cierra las sesiones del portal en todos los teléfonos y anula los enlaces (teléfono perdido, enlace
@@ -192,6 +195,9 @@ const COMMANDS: CommandSpec[] = [
   { name: "aprende", re: /^aprende\s+\S/ },
   { name: "enlazar", re: /^enlazar(?:\s+\S.*)?$/ },
   { name: "reenviada", re: /^reenviad[ao](?:\s+\S.*)?$/ },
+  // corrida O: qué datos están cargados (supervisor y admin). La frase entera y nada más: "datos del cliente: …" en un
+  // pedido o una respuesta del `oc` no es el comando. Antes que `estado` ("estado de los datos" no es una empresa)
+  { name: "datos", re: DATOS_RE },
   { name: "estado", re: /^estado\s+\S/ },
   { name: "mejores", re: MEJORES_RE },
   // corrida H: anular un pedido generado (devuelve su stock) y ver los descuentos de stock activos (supervisor / admin)
@@ -240,6 +246,7 @@ const RAW_HEAD: Record<PortalCommandName, RegExp> = {
   quitar_prioridad: /^[¿¡\s]*(?:quitar|quita|qu[ií]tale|quitarle|sacar|saca|s[aá]cale|desmarcar|desmarca)\s+(?:la\s+|de\s+)?prioridad(?![\p{L}\d])/iu,
   avance_match: /^[\s\S]*$/,
   encuestas: /^[\s\S]*$/,
+  datos: /^[\s\S]*$/,
   encuesta: /^encuesta(?:\s+de\s+valor)?(?:\s+(?:para|a|al)(?![\p{L}\d]))?/iu,
   direccion:
     /^[¿¡\s]*(?:(?:la\s+)?direcci[oó]n(?:es)?(?:\s+(?:de|del))?(?:\s+(?:la\s+)?empresa)?|(?:d[oó]nde|ad[oó]nde)\s+(?:queda|quedan|se\s+ubica|est[aá]\s+ubicad[ao])|c[oó]mo\s+llego\s+(?:a|al|donde)|ubicaci[oó]n\s+del?)(?![\p{L}\d])/iu,
