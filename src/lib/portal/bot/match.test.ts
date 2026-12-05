@@ -269,11 +269,14 @@ describe("match <producto>", () => {
     expect(bodyOf(out)).toContain("Solo vendedores y supervisores asignan empresas y agendan visitas.");
   });
 
-  it("medida que el padrón no infiere (camioneta): lo dice y muestra quién ya la compró", async () => {
+  it("medida que el padrón no infiere (camioneta): lo dice y explica que quien la compró queda fuera por su tipo", async () => {
+    // corrida P (2b): Match Venta muestra por defecto solo Flota y Sin clasificar; quien la compró (una línea de venta y
+    // sin flota en el padrón) es Ocasional (sugerido): antes salía en «Clientes que ya compraron esta medida»
     const body = bodyOf(await say("match T1527"));
     expect(body).toMatch(/ℹ️ .*padr[oó]n/);
-    expect(body).toContain("*Clientes que ya compraron esta medida*");
-    expect(body).toContain("CAMIONETAS FUERA DEL PADRON DEMO");
+    expect(body).not.toContain("CAMIONETAS FUERA DEL PADRON DEMO");
+    expect(body).toContain("1 empresa de otro tipo de cliente");
+    expect(body).toContain("*Tipo: todos*");
   });
 });
 

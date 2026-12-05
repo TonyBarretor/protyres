@@ -79,6 +79,12 @@ export const MatchSchema = z.looseObject({
   bonusPorMatchExtra: z.number().min(0).max(20).default(3),
   /** Llantas de un vehículo sin N_LLANTAS en el padrón, por número de ejes ("default" sin ejes). */
   llantasPorEjes: z.record(z.string(), z.number().int().min(1)).default({ "1": 2, "2": 6, "3": 10, "4": 14, default: 6 }),
+  /**
+   * Corrida P: llantas que una flota compra al año por cada llanta en piso (1 = una por posición al año). Convierte las
+   * llantas en piso del padrón en "llantas al año estimadas" (para comparar con lo que declara el sondeo) y, al revés, el
+   * volumen anual declarado en llantas de referencia para el factor Volumen.
+   */
+  recambioAnual: z.number().min(0.05).max(5).default(1),
   /** Reposición: con una sola compra, pasado este plazo (días) se sugiere reponer. */
   reposicionDias: z.number().int().min(30).default(180),
   /** Reparto de visitas: visitas por día. */

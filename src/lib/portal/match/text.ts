@@ -20,8 +20,37 @@ export function historialText(compro: boolean, cliente: boolean): string {
 }
 
 /** "92% de su flota usa 12R22.5 · 368 llantas en piso · aún no es cliente" (siempre una línea). */
-export function desgloseLine(o: { tipo: MatchTipo; medida: string; share: number; llantas: number; minLlantas: number; historial: string; aplicacion?: string }): string {
+export function desgloseLine(o: {
+  tipo: MatchTipo;
+  medida: string;
+  share: number;
+  llantas: number;
+  minLlantas: number;
+  historial: string;
+  aplicacion?: string;
+  /** Corrida P: el sondeo confirmó la medida (y, si las dijo, las llantas al año). */
+  confirmado?: boolean;
+  llantasAnio?: number | null;
+}): string {
   const parts: string[] = [];
+  if (o.confirmado) {
+    const pct = Math.round(o.share * 100);
+    if (o.tipo === "migracion") parts.push(`confirmó que usa ${o.medida}${pct ? ` (${pct}% de su flota)` : ""}: podría migrar`);
+    else parts.push(`confirmó que usa ${o.medida}${pct ? ` (${pct}% de su flota)` : ""}`);
+    if (o.llantasAnio) parts.push(`${int(o.llantasAnio)} llantas al año (lo dijo)`);
+    else if (o.llantas > 0) parts.push(o.llantas < o.minLlantas ? `~${int(o.llantas)} llantas (pocas)` : `~${int(o.llantas)} llantas`);
+    parts.push(o.historial);
+    if (o.aplicacion) parts.push(o.aplicacion);
+    return parts.join(" · ");
+  }
+  if (o.llantasAnio && o.llantas > 0) {
+    // corrida P: volumen declarado con medidas inferidas
+    parts.push(o.tipo === "migracion" ? `${Math.round(o.share * 100)}% de su flota usa ${o.medida} (podría migrar)` : `${Math.round(o.share * 100)}% de su flota usa ${o.medida}`);
+    parts.push(`${int(o.llantasAnio)} llantas al año (lo dijo)`);
+    parts.push(o.historial);
+    if (o.aplicacion) parts.push(o.aplicacion);
+    return parts.join(" · ");
+  }
   if (o.tipo === "migracion") parts.push(`${Math.round(o.share * 100)}% de su flota usa ${o.medida} (podría migrar)`);
   else if (o.share > 0) parts.push(`${Math.round(o.share * 100)}% de su flota usa ${o.medida}`);
   else parts.push(`su flota no muestra ${o.medida}`);

@@ -6,6 +6,9 @@
  * explicación de una línea.
  * Corrida L: filtro por distrito (aparece con un departamento elegido; ?dist=<código INEI>) y en cada empresa su dirección
  * (la de operación manda; si no, el domicilio fiscal de SUNAT) con Cómo llegar y copiar, y el aviso de SUNAT.
+ * Corrida P: filtros por avance del paso 1 (?av=) y tipo de cliente (?tc=, confirmado o sugerido); en cada empresa su
+ * avance (Flota y Sin clasificar), su tipo si es otro (con "sugerido") y, si el sondeo confirmó sus medidas, CONFIRMADO con
+ * esas medidas en lugar de las inferidas. Solo etiquetas: ningún dato de personas.
  */
 import Link from "next/link";
 import { requireUser } from "@/lib/portal/auth/session";
@@ -35,6 +38,11 @@ import { ubicacionEfectiva, ubicacionTexto } from "@/lib/portal/sunat/ubicacion"
 import { direccionUi } from "@/lib/portal/ui/direccion";
 import { titleCase } from "@/lib/portal/ui/match";
 import { DIRECCION_LEGEND, DireccionLine, SunatAvisoTag } from "./_components/Direccion";
+import { CentroTags } from "./match/tags";
+import { AVANCE_LABEL, AVANCES } from "@/lib/portal/centro/avance";
+import { TIPO_CLIENTE_LABEL } from "@/lib/portal/centro/tipo-cliente";
+import { TIPOS_CLIENTE, type MatchSondeoInput } from "@/lib/portal/store/types";
+import "./match/match.css";
 
 export const metadata = { title: "Prospectos · Portal 360 Tyres" };
 
@@ -55,6 +63,21 @@ function Medidas({ medidas }: { medidas: MedidaCount[] | undefined }) {
           <span className="pt-mono">{m.medida}</span> <span className="pt-muted pt-small">· {fmtInt(m.unidades)} u.</span>
         </li>
       ))}
+    </ul>
+  );
+}
+
+/** Corrida P: las medidas que confirmó el sondeo (reemplazan a las inferidas en la fila). */
+function MedidasConfirmadas({ s }: { s: MatchSondeoInput }) {
+  return (
+    <ul className="pt-medidas">
+      {s.medidas.map((m) => (
+        <li key={m.medida}>
+          <span className="pt-mono">{m.medida}</span>
+          {m.unidades ? <span className="pt-muted pt-small"> · {fmtInt(m.unidades)} u.</span> : null}
+        </li>
+      ))}
+      {s.llantasAnio ? <li className="pt-small pt-muted">{fmtInt(s.llantasAnio)} llantas al año (lo dijo)</li> : null}
     </ul>
   );
 }
@@ -102,7 +125,11 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
       </div>
     );
   }
-  const { result, marcas, departamentos, users, distritos } = data;
+  const { result, marcas, departamentos, users, distritos, avance, tipos, confirmado } = data;
+  const conf = (r: CompanyRow) => {
+    const c = confirmado.get(r.id);
+    return c && c.medidas.length ? c : null;
+  };
   const dists = distritos.filter((d): d is typeof d & { ubigeo: string } => !!d.ubigeo);
   const userName = new Map<number, string>(users.map((u: PortalUser) => [u.id, u.nombre.split(" ")[0]]));
   const pages = pageCount(result.total);
@@ -188,6 +215,28 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
               <option value="">Todos</option>
               <option value="prospecto">Prospectos</option>
               <option value="cliente">Clientes</option>
+            </select>
+          </label>
+          <label className="pt-field">
+            Avance del paso 1
+            <select name="av" defaultValue={filters.avance ?? ""}>
+              <option value="">Todos</option>
+              {AVANCES.map((a) => (
+                <option key={a} value={a}>
+                  {AVANCE_LABEL[a]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="pt-field">
+            Tipo de cliente
+            <select name="tc" defaultValue={filters.tipoCliente ?? ""}>
+              <option value="">Todos</option>
+              {TIPOS_CLIENTE.map((t) => (
+                <option key={t} value={t}>
+                  {TIPO_CLIENTE_LABEL[t]}
+                </option>
+              ))}
             </select>
           </label>
           <label className="pt-field">
@@ -290,7 +339,8 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
                       <Link className="pt-company-link" href={`/portal/empresas/${r.id}`}>
                         {r.razonSocial}
                       </Link>{" "}
-                      <ClienteTag row={r} /> {r.origen === "manual" && <ManualTag />} <SunatAvisoTag aviso={rowAviso(r)} />
+                      <ClienteTag row={r} /> {r.origen === "manual" && <ManualTag />} <SunatAvisoTag aviso={rowAviso(r)} />{" "}
+                      <CentroTags avance={avance.get(r.id)} tipo={tipos.get(r.id)} confirmado={!!conf(r)} />
                       <div className="pt-muted pt-small pt-mono">RUC {r.ruc}</div>
                       <div className="pt-nivel-line">
                         <NivelBadge nivel={r.nivel} />
@@ -304,9 +354,7 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
                     </td>
                     <td className="pt-num">{fmtInt(r.unidades)}</td>
                     <td className="pt-num">{fmtInt(r.llantasPiso)}</td>
-                    <td>
-                      <Medidas medidas={r.medidas} />
-                    </td>
+                    <td>{conf(r) ? <MedidasConfirmadas s={conf(r)!} /> : <Medidas medidas={r.medidas} />}</td>
                     <td>
                       <Participacion row={r} />
                     </td>
@@ -333,6 +381,7 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
                   RUC {r.ruc} · {sectorLabel(r.sector)} · {r.departamento ?? "—"} <ClienteTag row={r} /> {r.origen === "manual" && <ManualTag />}
                 </div>
                 <SunatAvisoTag aviso={rowAviso(r)} />
+                <CentroTags avance={avance.get(r.id)} tipo={tipos.get(r.id)} confirmado={!!conf(r)} />
                 <div>
                   <NivelBadge nivel={r.nivel} />
                   <ExplainLine text={explainLine(r.scoreDetalle)} />
@@ -350,12 +399,25 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
                     <dd>{fmtInt(r.llantasPiso)}</dd>
                   </div>
                   <div className="pt-kv-wide">
-                    <dt>
-                      Medidas probables <InferidaTag />
-                    </dt>
-                    <dd>
-                      <Medidas medidas={r.medidas} />
-                    </dd>
+                    {conf(r) ? (
+                      <>
+                        <dt>
+                          Medidas <span className="pv-tag pv-conf">confirmado</span>
+                        </dt>
+                        <dd>
+                          <MedidasConfirmadas s={conf(r)!} />
+                        </dd>
+                      </>
+                    ) : (
+                      <>
+                        <dt>
+                          Medidas probables <InferidaTag />
+                        </dt>
+                        <dd>
+                          <Medidas medidas={r.medidas} />
+                        </dd>
+                      </>
+                    )}
                   </div>
                   <div>
                     <dt>Participación</dt>

@@ -5,13 +5,15 @@
  * agenda cada una con scheduleMatchVisit (confirmPlan). Sin JavaScript.
  * Corrida L: agrupa por el distrito real (planCompanyFrom: el de SUNAT si su domicilio está en el departamento de la
  * empresa; si no, el del MTC) y cada visita lleva su dirección (la de operación manda) con Cómo llegar.
+ * Corrida P: con centro de compra principal, agrupa por el distrito del centro (planCompanyConCentro) y Cómo llegar va a
+ * sus coordenadas si se capturaron. Una consulta de lugares para todas las empresas del plan.
  */
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/portal/auth/session";
 import { loadPortalConfig } from "@/lib/portal/config";
 import { loadMatchStock, productLabel, proposeVisitPlan, zoneLabel } from "@/lib/portal/match";
-import { planCompanyFrom } from "@/lib/portal/match/schedule";
+import { planCompanyConCentro } from "@/lib/portal/match/schedule";
 import { directionsLink } from "@/lib/portal/match/company";
 import { direccionVisible } from "@/lib/portal/sunat/ubicacion";
 import { getPortalStore } from "@/lib/portal/store";
@@ -39,6 +41,7 @@ export default async function PlanificarPage({ searchParams }: Props) {
   const cfg = loadPortalConfig();
   const now = new Date();
   const companies = (await Promise.all(picks.map((p) => store.getCompany(p.companyId)))).filter((c): c is Company => !!c);
+  const centros = new Map((await store.listPlacesFor(companies.map((c) => c.id)).catch(() => [])).filter((p) => p.centroPrincipal).map((p) => [p.companyId, p]));
   // un vendedor no planifica empresas de otro vendedor (no las ve en Match Venta)
   const visible = companies.filter((c) => user.rol !== "vendedor" || c.ownerUserId === null || c.ownerUserId === user.id);
   const codeOf = new Map(picks.map((p) => [p.companyId, p.code]));
@@ -47,7 +50,7 @@ export default async function PlanificarPage({ searchParams }: Props) {
   const sunat = new Map((await store.getSunatByRucs(visible.map((c) => c.ruc))).map((s) => [s.ruc, s]));
   const byId = new Map(visible.map((c) => [c.id, c]));
   const plan = proposeVisitPlan(
-    visible.map((c) => planCompanyFrom(c, sunat.get(c.ruc), codeOf.get(c.id))),
+    visible.map((c) => planCompanyConCentro(c, sunat.get(c.ruc), codeOf.get(c.id), centros.get(c.id))),
     { start: addDays(now, 1), perDay: cfg.match.visitasPorDia, holidays: cfg.holidays },
   );
   /** La dirección de la visita (operación > fiscal) y su Cómo llegar. */
@@ -103,6 +106,7 @@ export default async function PlanificarPage({ searchParams }: Props) {
                       if (!w) return null;
                       return (
                         <div className="pt-small" style={{ overflowWrap: "anywhere" }}>
+                          {centros.get(v.companyId) && <span className="pt-muted">Centro de compra · </span>}
                           {w.dir ? (
                             <>
                               📍 {w.dir.texto} <span className="pt-muted">({w.dir.fuente === "operacion" ? "de operación" : w.dir.segun?.replace(/^Según/, "según")})</span>{" "}
@@ -111,7 +115,7 @@ export default async function PlanificarPage({ searchParams }: Props) {
                             <span className="pt-muted">Sin dirección · </span>
                           )}
                           <a className="pt-dir-editlink" href={w.link.url} target="_blank" rel="noopener noreferrer">
-                            Cómo llegar{w.link.aproximada ? " (aprox.)" : ""}
+                            Cómo llegar{w.link.aproximada ? " (aprox.)" : w.link.fuente === "centro" ? " (punto exacto)" : ""}
                           </a>
                         </div>
                       );

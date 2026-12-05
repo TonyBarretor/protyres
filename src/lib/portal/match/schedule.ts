@@ -19,6 +19,7 @@ import { limaDateKey, limaStartOfDay, addDays, formatLimaDateTime } from "../ui/
 import { stageIndex } from "../stages";
 import type { Appointment, Company, MatchVisit, Opportunity, PortalStore, PortalUser, SunatBrief } from "../store/types";
 import { ubicacionEfectiva } from "../sunat/ubicacion";
+import { distritosDe, foldPlace, listDepartamentosUbigeo } from "../sunat/ubigeo";
 import { matchCode } from "../store/shared";
 import { productLabel, type MatchStockProduct } from "./stock";
 import { visitReason } from "./text";
@@ -160,6 +161,31 @@ export interface PlanDay {
 export function planCompanyFrom(c: Pick<Company, "id" | "razonSocial" | "departamento" | "provincia" | "distrito">, sunat: Pick<SunatBrief, "ubigeo" | "departamento" | "provincia" | "distrito"> | null | undefined, productCode?: string): PlanCompany {
   const u = ubicacionEfectiva(c, sunat);
   return { companyId: c.id, razonSocial: c.razonSocial, departamento: u.departamento, provincia: u.provincia, distrito: u.distrito, ...(productCode ? { productCode } : {}) };
+}
+
+/**
+ * Corrida P: con un centro de compra principal que dice su distrito, el reparto agrupa por ESE distrito (ahí están las
+ * unidades), no por el de la oficina. El distrito del lugar es texto libre ("Lurín"): se busca en el departamento de la
+ * empresa (Lima y Callao juntos) y, si no está, en todo el país cuando hay uno solo con ese nombre; si no se encuentra, se
+ * usa tal cual con el departamento de la empresa. Sin centro (o sin distrito), como planCompanyFrom.
+ */
+export function planCompanyConCentro(
+  c: Pick<Company, "id" | "razonSocial" | "departamento" | "provincia" | "distrito">,
+  sunat: Pick<SunatBrief, "ubigeo" | "departamento" | "provincia" | "distrito"> | null | undefined,
+  productCode: string | undefined,
+  centro: { distrito: string | null } | null | undefined,
+): PlanCompany {
+  const base = planCompanyFrom(c, sunat, productCode);
+  const name = foldPlace(centro?.distrito);
+  if (!name) return base;
+  const inDep = base.departamento ? distritosDe(base.departamento).filter((u) => foldPlace(u.distrito) === name) : [];
+  const anywhere = inDep.length ? inDep : listDepartamentosUbigeo().flatMap((d) => distritosDe(d.nombre)).filter((u) => foldPlace(u.distrito) === name);
+  const unique = [...new Map(anywhere.map((u) => [u.ubigeo, u])).values()];
+  if (unique.length === 1) {
+    const u = unique[0];
+    return { ...base, departamento: foldPlace(u.departamento), provincia: foldPlace(u.provincia), distrito: foldPlace(u.distrito) };
+  }
+  return { ...base, distrito: name };
 }
 
 const zoneKey = (c: PlanCompany) => [c.departamento ?? "~", c.provincia ?? "~", c.distrito ?? "~"].join("|");

@@ -6,7 +6,7 @@
  * (cliente|prospecto), orden (por defecto "atractivo", corrida G), p (página). Corrida L: dist (distrito, código INEI de 6
  * dígitos), solo si hay departamento y el distrito es de ese departamento (Lima y Callao cuentan como uno).
  */
-import type { CompanyOrder, CompanySearch, Nivel, Sector } from "../store/types";
+import { TIPOS_CLIENTE, type AvancePaso1, type CompanyOrder, type CompanySearch, type Nivel, type Sector, type TipoCliente } from "../store/types";
 import { lookupUbigeo, sameDepartamento } from "../sunat/ubigeo";
 
 export type SearchParamsLike = Record<string, string | string[] | undefined>;
@@ -66,7 +66,13 @@ export interface ProspectFilters {
   page: number;
   /** Corrida L: distrito (código INEI) dentro del departamento elegido; sin departamento no hay distrito. */
   distrito?: string;
+  /** Corrida P: avance del paso 1 (?av=). */
+  avance?: AvancePaso1;
+  /** Corrida P: tipo de cliente, confirmado o sugerido (?tc=); sin valor, todos (Prospectos no filtra por defecto). */
+  tipoCliente?: TipoCliente;
 }
+
+const AVANCES_URL: AvancePaso1[] = ["sin_ubicar", "oficina_visitada", "centro_ubicado", "decisor_identificado"];
 
 /** El distrito (código INEI) si existe y es del departamento (Lima y Callao cuentan como uno); si no, undefined. */
 export function distritoDe(departamento: string | null | undefined, distrito: string | null | undefined): string | undefined {
@@ -111,7 +117,11 @@ export function parseProspectFilters(sp: SearchParamsLike): ProspectFilters {
   const page = Number.parseInt(one(sp.p), 10);
   const departamento = one(sp.dep) || null;
   const distrito = distritoDe(departamento, one(sp.dist));
+  const av = one(sp.av);
+  const tc = one(sp.tc);
   return {
+    ...(AVANCES_URL.includes(av as AvancePaso1) ? { avance: av as AvancePaso1 } : {}),
+    ...((TIPOS_CLIENTE as readonly string[]).includes(tc) ? { tipoCliente: tc as TipoCliente } : {}),
     q: one(sp.q).slice(0, 100),
     departamento,
     ...(distrito ? { distrito } : {}),
@@ -140,6 +150,8 @@ export function toCompanySearch(f: ProspectFilters, now?: Date): CompanySearch {
   if (f.marcas.length) s.marcas = f.marcas;
   if (f.nivel.length) s.nivel = f.nivel;
   if (f.tipo) s.esCliente = f.tipo === "cliente";
+  // corrida P: el tipo de cliente lo agrega loadProspectos (necesita las reglas de config)
+  if (f.avance) s.avance = [f.avance];
   if (now) s.now = now;
   return s;
 }
@@ -159,6 +171,8 @@ export function filtersQuery(f: ProspectFilters, patch: Partial<ProspectFilters>
   for (const m of g.marcas) p.append("marca", m);
   for (const n of g.nivel) p.append("nivel", n);
   if (g.tipo) p.set("tipo", g.tipo);
+  if (g.avance) p.set("av", g.avance);
+  if (g.tipoCliente) p.set("tc", g.tipoCliente);
   if (g.orden !== DEFAULT_ORDER) p.set("orden", g.orden);
   if (g.page > 1) p.set("p", String(g.page));
   const s = p.toString();
@@ -171,7 +185,7 @@ export function isShortcutActive(f: ProspectFilters, marcas: string[]): boolean 
 }
 
 export function hasActiveFilters(f: ProspectFilters): boolean {
-  return !!(f.q || f.departamento || f.distrito || f.sector || f.flota || f.marcas.length || f.nivel.length || f.tipo);
+  return !!(f.q || f.departamento || f.distrito || f.sector || f.flota || f.marcas.length || f.nivel.length || f.tipo || f.avance || f.tipoCliente);
 }
 
 export function pageCount(total: number, pageSize = PAGE_SIZE): number {

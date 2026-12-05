@@ -44,20 +44,40 @@ export function locationText(c: { distrito?: string | null; provincia?: string |
 }
 
 /**
- * "Cómo llegar": enlace de Google Maps. Con la dirección de operación (escrita a mano), esa + distrito + departamento
- * (exacta); corrida L: sin ella, el domicilio fiscal de SUNAT (`sunat.direccion`, que ya trae distrito y departamento;
- * exacta); sin ninguna, la razón social + distrito/departamento (`aproximada: true`: la pantalla avisa que es una
- * búsqueda). Las tarjetas de Match Venta y las filas de Prospectos ya traen `sunat`: basta pasarlas.
+ * "Cómo llegar": enlace de Google Maps. Corrida P: con coordenadas del centro de compra principal (centroLat/centroLng),
+ * el punto exacto (`fuente: "centro"`). Si no, con la dirección de operación o del centro (companies.direccion), esa +
+ * distrito + departamento (exacta); corrida L: sin ella, el domicilio fiscal de SUNAT (`sunat.direccion`, que ya trae
+ * distrito y departamento; exacta); sin ninguna, la razón social + distrito/departamento (`aproximada: true`: la pantalla
+ * avisa que es una búsqueda). Las tarjetas de Match Venta y las filas de Prospectos ya traen `sunat` y las coordenadas:
+ * basta pasarlas.
  */
 export function directionsLink(
-  c: { razonSocial: string; direccion?: string | null; distrito?: string | null; provincia?: string | null; departamento: string | null; sunat?: { direccion: string | null } | null },
+  c: {
+    razonSocial: string;
+    direccion?: string | null;
+    distrito?: string | null;
+    provincia?: string | null;
+    departamento: string | null;
+    sunat?: { direccion: string | null } | null;
+    centroLat?: number | null;
+    centroLng?: number | null;
+  },
   sunat?: { direccion: string | null } | null,
-): { url: string; aproximada: boolean; fuente: "operacion" | "fiscal" | "aproximada" } {
+): { url: string; aproximada: boolean; fuente: "centro" | "operacion" | "fiscal" | "aproximada" } {
+  const punto = coordsText(c.centroLat, c.centroLng);
+  if (punto) return { url: mapsUrl(punto), aproximada: false, fuente: "centro" };
   const place = [c.distrito, c.departamento, "Perú"].filter(Boolean).join(", ");
   const fiscal = (sunat ?? c.sunat)?.direccion ?? null;
   const fuente = c.direccion ? "operacion" : fiscal ? "fiscal" : "aproximada";
   const q = c.direccion ? `${c.direccion}, ${place}` : fiscal ? `${fiscal}, Perú` : `${c.razonSocial}, ${place}`;
   return { url: mapsUrl(q), aproximada: fuente === "aproximada", fuente };
+}
+
+/** "-12.270000,-76.870000" si las coordenadas son válidas; null si faltan o no lo son. */
+export function coordsText(lat: number | null | undefined, lng: number | null | undefined): string | null {
+  if (lat === null || lat === undefined || lng === null || lng === undefined) return null;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return null;
+  return `${lat.toFixed(6)},${lng.toFixed(6)}`;
 }
 
 /** Enlace de búsqueda de Google Maps para un texto. */

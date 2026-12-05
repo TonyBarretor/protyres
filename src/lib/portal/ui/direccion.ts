@@ -21,7 +21,14 @@ export { AVISO_DOMICILIO_FISCAL };
 /** Locales anexos que la ficha muestra antes de "Ver todos". */
 export const LOCALES_SHOWN = 12;
 
-type CompanyLike = Pick<Company, "razonSocial" | "ruc" | "departamento"> & { direccion?: string | null; distrito?: string | null; provincia?: string | null };
+type CompanyLike = Pick<Company, "razonSocial" | "ruc" | "departamento"> & {
+  direccion?: string | null;
+  distrito?: string | null;
+  provincia?: string | null;
+  /** Corrida P: coordenadas del centro de compra principal (Cómo llegar al punto exacto). */
+  centroLat?: number | null;
+  centroLng?: number | null;
+};
 
 export interface DireccionUi {
   /** La línea que se muestra (null: no hay ninguna). */
@@ -29,8 +36,8 @@ export interface DireccionUi {
   fuente: "operacion" | "fiscal" | null;
   /** "Según SUNAT al 23/11/2026" / "Dirección de operación (la escribió Frank)". */
   nota: string | null;
-  /** "Cómo llegar": la dirección de arriba, o búsqueda aproximada por nombre si no hay. */
-  mapa: { url: string; aproximada: boolean };
+  /** "Cómo llegar": el punto exacto del centro de compra (corrida P), la dirección de arriba, o búsqueda aproximada por nombre. */
+  mapa: { url: string; aproximada: boolean; exacto?: boolean };
   /** Con la de operación al frente: el domicilio fiscal aparte (lo muestra la ficha). */
   fiscal: { texto: string; segun: string; url: string } | null;
   /** Hay domicilio fiscal a la vista (la ficha añade AVISO_DOMICILIO_FISCAL). */
@@ -80,7 +87,7 @@ export function direccionUi(
     texto: v?.texto ?? null,
     fuente: v?.fuente ?? null,
     nota,
-    mapa: { url: link.url, aproximada: link.aproximada },
+    mapa: { url: link.url, aproximada: link.aproximada, ...(link.fuente === "centro" ? { exacto: true } : {}) },
     fiscal,
     hayFiscal: !!fiscalTexto,
     aviso: sunatAviso(sunat, { estados: cfg.estadosAlerta, condiciones: cfg.condicionesAlerta, condicionesAviso: cfg.condicionesAviso }),

@@ -207,3 +207,20 @@
 @media (min-width: 900px) {
   .mv-chips { flex-wrap: wrap; overflow-x: visible; }
 }
+
+/* Corrida P: lo confirmado por el sondeo, avance del paso 1 y tipo de cliente (Match Venta, Prospectos, Pipeline, Hoy) */
+.mv-badge-conf { background: #0e7a3e; color: #fff; }
+.pv-tags { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; }
+.pv-tag { display: inline-block; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.03em; padding: 0.05rem 0.35rem; border-radius: 4px; white-space: nowrap; vertical-align: middle; border: 1px solid transparent; }
+.pv-av-sin_ubicar { background: #fef3f2; color: #b42318; border-color: #fecdca; }
+.pv-av-oficina_visitada { background: #fffaeb; color: #93370d; border-color: #fedf89; }
+.pv-av-centro_ubicado { background: #eff8ff; color: #175cd3; border-color: #b2ddff; }
+.pv-av-decisor_identificado { background: #ecfdf3; color: #067647; border-color: #abefc6; }
+.pv-tipo { background: #f4f5f7; color: #475467; border-color: #d0d5dd; }
+.pv-tipo-sug { border-style: dashed; }
+.pv-conf { background: #0e7a3e; color: #fff; text-transform: uppercase; }
+.pv-falta { margin: 0.35rem 0 0; padding-left: 1.1rem; font-size: 0.86rem; }
+.pv-falta li { margin: 0.1rem 0; }
+.pv-guion { margin-top: 0.4rem; background: #fffaeb; border-left: 3px solid #f79009; border-radius: 0 6px 6px 0; padding: 0.4rem 0.55rem; font-size: 0.86rem; }
+.pv-guion ol { margin: 0.25rem 0 0; padding-left: 1.1rem; }
+.pv-filtros { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }

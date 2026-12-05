@@ -323,10 +323,17 @@ describe("el cruce", () => {
   it("medida que el padrón no permite inferir: lo dice y la lista sale de ventas reales; migración ×0,5 con etiqueta", async () => {
     const w = await world();
     await load(w);
-    const cam = await matchesForProduct(w.store, w.frank, "T1527", {}, { cfg: cfg() });
+    // corrida P (2b): quien la compró es Ocasional (una línea, sin flota en el padrón): por defecto queda fuera y se dice;
+    // con «Tipo: todos» aparece como antes
+    const camDef = await matchesForProduct(w.store, w.frank, "T1527", {}, { cfg: cfg() });
+    expect(camDef.soloVentas).toHaveLength(0);
+    expect(camDef.ocultasPorTipo).toBe(1);
+    expect(camDef.vacio).toContain("Tipo: todos");
+    const cam = await matchesForProduct(w.store, w.frank, "T1527", { tipo: "todos" }, { cfg: cfg() });
     expect(cam.notas[0]).toContain("no dice qué empresas usan 265/65R17");
     expect(cam.empresas).toHaveLength(0);
     expect(cam.soloVentas.map((c) => c.razonSocial)).toEqual(["CAMIONETAS FUERA DEL PADRON DEMO"]);
+    expect(cam.soloVentas[0].tipoInfo).toMatchObject({ tipo: "ocasional", sugerido: true });
     expect(cam.soloVentas[0].pct).toBeNull();
     expect(cam.vacio).toBeNull();
     // 315/80R22.5: nadie lo tiene inferido; migración desde 295/80R22.5 (−3%) y 12R22.5 (+1,3%)

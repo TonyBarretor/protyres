@@ -2,6 +2,8 @@
  * Corrida K — ficha de empresa: bloque "Match con tu stock" (companyMatchBlock): los productos prioritarios que le
  * sirven, con el match estimado, el desglose y las insignias (compra real, migración), y "Cómo llegar". Solo para
  * quien usa Match Venta; nada si ningún producto prioritario le sirve.
+ * Corrida P: si el sondeo confirmó sus medidas, dice CONFIRMADO (y cuáles) en lugar de "estimado · flota"; Cómo llegar va
+ * al punto exacto del centro de compra si tiene coordenadas.
  */
 import Link from "next/link";
 import { canSeeAll } from "@/lib/portal/auth/permissions";
@@ -21,12 +23,28 @@ function Item({ c, label }: { c: MatchCard; label: string }) {
         <Link className="mv-sub-prod" href={`/portal/match?p=${c.productCode}`}>
           {label}
         </Link>
-        {c.pct !== null && <MatchPct pct={c.pct} small />}
+        {c.pct !== null && <MatchPct pct={c.pct} small confirmado={c.confirmado} />}
       </div>
       <p className="mv-desglose">{c.detalle.desglose}</p>
       <MatchBadges c={{ ...c, avisoCredito: null }} />
       {c.podriaLlevarTexto && <p className="pt-small pt-muted mv-meta">{c.podriaLlevarTexto}</p>}
     </li>
+  );
+}
+
+/** Corrida P: qué confirmó el sondeo frente a lo que se estimaba (una línea). */
+function Confirmado({ cards }: { cards: MatchCard[] }) {
+  const c = cards.find((x) => x.confirmado && x.detalle.confirmado);
+  if (!c) return null;
+  const conf = c.detalle.confirmado!;
+  const medidas = conf.medidas.map((m) => (m.unidades ? `${m.medida} (${m.unidades} unid.)` : m.medida)).join(", ");
+  const inf = c.detalle.inferido?.medidas.slice(0, 3).map((m) => m.medida).join(", ");
+  return (
+    <p className="pt-small" style={{ margin: "0.4rem 0 0" }}>
+      <span className="mv-badge mv-badge-conf">confirmado</span> El sondeo dice que usa {medidas}
+      {conf.llantasAnio ? ` y compra ~${conf.llantasAnio.toLocaleString("es-PE")} llantas al año` : ""}: el match usa eso.
+      {inf ? <span className="pt-muted"> Se estimaba {inf}.</span> : null}
+    </p>
   );
 }
 
@@ -61,10 +79,11 @@ export function MatchBlock({ data, user, company, sunat }: { data: MatchBlockDat
         <h2 id="match-title" style={{ margin: 0 }}>
           Match con tu stock
         </h2>
-        <a className="pt-btn pt-btn-sm" href={d.url} target="_blank" rel="noopener noreferrer" title={d.aproximada ? "Sin dirección registrada: búsqueda aproximada por razón social y distrito." : undefined}>
+        <a className="pt-btn pt-btn-sm" href={d.url} target="_blank" rel="noopener noreferrer" title={d.aproximada ? "Sin dirección registrada: búsqueda aproximada por razón social y distrito." : d.fuente === "centro" ? "Al punto exacto del centro de compra." : undefined}>
           Cómo llegar{d.aproximada ? " (aprox.)" : ""}
         </a>
       </div>
+      <Confirmado cards={cards} />
       <ul className="mv-ficha-list">
         {cards.slice(0, SHOWN).map((c) => (
           <Item key={c.id} c={c} label={label.get(c.productCode) ?? c.productCode} />

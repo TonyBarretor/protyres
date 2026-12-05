@@ -1,0 +1,111 @@
+/**
+ * Corrida P — las pantallas reales (server components) con el store JSON en memoria: Match Venta dice CONFIRMADO y lleva
+ * el avance y los filtros de tipo y avance; Prospectos, las etiquetas y las medidas confirmadas; Pipeline, el avance; Hoy,
+ * "Te falta para avanzar" y el guion de oficina en la cita de una empresa sin ubicar. Ningún dato de personas de empresas
+ * de otro vendedor.
+ */
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { JsonPortalStore } from "@/lib/portal/store/json-portal-store";
+import type { PortalUser } from "@/lib/portal/store/types";
+import { guardarRespuestas } from "@/lib/portal/sondeo/service";
+import { BANK, cfg, load, NOW, world } from "@/lib/portal/match/__fixtures__/world";
+
+const store = JsonPortalStore.memory();
+let user: PortalUser;
+
+vi.mock("@/lib/portal/auth/session", () => ({ requireUser: async () => user, canSeeAll: (u: PortalUser) => u.rol === "supervisor" || u.rol === "admin" }));
+vi.mock("@/lib/portal/store", () => ({ getPortalStore: async () => store }));
+vi.mock("next/navigation", () => ({
+  notFound: () => {
+    throw new Error("notFound");
+  },
+  redirect: () => {
+    throw new Error("redirect");
+  },
+}));
+vi.mock("./actions", () => {
+  const noop = async () => undefined;
+  return { togglePriority: noop, saveAplicacion: noop, assignMatch: noop, scheduleMatch: noop, saveDireccion: noop, confirmPlan: noop };
+});
+vi.mock("../actions", () => {
+  const noop = async () => undefined;
+  return { assignCompany: noop, moveOpportunityStage: noop, saveDireccion: noop };
+});
+
+let ids: Record<string, number>;
+
+describe("pantallas con centro de compra, sondeo y tipo de cliente", () => {
+  beforeAll(async () => {
+    const w = await world(store);
+    ids = w.ids;
+    await load(w);
+    user = (await store.getUser(w.frank.id))!;
+    const mixta = ids["20000000003"];
+    const buses = ids["20000000001"];
+    const r = await guardarRespuestas(store, user, mixta, [{ clave: "medidas", valor: { tipo: "medida", medidas: [{ medida: "12R22.5", unidades: 30 }] } }], "portal", { at: NOW });
+    if (!r.ok) throw new Error(r.error);
+    const { recalcMatch } = await import("@/lib/portal/match/recalc");
+    const { source, STOCK } = await import("@/lib/portal/match/__fixtures__/world");
+    await recalcMatch({ store, prices: source(STOCK), cfg: cfg(), leasingRucs: [BANK], now: NOW }, "sondeo");
+    await store.addPlace({ companyId: buses, tipo: "patio", direccion: "Km 38", distrito: "Lurín", lat: -12.27, lng: -76.87, origen: "ubicacion", esCentro: true });
+    for (const id of [buses, mixta]) await store.setOwner(id, user.id);
+    await store.openOrCreateOpportunity({ companyId: buses, ownerUserId: user.id, etapa: "prospecto", createdBy: user.id, at: NOW });
+    await store.addAppointment({ companyId: mixta, userId: user.id, startsAt: new Date(Date.now() + 3600_000) });
+    // persona de una empresa de otro vendedor: nunca sale en estas listas
+    await store.addContact({ companyId: ids["20000000004"], nombre: "Persona Secreta De Juan", telefono: "987000111", papeles: ["decide"] });
+  });
+
+  it("Match Venta: CONFIRMADO, avance y filtros de tipo y avance", async () => {
+    const { default: MatchPage } = await import("./page");
+    // la página devuelve un componente asíncrono (la vista): se resuelve antes de renderizar
+    const page = async (sp: Record<string, string>) => {
+      const el = (await MatchPage({ searchParams: Promise.resolve(sp) })) as { type: (p: unknown) => Promise<React.ReactElement>; props: unknown };
+      return renderToStaticMarkup(await el.type(el.props));
+    };
+    const html = await page({ p: "T0949" });
+    expect(html).toContain("CARGA MIXTA DEMO SAC");
+    expect(html).toContain('mv-badge mv-badge-conf">confirmado');
+    expect(html).toContain("estimado · flota");
+    expect(html).toContain("Sin ubicar");
+    expect(html).toContain('name="tc"');
+    expect(html).toContain('name="av"');
+    expect(html).not.toContain("Persona Secreta");
+    const porEmpresa = await page({ vista: "empresas", av: "centro_ubicado" });
+    expect(porEmpresa).toContain("BUSES DEL SUR DEMO SAC");
+    expect(porEmpresa).not.toContain("CARGA MIXTA DEMO SAC");
+    // Cómo llegar al punto exacto del centro de compra
+    expect(porEmpresa).toContain("query=-12.270000%2C-76.870000");
+  });
+
+  it("Prospectos: etiquetas, filtro por avance y medidas confirmadas", async () => {
+    const { default: ProspectosPage } = await import("../page");
+    const html = renderToStaticMarkup(await ProspectosPage({ searchParams: Promise.resolve({}) }));
+    expect(html).toContain('name="av"');
+    expect(html).toContain('name="tc"');
+    expect(html).toContain("pv-tag pv-conf");
+    expect(html).toContain("Centro ubicado");
+    expect(html).toContain("Leasing · sugerido");
+    const centro = renderToStaticMarkup(await ProspectosPage({ searchParams: Promise.resolve({ av: "centro_ubicado" }) }));
+    expect(centro).toContain("BUSES DEL SUR DEMO SAC");
+    expect(centro).not.toContain("CARGA MIXTA DEMO SAC");
+  });
+
+  it("Pipeline: el avance de cada empresa", async () => {
+    const { default: PipelinePage } = await import("../pipeline/page");
+    const html = renderToStaticMarkup(await PipelinePage({ searchParams: Promise.resolve({}) }));
+    expect(html).toContain("BUSES DEL SUR DEMO SAC");
+    expect(html).toContain("Centro ubicado");
+  });
+
+  it("Hoy: te falta para avanzar y guion de oficina en la cita de una empresa sin ubicar", async () => {
+    const { default: HoyPage } = await import("../hoy/page");
+    const html = renderToStaticMarkup(await HoyPage({ searchParams: Promise.resolve({}) }));
+    expect(html).toContain("Te falta para avanzar");
+    expect(html).toContain("Ubica el centro de compra");
+    expect(html).toContain(`/portal/empresas/${ids["20000000003"]}#lugares`);
+    expect(html).toContain(`/portal/empresas/${ids["20000000001"]}#personas`);
+    expect(html).toContain("Pregunta en recepción");
+    expect(html).not.toContain("Persona Secreta");
+  });
+});
