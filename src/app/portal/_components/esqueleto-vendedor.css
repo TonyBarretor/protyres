@@ -1,0 +1,28 @@
+/* Corrida R — esqueletos de carga de las secciones del vendedor (Prospectos, Hoy, Pipeline, Match Venta, ficha) y de los
+   bloques que llegan después. Livianos: bloques grises con un brillo suave; sin brillo si el sistema pide menos animación. */
+.pv-sk-line,
+.pv-sk-block {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--line) 0%, #eef0f3 50%, var(--line) 100%);
+  background-size: 200% 100%;
+  animation: pv-sk-shine 1.2s ease-in-out infinite;
+}
+.pv-sk-line { height: 0.8rem; margin: 0.45rem 0; width: 100%; max-width: 32rem; }
+.pv-sk-line.pv-sk-short { width: 55%; }
+.pv-sk-line.pv-sk-title { height: 1.35rem; width: 40%; max-width: 14rem; margin: 0 0 0.6rem; }
+.pv-sk-block { height: 4.5rem; }
+.pv-sk-card { display: grid; gap: 0.2rem; min-width: 0; }
+.pv-sk-card h2 { color: var(--muted); }
+.pv-sk-grid { display: grid; gap: 0.8rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
+.pv-sk-note { font-size: 0.85rem; color: var(--muted); margin: 0; }
+
+@keyframes pv-sk-shine {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pv-sk-line,
+  .pv-sk-block { animation: none; }
+}

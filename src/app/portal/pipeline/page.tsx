@@ -3,6 +3,8 @@
  * Mover de etapa = server action moveOpportunityStage (guarda historial con moveStage).
  * Corrida P: cada oportunidad lleva el avance del paso 1 de su empresa (Flota y Sin clasificar) o su tipo de cliente si es
  * otro; una consulta del resumen del paso 1 y una de ventas (tipo sugerido) para todo el tablero.
+ * Corrida R: dos rondas de consultas en paralelo después de la sesión (oportunidades, usuarios y ventas; luego las
+ * empresas del tablero en una sola consulta y su resumen del paso 1).
  */
 import Link from "next/link";
 import { canSeeAll } from "@/lib/portal/auth/permissions";
@@ -33,16 +35,17 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
   const vendedorParam = Number.parseInt(str(sp.vendedor) ?? "", 10);
   const ownerId = all ? (Number.isSafeInteger(vendedorParam) && vendedorParam > 0 ? vendedorParam : undefined) : user.id;
 
-  const [opps, users] = await Promise.all([store.listOpportunities(ownerId === undefined ? {} : { ownerId }), store.listUsers()]);
+  // corrida R: las ventas para el tipo sugerido no dependen de nada: van en la primera ronda
+  const [opps, users, tipoCtx] = await Promise.all([store.listOpportunities(ownerId === undefined ? {} : { ownerId }), store.listUsers(), loadTipoContext(store)]);
   const cols = groupPipeline(opps, { ownerId });
   const shownCompanyIds = [...new Set(cols.flatMap((c) => c.items.map((o) => o.companyId)))];
   const companies = new Map<number, Company>();
-  const [list, resumen, tipoCtx] = await Promise.all([
-    Promise.all(shownCompanyIds.map((id) => store.getCompany(id))),
+  // corrida R: las empresas en una consulta (antes una por oportunidad: 24 consultas con el admin en producción)
+  const [list, resumen] = await Promise.all([
+    shownCompanyIds.length ? store.getCompaniesByIds(shownCompanyIds) : Promise.resolve([] as Company[]),
     shownCompanyIds.length ? store.centroResumen(shownCompanyIds).catch(() => []) : Promise.resolve([]),
-    loadTipoContext(store),
   ]);
-  for (const c of list) if (c) companies.set(c.id, c);
+  for (const c of list) companies.set(c.id, c);
   const avance = avancesPorEmpresa(shownCompanyIds, resumen);
   const totals = pipelineTotals(cols);
   const userName = (uid: number | null) => (uid === null ? "Sin dueño" : (users.find((u) => u.id === uid)?.nombre ?? `#${uid}`));

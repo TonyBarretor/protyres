@@ -830,6 +830,9 @@ export const STATEMENTS = [
     created_at timestamptz not null default now()
   )`,
   `create index if not exists sondeo_respuestas_company_idx on sondeo_respuestas (company_id, pregunta_id, id desc)`,
+  // corrida R: versión de la caché de Match (matchVersion: max(updated_at) por índice, sin recorrer la tabla)
+  `create index if not exists companies_updated_at_idx on companies (updated_at)`,
+  `create index if not exists sunat_padron_updated_at_idx on sunat_padron (updated_at)`,
 ];
 
 /** Desde aquí empiezan las sentencias del portal: antes de ejecutarlas se pasa la guardia (migrate-guard.ts). */

@@ -46,15 +46,29 @@ export interface CentroFicha {
   nombres: Map<number, string>;
 }
 
+export interface CentroYa {
+  flota: FleetGroup[];
+  sunat: SunatRecord | null;
+  locales: LocalesUi | null;
+  users: Pick<PortalUser, "id" | "nombre">[];
+}
+
 export async function loadCentroFicha(
   store: PortalStore,
   user: PortalUser,
   company: Company,
-  ya: { flota: FleetGroup[]; sunat: SunatRecord | null; locales: LocalesUi | null; users: Pick<PortalUser, "id" | "nombre">[] },
+  /** Corrida R: puede llegar como promesa (la página la lee a la vez): lo de aquí no la espera para empezar. */
+  yaIn: CentroYa | Promise<CentroYa>,
   deps: { prices?: OwnStockSource | null; now?: Date } = {},
 ): Promise<CentroFicha> {
   const visible = canSeeCentro(user, company);
-  const ventas = await store.querySales({ companyRucs: [company.ruc], limit: 2000 });
+  // corrida R: las ventas, lugares, personas y sondeo a la vez (antes las ventas primero y lo demás después)
+  const restoP = visible
+    ? Promise.all([cargarCentro(store, user, company.id), cargarSondeo(store, user, company.id), store.listSondeoRespuestasFor(), avisoCotizar(store, company.id)])
+    : null;
+  // si las ventas fallan, que no quede una promesa rechazada sin esperar
+  restoP?.catch(() => undefined);
+  const [ventas, ya] = await Promise.all([store.querySales({ companyRucs: [company.ruc], limit: 2000 }), yaIn]);
   const mias = ventas.filter((s) => !s.isDemo && saleActive(s) && saleCountRuc(s) === company.ruc);
   const resumenVentas = mias.length ? { lineas: mias.length, neumaticos: mias.reduce((n, s) => n + saleUnits(s), 0) } : null;
   const tipo = tipoCliente(company, resumenVentas, { leasingRucs: loadSalesSettings().leasingRucs });
@@ -76,12 +90,7 @@ export async function loadCentroFicha(
   };
   if (!visible) return base;
 
-  const [centro, sondeo, todas, aviso] = await Promise.all([
-    cargarCentro(store, user, company.id),
-    cargarSondeo(store, user, company.id),
-    store.listSondeoRespuestasFor(),
-    avisoCotizar(store, company.id),
-  ]);
+  const [centro, sondeo, todas, aviso] = await restoP!;
   if (!centro || !sondeo) return base;
 
   const proveedorIds = new Set(sondeo.preguntas.filter((p) => p.clave === CLAVES.proveedor).map((p) => p.id));

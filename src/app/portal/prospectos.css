@@ -1,0 +1,34 @@
+/* Corrida R — Prospectos: cada empresa se pinta una sola vez (fila de tabla). En el escritorio es la tabla de siempre; en
+   el celular la misma fila se ve como tarjeta (antes había una tabla y unas tarjetas ocultas por CSS: el doble de HTML). */
+.pt-pros-lbl { display: none; }
+
+@media (max-width: 720px) {
+  .pt-shell .pt-table-wrap.pt-prospects { display: block; background: none; border: 0; border-radius: 0; overflow: visible; }
+  .pt-pros-table,
+  .pt-pros-table tbody { display: block; }
+  .pt-pros-table thead { display: none; }
+  .pt-pros-table tbody { display: grid; gap: 0.6rem; }
+  .pt-shell .pt-pros-table tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.3rem 0.8rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.85rem 1rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .pt-shell .pt-pros-table td { display: block; padding: 0; border: 0; text-align: left; min-width: 0; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+  .pt-shell .pt-pros-table td.pt-pros-emp { grid-column: 1 / -1; padding-right: 2.6rem; font-size: 0.9rem; }
+  .pt-shell .pt-pros-table td.pt-pros-emp > div { margin-top: 0.3rem; }
+  .pt-shell .pt-pros-table td.pt-pros-sector { grid-column: 1 / -1; color: var(--muted); font-size: 0.8rem; }
+  .pt-shell .pt-pros-table td.pt-pros-sector div { display: inline; }
+  .pt-shell .pt-pros-table td.pt-pros-sector div::before { content: " · "; }
+  .pt-shell .pt-pros-table td.pt-pros-wide { grid-column: 1 / -1; }
+  .pt-shell .pt-pros-table td.pt-pros-temp { position: absolute; top: 0.85rem; right: 1rem; }
+  .pt-pros-lbl { display: block; color: var(--muted); font-size: 0.75rem; white-space: normal; }
+  .pt-pros-table .pt-medidas { display: flex; flex-wrap: wrap; gap: 0.15rem 0.9rem; }
+  .pt-pros-table .pt-dir { margin-top: 0.1rem; }
+}

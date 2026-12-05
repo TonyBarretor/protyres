@@ -15,7 +15,7 @@ import { SATISFACCION_LABELS, valoraLabel } from "@/lib/portal/survey/questions"
 import { monthsBefore } from "@/lib/portal/survey/select";
 import { npsGroup, summarizeSurveys } from "@/lib/portal/survey/summary";
 import { surveyUrl } from "@/lib/portal/survey/tokens";
-import { getPortalStore } from "@/lib/portal/store";
+import { requestStore } from "@/lib/portal/store/request-memo";
 import { formatLimaShort } from "@/lib/portal/ui/time";
 import { sendSurveyAction } from "./survey-actions";
 import { parseSurveyLinkCookie, SURVEY_LINK_COOKIE } from "./survey-link";
@@ -28,7 +28,7 @@ type Sp = Record<string, string | string[] | undefined>;
 const str = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 export async function SurveyBlock({ company, user, searchParams }: { company: Company; user: PortalUser; searchParams: Sp }) {
-  const store = await getPortalStore();
+  const store = await requestStore();
   const cfg = loadPortalConfig().surveys;
   const [responses, surveys, contacts] = await Promise.all([store.listSurveyResponses({ companyId: company.id }), store.listSurveys({ companyId: company.id, limit: 5 }), store.listContacts(company.id)]);
   const s = summarizeSurveys(responses, { maxComentarios: 3 });

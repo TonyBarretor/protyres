@@ -7,6 +7,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { JsonPortalStore } from "@/lib/portal/store/json-portal-store";
+import { renderServer } from "../_test/render";
 import type { PortalUser } from "@/lib/portal/store/types";
 import { guardarRespuestas } from "@/lib/portal/sondeo/service";
 import { BANK, cfg, load, NOW, world } from "@/lib/portal/match/__fixtures__/world";
@@ -109,7 +110,7 @@ describe("pantallas con centro de compra, sondeo y tipo de cliente", () => {
 
   it("Hoy: te falta para avanzar y guion de oficina en la cita de una empresa sin ubicar", async () => {
     const { default: HoyPage } = await import("../hoy/page");
-    const html = renderToStaticMarkup(await HoyPage({ searchParams: Promise.resolve({}) }));
+    const html = await renderServer(await HoyPage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("Te falta para avanzar");
     expect(html).toContain("Ubica el centro de compra");
     expect(html).toContain(`/portal/empresas/${ids["20000000003"]}#lugares`);

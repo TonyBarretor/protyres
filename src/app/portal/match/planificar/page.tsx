@@ -16,7 +16,7 @@ import { loadMatchStock, productLabel, proposeVisitPlan, zoneLabel } from "@/lib
 import { planCompanyConCentro } from "@/lib/portal/match/schedule";
 import { directionsLink } from "@/lib/portal/match/company";
 import { direccionVisible } from "@/lib/portal/sunat/ubicacion";
-import { getPortalStore } from "@/lib/portal/store";
+import { requestStore } from "@/lib/portal/store/request-memo";
 import type { Company } from "@/lib/portal/store/types";
 import { canUseMatch, dayLabel, MATCH_PATH, MAX_PLAN, parsePlanPicks, planDayChoices, safeMatchBack, titleCase } from "@/lib/portal/ui/match";
 import { addDays } from "@/lib/portal/ui/time";
@@ -37,7 +37,7 @@ export default async function PlanificarPage({ searchParams }: Props) {
   const back = safeMatchBack(str(sp.volver) ?? MATCH_PATH);
   const picks = parsePlanPicks(all(sp.v));
   const tooMany = picks.length >= MAX_PLAN;
-  const store = await getPortalStore();
+  const store = await requestStore();
   const cfg = loadPortalConfig();
   const now = new Date();
   const companies = (await Promise.all(picks.map((p) => store.getCompany(p.companyId)))).filter((c): c is Company => !!c);

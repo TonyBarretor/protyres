@@ -7,14 +7,18 @@
  * Corrida P: "Te falta para avanzar" (empresas del vendedor ordenadas por lo que les falta: centro de compra, decisor,
  * claves del sondeo; cada una con su siguiente acción), el avance del paso 1 en acciones y citas, y el guion para la
  * oficina en la cita de una empresa "Sin ubicar". Una consulta del resumen del paso 1 para toda la página.
+ * Corrida R: lo del vendedor (acciones, citas, pausas, sus empresas en una consulta) es el contenido principal, en 3
+ * consultas en serie después de la sesión; la línea de Match, "Te falta para avanzar" y las mejores flotas llegan después
+ * (Suspense), cada una por su lado.
  */
 import Link from "next/link";
+import { Suspense } from "react";
 import { requireUser } from "@/lib/portal/auth/session";
 import { loadPortalConfig } from "@/lib/portal/config";
 import { bestFleets, groupForToday } from "@/lib/portal/scoring/best";
 import { stageLabel } from "@/lib/portal/stages";
-import { getPortalStore } from "@/lib/portal/store";
-import type { Company } from "@/lib/portal/store/types";
+import { requestStore } from "@/lib/portal/store/request-memo";
+import type { Company, PortalStore, PortalUser } from "@/lib/portal/store/types";
 import { pausedOf } from "@/lib/portal/bot/state";
 import { todayMatchLine } from "@/lib/portal/match";
 import { canUseMatch } from "@/lib/portal/ui/match";
@@ -23,6 +27,7 @@ import { appointmentWindow, pausedForToday, selectToday } from "@/lib/portal/ui/
 import { formatLimaDateTime, formatLimaDay, formatLimaTime } from "@/lib/portal/ui/time";
 import { Flash } from "../_components/bits";
 import { BestFleets } from "./BestFleets";
+import { SkCard } from "../_components/EsqueletoVendedor";
 import { avancesPorEmpresa } from "@/lib/portal/centro/avance";
 import { faltaTexto, guionOficina, teFaltaParaAvanzar, type TeFalta } from "@/lib/portal/ui/avanzar";
 import { AvanceTag } from "../match/tags";
@@ -32,25 +37,75 @@ export const metadata = { title: "Hoy · Portal 360 Tyres" };
 
 const str = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
+/** Corrida R: la línea de Match Venta llega después (lee los resultados de Match). */
+async function MatchLine({ store, user }: { store: PortalStore; user: PortalUser }) {
+  const matchLine = canUseMatch(user) ? await todayMatchLine(store, user).catch(() => null) : null;
+  if (!matchLine) return null;
+  return (
+    <Link className="pt-card mv-today" href="/portal/match">
+      <span>{matchLine.text}</span>
+      <b>Ver Match Venta →</b>
+    </Link>
+  );
+}
+
+/** Corrida R: "Te falta para avanzar" llega después (recorre la cartera entera del vendedor). */
+async function TeFaltaBlock({ store, user }: { store: PortalStore; user: PortalUser }) {
+  const falta = await teFaltaParaAvanzar(store, user).catch((): TeFalta | null => null);
+  if (!falta || falta.total === 0) return null;
+  return (
+    <section className="pt-card" aria-labelledby="falta-title">
+      <h2 id="falta-title">Te falta para avanzar</h2>
+      <p className="pt-small pt-muted" style={{ marginTop: 0 }}>
+        Tus empresas que aún no tienen el centro de compra, el decisor o las preguntas clave del sondeo
+        {falta.total > falta.items.length ? ` (las primeras ${falta.items.length} de ${falta.total})` : ""}.
+      </p>
+      <ul className="pt-list">
+        {falta.items.map((it) => (
+          <li key={it.companyId}>
+            <Link className="pt-company-link" href={`/portal/empresas/${it.companyId}`}>
+              {it.razonSocial}
+            </Link>{" "}
+            <AvanceTag avance={it.avance} />
+            <div className="pt-small pt-muted">{faltaTexto(it)}</div>
+            <div className="pt-small">
+              →{" "}
+              <Link className="mv-link" href={it.siguiente.href}>
+                {it.siguiente.texto}
+              </Link>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Corrida R: "Tus 20 mejores flotas" llega después (ordena las 5 mil empresas por puntaje). */
+async function BestBlock({ store, user, now }: { store: PortalStore; user: PortalUser; now: Date }) {
+  const scoring = loadPortalConfig().scoring;
+  const best = await bestFleets(store, user, scoring, { now, limit: scoring.mejores.hoy });
+  return <BestFleets size={scoring.mejores.hoy} dias={scoring.mejores.sinActividadDias} {...groupForToday(best.rows)} />;
+}
+
 export default async function HoyPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireUser();
-  const store = await getPortalStore();
+  // corrida R: una lectura repetida (empresas, resumen del paso 1, preguntas) sale una sola vez en la petición
+  const store = await requestStore();
   const sp = await searchParams;
   const now = new Date();
   const { from, to } = appointmentWindow(now);
-  const scoring = loadPortalConfig().scoring;
   // el técnico no se asigna empresas: sin bloque de mejores flotas
   const showBest = canAssignSelf(user, { ownerUserId: null });
-  const [opps, appointments, best, matchLine, falta] = await Promise.all([
+  // corrida R: lo del vendedor (acciones, citas, pausas del bot) en una ronda; Match, "te falta" y mejores flotas llegan
+  // después, cada uno en su Suspense
+  const [opps, appointments, conv] = await Promise.all([
     store.listOpportunities({ ownerId: user.id, open: true }),
     store.listAppointments({ userId: user.id, from, to }),
-    showBest ? bestFleets(store, user, scoring, { now, limit: scoring.mejores.hoy }) : null,
-    canUseMatch(user) ? todayMatchLine(store, user).catch(() => null) : null,
-    // corrida P: solo quien trabaja cartera (el técnico no es dueño de empresas)
-    showBest ? teFaltaParaAvanzar(store, user).catch((): TeFalta | null => null) : null,
+    user.whatsapp ? store.getPortalConversation(user.whatsapp).catch(() => null) : null,
   ]);
   const today = selectToday(opps, appointments, now);
-  const paused = user.whatsapp ? pausedForToday(pausedOf(await store.getPortalConversation(user.whatsapp).catch(() => null)), now) : [];
+  const paused = user.whatsapp ? pausedForToday(pausedOf(conv), now) : [];
   const ids = [
     ...new Set([
       ...today.acciones.map((a) => a.opportunity.companyId),
@@ -61,8 +116,9 @@ export default async function HoyPage({ searchParams }: { searchParams: Promise<
     ]),
   ];
   const companies = new Map<number, Company>();
-  const [list, resumen] = await Promise.all([Promise.all(ids.map((id) => store.getCompany(id))), ids.length ? store.centroResumen(ids).catch(() => []) : Promise.resolve([])]);
-  for (const c of list) if (c) companies.set(c.id, c);
+  // corrida R: las empresas en una consulta (antes una por empresa)
+  const [list, resumen] = await Promise.all([ids.length ? store.getCompaniesByIds(ids) : Promise.resolve([] as Company[]), ids.length ? store.centroResumen(ids).catch(() => []) : Promise.resolve([])]);
+  for (const c of list) companies.set(c.id, c);
   const avance = avancesPorEmpresa(ids, resumen);
   const guion = await guionOficina(store, today.citas.flatMap((d) => d.citas), avance).catch(() => ({ porEmpresa: new Set<number>(), preguntas: [] }));
   const name = (id: number) => companies.get(id)?.razonSocial ?? `Empresa #${id}`;
@@ -76,12 +132,9 @@ export default async function HoyPage({ searchParams }: { searchParams: Promise<
         </span>
       </div>
       <Flash aviso={str(sp.aviso)} error={str(sp.error)} />
-      {matchLine && (
-        <Link className="pt-card mv-today" href="/portal/match">
-          <span>{matchLine.text}</span>
-          <b>Ver Match Venta →</b>
-        </Link>
-      )}
+      <Suspense fallback={null}>
+        <MatchLine store={store} user={user} />
+      </Suspense>
 
       <div className="pt-today">
         <section className="pt-card" aria-labelledby="acciones-title">
@@ -224,34 +277,18 @@ export default async function HoyPage({ searchParams }: { searchParams: Promise<
         </section>
       </div>
 
-      {falta && falta.total > 0 && (
-        <section className="pt-card" aria-labelledby="falta-title">
-          <h2 id="falta-title">Te falta para avanzar</h2>
-          <p className="pt-small pt-muted" style={{ marginTop: 0 }}>
-            Tus empresas que aún no tienen el centro de compra, el decisor o las preguntas clave del sondeo
-            {falta.total > falta.items.length ? ` (las primeras ${falta.items.length} de ${falta.total})` : ""}.
-          </p>
-          <ul className="pt-list">
-            {falta.items.map((it) => (
-              <li key={it.companyId}>
-                <Link className="pt-company-link" href={`/portal/empresas/${it.companyId}`}>
-                  {it.razonSocial}
-                </Link>{" "}
-                <AvanceTag avance={it.avance} />
-                <div className="pt-small pt-muted">{faltaTexto(it)}</div>
-                <div className="pt-small">
-                  →{" "}
-                  <Link className="mv-link" href={it.siguiente.href}>
-                    {it.siguiente.texto}
-                  </Link>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {/* corrida P: solo quien trabaja cartera (el técnico no es dueño de empresas) */}
+      {showBest && (
+        <Suspense fallback={null}>
+          <TeFaltaBlock store={store} user={user} />
+        </Suspense>
       )}
 
-      {best && <BestFleets size={scoring.mejores.hoy} dias={scoring.mejores.sinActividadDias} {...groupForToday(best.rows)} />}
+      {showBest && (
+        <Suspense fallback={<SkCard title="Tus mejores flotas para trabajar" lines={3} />}>
+          <BestBlock store={store} user={user} now={now} />
+        </Suspense>
+      )}
     </div>
   );
 }

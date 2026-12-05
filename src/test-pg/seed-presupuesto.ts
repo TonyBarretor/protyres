@@ -1,7 +1,7 @@
 /**
  * Corrida R — datos inventados para las pruebas de presupuesto de consultas: 40 empresas con flota y puntaje, un vendedor
  * con cartera (empresas asignadas, oportunidades en varias etapas, contactos, actividades, próxima acción), ventas de
- * demostración y el sondeo sembrado. Suficiente para que cada sección recorra sus caminos con datos (no vacía).
+ * demostración, el sondeo sembrado y (corrida R) un cálculo de Match Venta. Suficiente para que cada sección recorra sus caminos con datos (no vacía).
  */
 import { defaultScoringConfig } from "../lib/portal/scoring/config";
 import { recalcScores } from "../lib/portal/scoring/recalc";
@@ -55,6 +55,44 @@ export async function seedPresupuesto(store: PgPortalStore): Promise<SeedPresupu
     }
   }
   await seedDemoSales(store, { count: 10, seed: 7 }).catch(() => undefined);
+  // corrida R: un cálculo de Match Venta guardado (2 productos prioritarios con stock, cada empresa con match), para que
+  // Match, Hoy y la ficha recorran sus caminos con resultados
+  const stock = ["P9001", "P9002"].map((code, i) => ({
+    code,
+    rowId: code,
+    provider: "propio",
+    size: i ? "11R22.5" : "295/80R22.5",
+    sizeDisplay: i ? "11R22.5" : "295/80R22.5",
+    brand: "MARCA",
+    model: `MODELO ${i}`,
+    description: `LLANTA ${code}`,
+    warehouses: { "San Luis": 100 + i },
+    lima: 100 + i,
+    reserved: 0,
+    committed: 0,
+    available: 100 + i,
+    loadedAt: "2026-12-01",
+  }));
+  await store.seedMatchProducts(stock.map((x) => ({ code: x.code, aplicacion: "buses", prioridad: true })));
+  const filas = list.flatMap((companyId, i) =>
+    stock.map((x, j) => ({
+      productCode: x.code,
+      medida: x.size,
+      companyId,
+      ruc: `2061000${String(i).padStart(4, "0")}`,
+      razonSocial: `TRANSPORTES PRESUPUESTO ${i} S.A.C.`,
+      tipo: (j ? "migracion" : "directo") as "directo" | "migracion",
+      pct: 40 + ((i * 7 + j * 13) % 60),
+      llantasMedida: 24 + i,
+      unidadesMedida: 4,
+      podriaLlevar: 10 + i,
+      yaCompro: i % 5 === 0,
+      excluida: null,
+      detalle: { encaje: 0.9, volumen: 0.5, historial: 0, puntos: { encaje: 50, volumen: 20, historial: 0, aplicacion: 0 }, desglose: "flota con esta medida" },
+    })),
+  );
+  const data = { stock, aplicaciones: { P9001: "buses", P9002: "buses" }, notas: {}, equivalencias: {}, apagados: [], stockVivo: false };
+  await store.saveMatchRun({ motivo: "presupuesto", productos: stock.length, empresas: list.length, filas: filas.length, duracionMs: 1, data }, filas);
   // como en producción: las preguntas del sondeo ya sembradas (la primera vista no es la que se mide)
   await ensureSondeoPreguntas(store);
   return { vendedor, admin, empresaId: list[0], ids: list };

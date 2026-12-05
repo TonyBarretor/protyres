@@ -11,6 +11,7 @@ import { compareValidations } from "@/lib/portal/scoring/validation";
 import type { CompanyRow, PortalUser } from "@/lib/portal/store/types";
 import type { JsonPortalStore } from "@/lib/portal/store/json-portal-store";
 import { CATALOG, NOW, scoredStore } from "./_test/scored-store";
+import { renderServer } from "./_test/render";
 
 let store: JsonPortalStore;
 let user: PortalUser;
@@ -130,7 +131,7 @@ describe("Hoy: tus 20 mejores flotas", () => {
     await store.setOwner(theirs.id, otro.id);
     user = frank;
     const { default: Page } = await import("./hoy/page");
-    const html = renderToStaticMarkup(await Page({ searchParams: sp() }));
+    const html = await renderServer(await Page({ searchParams: sp() }));
     expect(html).toContain("Tus 20 mejores flotas para trabajar");
     expect(html).toContain(ESTIMATE_NOTE);
     const block = html.slice(html.indexOf("Tus 20 mejores flotas para trabajar"));

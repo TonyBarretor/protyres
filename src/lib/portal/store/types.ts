@@ -2157,6 +2157,12 @@ export interface MatchRepo {
   listMatchResults(q?: MatchResultQuery): Promise<MatchResultView[]>;
   /** Como listMatchResults sin el detalle (rápido para miles de filas). */
   listMatchSummaries(q?: MatchResultQuery): Promise<MatchResultSummary[]>;
+  /**
+   * Corrida R: versión de lo que devuelve listMatchSummaries (para la caché en memoria, cache/versioned.ts): cambia con
+   * cada cálculo o recálculo de una empresa, y con cada cambio de las empresas (dueño, tipo, dirección), su crédito, su
+   * actividad o su SUNAT. Una consulta mínima.
+   */
+  matchVersion(): Promise<string>;
   addMatchVisit(input: MatchVisitInput): Promise<MatchVisit>;
   listMatchVisits(filter?: MatchVisitFilter): Promise<MatchVisit[]>;
   /** La visita quedó reportada con esa actividad (solo la primera vez). */

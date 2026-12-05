@@ -688,7 +688,9 @@ function alertRankSql(sql: Sql, alerta: SunatAlertMatch | undefined): Fragment {
   if (!alerta || (!alerta.estados.length && !alerta.condiciones.length)) return sql`0::int`;
   const est = alerta.estados.map(foldPlace).filter(Boolean);
   const con = alerta.condiciones.map(foldPlace).filter(Boolean);
-  const any = (col: Fragment, list: string[]) => (list.length ? sql`exists (select 1 from unnest(${sql.array(list)}::text[]) as p(x) where ${foldSql(sql, col)} like p.x || '%')` : sql`false`);
+  // corrida R: una expresión regular por columna (antes un unnest con LIKE por fila: ~60 ms en Hoy con 5 mil empresas). Lo
+  // plegado solo tiene [A-Z0-9 ]: nada que escapar en la expresión.
+  const any = (col: Fragment, list: string[]) => (list.length ? sql`coalesce(${foldSql(sql, col)} ~ ${`^(${list.join("|")})`}, false)` : sql`false`);
   return sql`(case when ${any(sql`s.estado`, est)} or ${any(sql`s.condicion`, con)} then 1 else 0 end)`;
 }
 
@@ -701,7 +703,9 @@ function tipoClienteSql(sql: Sql, reglas: TipoClienteReglas): Fragment {
   // de solo letras y números, eso es lo mismo que buscarla en el texto plegado
   const palabras = [...new Set(reglas.revendedorPalabras.map((p) => fold(p)).filter((p) => /^[a-z0-9]+$/.test(p)))];
   const razon = sql`translate(lower(c.razon_social), 'áàäâãéèëêíìïîóòöôõúùüûñç', 'aaaaaeeeeiiiiooooouuuunc')`;
-  const rev = palabras.length ? sql`exists (select 1 from unnest(${sql.array(palabras)}::text[]) as w(x) where ${razon} like '%' || w.x || '%')` : sql`false`;
+  // corrida R: una expresión regular (antes un unnest con LIKE por palabra y por fila: ~330 de los 450 ms de "mejores
+  // flotas" en Hoy). Las palabras solo tienen [a-z0-9]: nada que escapar.
+  const rev = palabras.length ? sql`coalesce(${razon} ~ ${palabras.join("|")}, false)` : sql`false`;
   const leasing = reglas.leasingRucs.length ? sql`c.ruc = any(${sql.array(reglas.leasingRucs)}::text[])` : sql`false`;
   return sql`coalesce(c.tipo_cliente, case
     when ${leasing} then 'leasing'
@@ -922,15 +926,20 @@ export class PgPortalStore implements PortalStore {
     // corrida L: estado o condición de SUNAT en alerta, al final (sin ocultarse)
     // corrida P: solo los tipos de cliente pedidos (por defecto, quien llama pasa Flota y Sin clasificar)
     const tipo = q.tipoCliente;
+    // corrida R: el conteo total y el orden sobre filas angostas (id, alerta, puntaje); las columnas completas solo de la
+    // página (antes count(*) over () arrastraba c.* de las 5 mil empresas y se iba a disco)
     const rows = await sql`
-      select c.*, ${sunatCols(sql)}, count(*) over () as total_count from companies c
-      left join sunat_padron s on s.ruc = c.ruc
-      ${tipo ? sql`left join ${tipoVentasSql(sql)} tv on tv.ruc = c.ruc` : sql``}
-      where c.score is not null and (c.owner_user_id is null or (c.owner_user_id = ${q.userId}
-        and not exists (select 1 from activities a where a.company_id = c.id and a.occurred_at >= ${q.activeSince})))
-        ${tipo ? sql`and ${tipoClienteSql(sql, tipo.reglas)} in ${sql(tipo.tipos.length ? tipo.tipos : [""])}` : sql``}
-      order by ${alertRankSql(sql, q.alerta)} asc, c.score desc, c.id asc
-      limit ${Math.max(0, q.limit)} offset ${Math.max(0, q.offset ?? 0)}`;
+      select c.*, ${sunatCols(sql)}, p.total_count from (
+        select c.id, c.score, ${alertRankSql(sql, q.alerta)} as alerta, count(*) over () as total_count from companies c
+        left join sunat_padron s on s.ruc = c.ruc
+        ${tipo ? sql`left join ${tipoVentasSql(sql)} tv on tv.ruc = c.ruc` : sql``}
+        where c.score is not null and (c.owner_user_id is null or (c.owner_user_id = ${q.userId}
+          and not exists (select 1 from activities a where a.company_id = c.id and a.occurred_at >= ${q.activeSince})))
+          ${tipo ? sql`and ${tipoClienteSql(sql, tipo.reglas)} in ${sql(tipo.tipos.length ? tipo.tipos : [""])}` : sql``}
+        order by alerta asc, c.score desc, c.id asc
+        limit ${Math.max(0, q.limit)} offset ${Math.max(0, q.offset ?? 0)}
+      ) p join companies c on c.id = p.id left join sunat_padron s on s.ruc = c.ruc
+      order by p.alerta asc, p.score desc, p.id asc`;
     return { rows: rows.map((r) => ({ ...toCompany(r), propia: num(r.owner_user_id) === q.userId, sunat: toSunatBrief(r) })), total: rows.length ? Number(rows[0].total_count) : 0 };
   }
 
@@ -1119,16 +1128,22 @@ export class PgPortalStore implements PortalStore {
     // atractivo: sin puntaje al final (-1 < 0..100)
     const orderCol = opts.orderBy === "atractivo" ? sql`coalesce(c.score, -1)` : opts.orderBy === "llantas" ? sql`c.llantas_piso` : opts.orderBy === "participacion" ? sql`coalesce(p.cantidad, 0)` : sql`c.unidades`;
     const { pageSize, offset } = pageOf(opts.page, opts.pageSize);
+    // corrida R: filtro, orden y conteo sobre filas angostas; las columnas completas solo de la página (antes el conteo
+    // arrastraba c.* de las 5 mil empresas y se iba a disco: 41 -> 11 ms en caliente, 1,4 s -> 40 ms en frío)
     const rows = await sql`
       with p as (
         select coalesce(cliente_final_ruc, ruc) as ruc, sum(cantidad)::float8 as cantidad, bool_or(is_demo) as demo from sales
         where cuenta_unidades and fecha >= ${since}::date group by 1
       )
-      select c.*, coalesce(p.cantidad, 0) as participacion, coalesce(p.demo, false) as participacion_demo, ${sunatCols(sql)}, count(*) over () as total_count
-      from companies c left join p on p.ruc = c.ruc left join sunat_padron s on s.ruc = c.ruc ${tvJoin}
-      where ${where(sql, conds)}
-      order by ${orderCol} desc, c.razon_social asc, c.id asc
-      limit ${pageSize} offset ${offset}`;
+      select c.*, coalesce(p.cantidad, 0) as participacion, coalesce(p.demo, false) as participacion_demo, ${sunatCols(sql)}, f.total_count
+      from (
+        select c.id, ${orderCol} as k, c.razon_social as rs, count(*) over () as total_count
+        from companies c left join p on p.ruc = c.ruc left join sunat_padron s on s.ruc = c.ruc ${tvJoin}
+        where ${where(sql, conds)}
+        order by k desc, c.razon_social asc, c.id asc
+        limit ${pageSize} offset ${offset}
+      ) f join companies c on c.id = f.id left join p on p.ruc = c.ruc left join sunat_padron s on s.ruc = c.ruc
+      order by f.k desc, f.rs asc, f.id asc`;
     let total = rows.length ? Number(rows[0].total_count) : 0;
     if (!rows.length && offset > 0) {
       const [{ n }] = await sql`select count(*)::int as n from companies c left join sunat_padron s on s.ruc = c.ruc ${tvJoin} where ${where(sql, conds)}`;
@@ -2899,6 +2914,15 @@ export class PgPortalStore implements PortalStore {
 
   async listMatchResults(q: MatchResultQuery = {}): Promise<MatchResultView[]> {
     return (await this.matchRows(q, true)) as MatchResultView[];
+  }
+
+  async matchVersion(): Promise<string> {
+    // cada pieza con índice (max por índice; match_results es chica): ~1 ms
+    const [r] = await this.sql`
+      select concat_ws(':', (select max(id) from match_runs), (select max(id) from match_results), (select count(*) from match_results),
+        (select max(updated_at) from companies), (select max(updated_at) from company_credit), (select count(*) from company_credit), (select max(id) from activities),
+        (select max(updated_at) from sunat_padron)) as v`;
+    return String(r.v);
   }
 
   async listMatchSummaries(q: MatchResultQuery = {}): Promise<MatchResultSummary[]> {

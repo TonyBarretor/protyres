@@ -30,8 +30,9 @@ import { sameDepartamento } from "../sunat/ubigeo";
 import { avanceDe, parseAvance, type Avance, type AvanceInfo } from "../centro/avance";
 import type { TipoClienteInfo } from "../centro/tipo-cliente";
 import { loadTipoContext, parseTipoFiltro, pasaTipo, tipoDe, type TipoContext } from "./tipo";
-import type { SondeoPregunta, TipoCliente } from "../store/types";
+import type { MatchProduct, SondeoPregunta, TipoCliente } from "../store/types";
 import { avisoCotizarTexto, faltanClavePorEmpresa } from "../sondeo/service";
+import { filtrarSummaries, matchSummaries } from "./summaries-cache";
 
 export type MatchViewer = Pick<PortalUser, "id" | "rol">;
 
@@ -286,11 +287,28 @@ function runData(run: MatchRun | null): MatchRunData | null {
 type PriorityStock = MatchStockProduct & { aplicacion: string | null };
 
 /** Productos prioritarios con stock (de la foto del último cálculo, o el stock vivo si se pasa). */
-async function priorityStock(store: PortalStore, run: MatchRun | null, live?: MatchStockProduct[] | null): Promise<PriorityStock[]> {
-  const products = await store.listMatchProducts();
+async function priorityStock(store: PortalStore, run: MatchRun | null, live?: MatchStockProduct[] | null, productsIn?: MatchProduct[]): Promise<PriorityStock[]> {
+  const products = productsIn ?? (await store.listMatchProducts());
   const on = new Map(products.filter((p) => p.prioridad).map((p) => [p.code, p]));
   const stock = live ?? runData(run)?.stock ?? [];
   return stock.filter((s) => on.has(s.code) && s.available > 0).map((s) => ({ ...s, aplicacion: on.get(s.code)!.aplicacion }));
+}
+
+
+/**
+ * Corrida R: la última corrida y los productos a la vez (antes uno tras otro), y los resultados (desde la memoria, ver
+ * summaries-cache.ts) pedidos desde el principio, en paralelo con todo lo demás.
+ */
+async function runStock(store: PortalStore, live?: MatchStockProduct[] | null): Promise<{ run: MatchRun | null; stock: PriorityStock[] }> {
+  const [run, products] = await Promise.all([store.latestMatchRun(), store.listMatchProducts()]);
+  return { run, stock: await priorityStock(store, run, live, products) };
+}
+
+function allSummaries(store: PortalStore): Promise<MatchResultSummary[]> {
+  const p = matchSummaries(store);
+  // si nadie la espera (sin productos prioritarios), que un error no quede suelto
+  p.catch(() => undefined);
+  return p;
 }
 
 function productCard(s: PriorityStock, rows: MatchResultSummary[], notas: Record<string, string[]>): MatchProductCard {
@@ -329,11 +347,13 @@ export interface MatchPage {
 /** Vista 1 — "¿Qué tengo que vender?": una tarjeta por producto prioritario, ordenadas por disponible. */
 export async function matchOverview(store: PortalStore, viewer: MatchViewer, opts: { cfg?: MatchConfig; liveStock?: MatchStockProduct[] | null; tipos?: TipoContext } = {}): Promise<MatchOverview> {
   const cfg = opts.cfg ?? loadPortalConfig().match;
-  const run = await store.latestMatchRun();
-  const stock = await priorityStock(store, run, opts.liveStock);
+  const allP = allSummaries(store);
+  const ctxP = loadListCtx(store, [], opts.tipos);
+  ctxP.catch(() => undefined);
+  const { run, stock } = await runStock(store, opts.liveStock);
   // corrida P: los conteos son de los tipos por defecto (Flota y Sin clasificar), como la lista
-  const ctx = stock.length ? await loadListCtx(store, [], opts.tipos) : null;
-  const rows = stock.length ? applyFilters(await store.listMatchSummaries({ productCodes: stock.map((s) => s.code), minPct: cfg.minPctLista }), {}, viewer, cfg, ctx) : [];
+  const [ctx, all] = stock.length ? await Promise.all([ctxP, allP]) : [null, []];
+  const rows = stock.length ? applyFilters(filtrarSummaries(all, { productCodes: stock.map((s) => s.code), minPct: cfg.minPctLista }), {}, viewer, cfg, ctx) : [];
   const notas = runData(run)?.notas ?? {};
   const productos = stock.map((s) => productCard(s, rows, notas)).sort((a, b) => b.disponible - a.disponible || a.code.localeCompare(b.code));
   const companies = new Set(rows.map((r) => String(r.companyId ?? r.ruc)));
@@ -368,17 +388,20 @@ export async function matchesForProduct(
 ): Promise<ProductMatches> {
   const cfg = opts.cfg ?? loadPortalConfig().match;
   const sc = sunatCfg(opts.sunat);
-  const run = await store.latestMatchRun();
-  const stock = await priorityStock(store, run, opts.liveStock);
+  const allP = allSummaries(store);
+  const ctxP = filters.avance ? null : loadListCtx(store, [], opts.tipos);
+  ctxP?.catch(() => undefined);
+  const { run, stock } = await runStock(store, opts.liveStock);
   const want = code.replace(/\s+/g, "").toUpperCase();
   const st = stock.find((s) => s.code === want);
   if (!st) {
     const vacio = !run ? "Aún no se calculó Match Venta: carga el stock o pide al administrador que lo recalcule." : "Ese producto no es prioritario o ya no tiene stock. Vuelve a la lista de productos prioritarios.";
     return { product: null, empresas: [], total: 0, soloVentas: [], ocultasPorFiltro: 0, ocultasPorTipo: 0, vacio, notas: [] };
   }
-  const all = await store.listMatchSummaries({ productCodes: [st.code], minPct: cfg.minPctLista });
-  // corrida P: tipo de cliente y avance (con filtro de avance hace falta el de todas; si no, solo el de la página)
-  let ctx = await loadListCtx(store, filters.avance ? all.map((r) => r.companyId) : [], opts.tipos);
+  // corrida P: tipo de cliente y avance (con filtro de avance hace falta el de todas; si no, solo el de la página y se lee
+  // a la vez que los resultados)
+  const all = filtrarSummaries(await allP, { productCodes: [st.code], minPct: cfg.minPctLista });
+  let ctx = await (ctxP ?? loadListCtx(store, all.map((r) => r.companyId), opts.tipos));
   const product = productCard(st, applyFilters(all, {}, viewer, cfg, ctx), runData(run)?.notas ?? {});
   const base = applyFilters(all, { incluirExcluidas: filters.incluirExcluidas }, viewer, cfg, ctx);
   // corrida L: las de SUNAT en alerta, al final (sin ocultarse)
@@ -386,8 +409,10 @@ export async function matchesForProduct(
   const companies = rows.filter((r) => r.tipo !== "solo_ventas");
   const offset = Math.max(0, opts.offset ?? 0);
   const page = companies.slice(offset, offset + Math.max(1, opts.limit ?? 50));
-  const [pageFull, soloFull] = [await withDetail(store, page), await withDetail(store, rows.filter((r) => r.tipo === "solo_ventas"))];
-  ctx = await withAvance(store, ctx, [...pageFull, ...soloFull].map((r) => r.companyId), [...pageFull, ...soloFull]);
+  const solo = rows.filter((r) => r.tipo === "solo_ventas");
+  // corrida R: el detalle y el avance a la vez (el avance sale de las mismas filas: no necesita el detalle)
+  const [pageFull, soloFull, ctx2] = await Promise.all([withDetail(store, page), withDetail(store, solo), withAvance(store, ctx, [...page, ...solo].map((r) => r.companyId), [...page, ...solo])]);
+  ctx = ctx2;
   const empresas = pageFull.map((r) => toCard(r, viewer, cfg, opts.now, sc, ctx));
   const soloVentas = soloFull.map((r) => toCard(r, viewer, cfg, opts.now, sc, ctx));
   const ocultas = base.length - rows.length;
@@ -424,12 +449,14 @@ export async function matchesByCompany(
 ): Promise<CompanyMatches[] & { total?: number }> {
   const cfg = opts.cfg ?? loadPortalConfig().match;
   const sc = sunatCfg(opts.sunat);
-  const run = await store.latestMatchRun();
-  const stock = await priorityStock(store, run, opts.liveStock);
+  const allP = allSummaries(store);
+  // corrida P: tipo de cliente y avance (una consulta de cada uno por vista); sin filtro de avance, a la vez que los resultados
+  const ctxP = filters.avance ? null : loadListCtx(store, [], opts.tipos);
+  ctxP?.catch(() => undefined);
+  const { stock } = await runStock(store, opts.liveStock);
   if (!stock.length) return Object.assign([], { total: 0 });
-  const summaries = await store.listMatchSummaries({ productCodes: stock.map((s) => s.code), tipos: ["directo", "migracion"], minPct: cfg.minPctLista });
-  // corrida P: tipo de cliente y avance (una consulta de cada uno por vista)
-  let ctx = await loadListCtx(store, filters.avance ? summaries.map((r) => r.companyId) : [], opts.tipos);
+  const summaries = filtrarSummaries(await allP, { productCodes: stock.map((s) => s.code), tipos: ["directo", "migracion"], minPct: cfg.minPctLista });
+  let ctx = await (ctxP ?? loadListCtx(store, summaries.map((r) => r.companyId), opts.tipos));
   const rows = applyFilters(summaries, filters, viewer, cfg, ctx);
   const by = new Map<number, MatchResultSummary[]>();
   for (const r of rows) {
@@ -446,8 +473,9 @@ export async function matchesByCompany(
   groups.sort((a, b) => a.alerta - b.alerta || b.orden - a.orden || b.list[0].llantasMedida - a.list[0].llantasMedida || a.list[0].razonSocial.localeCompare(b.list[0].razonSocial));
   const offset = Math.max(0, opts.offset ?? 0);
   const page = groups.slice(offset, offset + Math.max(1, opts.limit ?? 50));
-  const full = new Map((await withDetail(store, page.flatMap((g) => g.list))).map((r) => [r.id, r]));
-  ctx = await withAvance(store, ctx, page.map((g) => g.companyId), page.map((g) => g.list[0]));
+  const [detail, ctx2] = await Promise.all([withDetail(store, page.flatMap((g) => g.list)), withAvance(store, ctx, page.map((g) => g.companyId), page.map((g) => g.list[0]))]);
+  const full = new Map(detail.map((r) => [r.id, r]));
+  ctx = ctx2;
   const out = page.map((g) => {
     const cards = g.list.map((r) => toCard(full.get(r.id)!, viewer, cfg, opts.now, sc, ctx));
     return { companyId: g.companyId, ruc: g.list[0].ruc, razonSocial: g.list[0].razonSocial, orden: g.orden, matches: cards, estado: cards[0].estado, avisoCredito: cards[0].avisoCredito };
@@ -458,23 +486,28 @@ export async function matchesByCompany(
 /** Ficha de empresa: bloque "Match con tu stock" (productos prioritarios que le sirven y por qué). */
 export async function companyMatchBlock(store: PortalStore, viewer: MatchViewer, companyId: number, opts: { cfg?: MatchConfig; now?: Date; sunat?: SunatConfig } = {}): Promise<MatchCard[]> {
   const cfg = opts.cfg ?? loadPortalConfig().match;
-  const run = await store.latestMatchRun();
-  const stock = await priorityStock(store, run);
+  // corrida R: todo a la vez (antes corrida, productos, resultados y contexto, uno tras otro)
+  const ctxP = loadListCtx(store, [companyId]);
+  ctxP.catch(() => undefined);
+  const [{ stock }, results] = await Promise.all([runStock(store), store.listMatchResults({ companyIds: [companyId], minPct: cfg.minPctLista })]);
   const codes = new Set(stock.map((s) => s.code));
-  const rows = applyFilters(await store.listMatchResults({ companyIds: [companyId], minPct: cfg.minPctLista }), { incluirExcluidas: true }, viewer, cfg).filter((r) => codes.has(r.productCode));
+  const rows = applyFilters(results, { incluirExcluidas: true }, viewer, cfg).filter((r) => codes.has(r.productCode));
   if (!rows.length) return [];
   // corrida P: en la ficha se ve el match de cualquier tipo de cliente, con su tipo y su avance
-  const ctx = await loadListCtx(store, [companyId]);
+  const ctx = await ctxP;
   return (rows as MatchResultView[]).sort(byMatch).map((r) => toCard(r, viewer, cfg, opts.now, opts.sunat, ctx));
 }
 
 /** Hoy: "Tienes 636 llantas prioritarias: N empresas sin contactar hacen match" (null si no hay prioridades). */
 export async function todayMatchLine(store: PortalStore, viewer: MatchViewer, opts: { cfg?: MatchConfig } = {}): Promise<{ text: string; llantas: number; empresasSinContactar: number } | null> {
   const cfg = opts.cfg ?? loadPortalConfig().match;
-  const run = await store.latestMatchRun();
-  const stock = await priorityStock(store, run);
+  const allP = allSummaries(store);
+  const ctxP = loadListCtx(store, []);
+  ctxP.catch(() => undefined);
+  const { stock } = await runStock(store);
   if (!stock.length) return null;
-  const rows = applyFilters(await store.listMatchSummaries({ productCodes: stock.map((s) => s.code), tipos: ["directo", "migracion"], minPct: cfg.minPctLista }), {}, viewer, cfg, await loadListCtx(store, []));
+  const [all, ctx] = await Promise.all([allP, ctxP]);
+  const rows = applyFilters(filtrarSummaries(all, { productCodes: stock.map((s) => s.code), tipos: ["directo", "migracion"], minPct: cfg.minPctLista }), {}, viewer, cfg, ctx);
   const sinContactar = new Set(rows.filter((r) => r.companyId !== null && r.lastActivityAt === null).map((r) => r.companyId));
   const llantas = stock.reduce((n, s) => n + s.available, 0);
   return { text: `Tienes ${llantas.toLocaleString("es-PE")} llantas prioritarias: ${sinContactar.size.toLocaleString("es-PE")} empresas sin contactar hacen match`, llantas, empresasSinContactar: sinContactar.size };

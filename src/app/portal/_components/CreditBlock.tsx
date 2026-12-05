@@ -6,7 +6,7 @@
  */
 import { canEditCompany } from "@/lib/portal/auth/permissions";
 import { CREDIT_ESTADOS, MAX_CREDIT_PDF_BYTES, MONEDAS, creditEstadoLabel, creditEstadoOf, defaultUpdateTerms, describeCreditChanges, fmtCreditAmount, needsCreditWarning, nextEstados } from "@/lib/portal/credit";
-import { getPortalStore } from "@/lib/portal/store";
+import { requestStore } from "@/lib/portal/store/request-memo";
 import type { Company, PortalUser } from "@/lib/portal/store/types";
 import { formatLimaDateTime, formatLimaShort, limaDateKey } from "@/lib/portal/ui/time";
 import { saveCompanyCredit } from "../actions";
@@ -17,7 +17,7 @@ type Props = {
 };
 
 export async function CreditBlock({ company, user }: Props) {
-  const store = await getPortalStore();
+  const store = await requestStore();
   const [credit, history, users, opps] = await Promise.all([store.getCredit(company.id), store.creditHistory(company.id), store.listUsers(), store.listOpportunities({ companyId: company.id })]);
   const estado = creditEstadoOf(credit);
   const canEdit = canEditCompany(user, company);

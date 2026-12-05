@@ -12,13 +12,19 @@
  * lugar, papel en la compra y decisor principal), "Sondeo" y "Oportunidad sugerida". Lugares, personas y sondeo de una
  * empresa de otro vendedor no se muestran a un vendedor (canSeeCentro). Con un centro de compra principal, la línea de
  * dirección es la suya y "Cómo llegar" va a su punto exacto.
+ * Corrida R: la empresa, su flota, SUNAT, actividad, oportunidad, lugares, personas y sondeo son el contenido principal y
+ * se leen en una ronda (las lecturas repetidas, una sola vez); Match, historial de ventas, encuestas y crédito llegan
+ * después, cada uno en su Suspense.
  */
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { canEditCompany, canGeneratePrepropuesta } from "@/lib/portal/auth/permissions";
 import { requireUser } from "@/lib/portal/auth/session";
 import { STAGES, stageLabel } from "@/lib/portal/stages";
-import { getPortalStore } from "@/lib/portal/store";
+import { requestStore } from "@/lib/portal/store/request-memo";
+import type { Company, PortalStore, PortalUser, SunatRecord } from "@/lib/portal/store/types";
+import { SkCard } from "../../_components/EsqueletoVendedor";
 import { defaultSince } from "@/lib/portal/store/shared";
 import { groupByBrand, yearRange } from "@/lib/portal/ui/fleet";
 import { TEMPERATURAS, confianzaLabel, fmtInt, fmtMoney, rolLabel, sectorLabel } from "@/lib/portal/ui/labels";
@@ -69,20 +75,39 @@ const str = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 export async function generateMetadata({ params }: Props) {
   const id = Number.parseInt((await params).id, 10);
-  const company = Number.isSafeInteger(id) ? await (await getPortalStore()).getCompany(id) : null;
+  // corrida R: la misma lectura que la página (una sola consulta en la petición)
+  const company = Number.isSafeInteger(id) && id > 0 ? await (await requestStore()).getCompany(id) : null;
   return { title: `${company?.razonSocial ?? "Empresa"} · Portal 360 Tyres` };
+}
+
+/** Corrida R: bloques secundarios que llegan después (cada uno en su Suspense). */
+async function SalesHistoryAsync({ store, company, user, sp }: { store: PortalStore; company: Company; user: PortalUser; sp: Record<string, string | string[] | undefined> }) {
+  return <SalesHistory company={company} data={await loadSalesHistory(store, company, user, sp)} />;
+}
+
+async function MatchBlockAsync({ store, user, company, sunat }: { store: PortalStore; user: PortalUser; company: Company; sunat: SunatRecord | null }) {
+  return <MatchBlock data={await loadMatchBlock(store, user, company)} user={user} company={company} sunat={sunat} />;
+}
+
+async function ValueSurveyAsync({ store, company, user }: { store: PortalStore; company: Company; user: PortalUser }) {
+  return <ValueSurveyBlock data={await loadValueSurveyBlock(store, company, user)} />;
 }
 
 export default async function EmpresaPage({ params, searchParams }: Props) {
   const user = await requireUser();
   const id = Number.parseInt((await params).id, 10);
   if (!Number.isSafeInteger(id) || id <= 0) notFound();
-  const store = await getPortalStore();
+  // corrida R: una lectura repetida (la empresa, el resumen del paso 1, las preguntas y respuestas del sondeo, los usuarios)
+  // sale una sola vez en la petición
+  const store = await requestStore();
   const company = await store.getCompany(id);
   if (!company) notFound();
   const sp = await searchParams;
+  const todosLocales = str(sp.locales) === "todos";
 
-  const [fleet, manualFleet, recentActivities, opp, users, part, sunat, sunatLocales] = await Promise.all([
+  // corrida R: todo lo de la empresa en una ronda, y lugares, personas y sondeo a la vez (antes esperaban a la flota, a
+  // SUNAT, al historial de etapas, a las ventas y a Match, en serie). Ventas, Match, encuestas y crédito llegan después.
+  const base = Promise.all([
     store.fleetByBrand(id),
     store.listManualVehicles(id),
     // corrida L: más que las 30 que se muestran, para saber quién escribió la dirección de operación
@@ -93,15 +118,22 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
     store.getSunat(company.ruc),
     store.listSunatLocales(company.ruc),
   ]);
-
-  const history = opp ? await store.stageHistory(opp.id) : [];
-  const sales = await loadSalesHistory(store, company, user, sp);
-  const match = await loadMatchBlock(store, user, company);
-  const todosLocales = str(sp.locales) === "todos";
-  const locales = sunatLocales.length ? localesUi(sunatLocales, company.departamento, { todos: todosLocales }) : null;
+  const historyP = base.then(([, , , opp]) => (opp ? store.stageHistory(opp.id) : []));
   // corrida P: lugares, personas, sondeo y oportunidad (nada de eso si es de otro vendedor)
-  const centro = await loadCentroFicha(store, user, company, { flota: fleet, sunat, locales, users }, { prices: ownStockSource() });
-  // corrida P: las notas de lugares y personas de una empresa de otro vendedor tampoco se ven en la actividad
+  const centroP = loadCentroFicha(
+    store,
+    user,
+    company,
+    base.then(([fleet, , , , users, , sunat, sunatLocales]) => ({
+      flota: fleet,
+      sunat,
+      locales: sunatLocales.length ? localesUi(sunatLocales, company.departamento, { todos: todosLocales }) : null,
+      users,
+    })),
+    { prices: ownStockSource() },
+  );
+  const [[fleet, manualFleet, recentActivities, opp, users, part, sunat, sunatLocales], history, centro] = await Promise.all([base, historyP, centroP]);
+  const locales = sunatLocales.length ? localesUi(sunatLocales, company.departamento, { todos: todosLocales }) : null;
   const activities = recentActivities.filter((a) => centro.visible || !esActividadDelCentro(a)).slice(0, 30);
   const brands = groupByBrand(fleet);
   const participacion = part[company.ruc] ?? { cantidad: 0, demo: false };
@@ -196,7 +228,9 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
           <OportunidadBlock data={centro} user={user} company={company} />
           <WhyLevel company={company} />
           {/* corrida K: productos prioritarios que le sirven (Match Venta) */}
-          <MatchBlock data={match} user={user} company={company} sunat={sunat} />
+          <Suspense fallback={null}>
+            <MatchBlockAsync store={store} user={user} company={company} sunat={sunat} />
+          </Suspense>
 
           <section className="pt-card" aria-labelledby="flota-title">
             <div className="pt-section-head">
@@ -334,10 +368,16 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
             </section>
           )}
 
-          <SalesHistory company={company} data={sales} />
+          <Suspense fallback={null}>
+            <SalesHistoryAsync store={store} company={company} user={user} sp={sp} />
+          </Suspense>
 
-          <SurveyBlock company={company} user={user} searchParams={sp} />
-          <ValueSurveyBlock data={await loadValueSurveyBlock(store, company, user)} />
+          <Suspense fallback={null}>
+            <SurveyBlock company={company} user={user} searchParams={sp} />
+          </Suspense>
+          <Suspense fallback={null}>
+            <ValueSurveyAsync store={store} company={company} user={user} />
+          </Suspense>
 
           <section className="pt-card" aria-labelledby="actividad-title">
             <h2 id="actividad-title">Actividad</h2>
@@ -505,7 +545,9 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
             )}
           </section>
 
-          <CreditBlock company={company} user={user} />
+          <Suspense fallback={<SkCard title="Crédito" />}>
+            <CreditBlock company={company} user={user} />
+          </Suspense>
         </div>
       </div>
     </div>

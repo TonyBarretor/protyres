@@ -3,13 +3,13 @@
  * odoo-fixture.ts. Precio, costo y margen solo para vendedor/supervisor/admin (el técnico ve la ficha sin el bloque); el
  * formulario de cliente final solo en la ficha del banco. Se reemplazan la sesión, las server actions y crédito/encuesta.
  */
-import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SALES_SETTINGS } from "@/lib/portal/sales/config";
 import { commitOdooUpload, previewOdooUpload } from "@/lib/portal/sales/import";
 import { buildOdooXlsx, FX, sampleOdooLines } from "@/lib/portal/sales/odoo-fixture";
 import { readSalesXlsx } from "@/lib/portal/sales/xlsx";
 import { JsonPortalStore } from "@/lib/portal/store/json-portal-store";
+import { renderServer } from "../../_test/render";
 import type { PortalUser } from "@/lib/portal/store/types";
 
 const store = JsonPortalStore.memory();
@@ -53,7 +53,7 @@ beforeAll(async () => {
 
 async function render(id: number, sp: Record<string, string> = {}): Promise<string> {
   const { default: EmpresaPage } = await import("./page");
-  return renderToStaticMarkup(await EmpresaPage({ params: Promise.resolve({ id: String(id) }), searchParams: Promise.resolve(sp) }));
+  return renderServer(await EmpresaPage({ params: Promise.resolve({ id: String(id) }), searchParams: Promise.resolve(sp) }));
 }
 
 describe("ficha: historial de ventas y cliente final", () => {

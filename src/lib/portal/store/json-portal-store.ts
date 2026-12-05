@@ -2888,6 +2888,13 @@ export class JsonPortalStore implements PortalStore {
     return mine.length;
   }
 
+  /** En memoria leer es gratis: una versión nueva en cada llamada (nunca se sirve de la caché). */
+  async matchVersion(): Promise<string> {
+    return `json:${++this.versionSeq}:${Date.now()}`;
+  }
+
+  private versionSeq = 0;
+
   async listMatchSummaries(q: MatchResultQuery = {}): Promise<MatchResultSummary[]> {
     return (await this.matchRows(q, false)) as MatchResultSummary[];
   }

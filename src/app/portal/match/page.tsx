@@ -22,7 +22,7 @@ import { canSeeAll, requireUser } from "@/lib/portal/auth/session";
 import { botWhatsapp } from "@/lib/portal/auth/access";
 import { loadPortalConfig } from "@/lib/portal/config";
 import { loadMatchStock, matchesByCompany, matchesForProduct, matchOverview, productLabel, type MatchCard, type MatchProductCard } from "@/lib/portal/match";
-import { getPortalStore } from "@/lib/portal/store";
+import { requestStore } from "@/lib/portal/store/request-memo";
 import type { Contact, DistritoCount, PortalStore, PortalUser } from "@/lib/portal/store/types";
 import { fmtInt } from "@/lib/portal/ui/labels";
 import {
@@ -54,7 +54,7 @@ import type { MatchProgressRow } from "@/lib/portal/match";
 import { Flash } from "../_components/bits";
 import { DIRECCION_LEGEND } from "../_components/Direccion";
 import { saveAplicacion, togglePriority } from "./actions";
-import { loadTipoContext, tipoOpciones } from "@/lib/portal/match/tipo";
+import { tipoOpciones } from "@/lib/portal/match/tipo";
 import { CompanyGroupCard, CompanyMatchCard, PLAN_FORM, SalesOnlyCard } from "./cards";
 import { AutoSubmitSelect, PlanBar } from "./client";
 import "./match.css";
@@ -380,11 +380,11 @@ async function Overview({ p, store, user, flash }: { p: MatchParams; store: Port
 
 async function ByCompany({ p, store, user, flash, now }: { p: MatchParams; store: PortalStore; user: PortalUser; flash: { aviso?: string; error?: string }; now: Date }) {
   const cfg = loadPortalConfig().match;
-  // corrida P: las ventas para el tipo de cliente sugerido, una vez para las dos consultas
-  const tipos = await loadTipoContext(store);
+  // corrida P: las ventas para el tipo de cliente sugerido, una vez para las dos consultas (corrida R: a la vez que lo demás;
+  // las dos la piden y el store de la petición la lee una sola vez)
   const [ov, groups, owners, distritos] = await Promise.all([
-    matchOverview(store, user, { cfg, tipos }),
-    matchesByCompany(store, user, p.filters, { cfg, limit: p.n, now, tipos }),
+    matchOverview(store, user, { cfg }),
+    matchesByCompany(store, user, p.filters, { cfg, limit: p.n, now }),
     ownerNames(store, user),
     distritosOf(store, p),
   ]);
@@ -574,7 +574,7 @@ export default async function MatchPage({ searchParams }: Props) {
   if (!canUseMatch(user)) notFound();
   const sp = await searchParams;
   const p = parseMatchParams(sp);
-  const store = await getPortalStore();
+  const store = await requestStore();
   const flash = { aviso: str(sp.aviso), error: str(sp.error) };
   const now = new Date();
   if (p.code) return <ProductView p={p} store={store} user={user} flash={flash} now={now} />;

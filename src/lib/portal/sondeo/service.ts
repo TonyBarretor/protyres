@@ -28,8 +28,8 @@ export interface SondeoView {
 export async function cargarSondeo(store: PortalStore, user: User, companyId: number, opts: { juego?: SondeoJuego } = {}): Promise<SondeoView | null> {
   const company = await store.getCompany(companyId);
   if (!company || !canSeeCentro(user, company)) return null;
-  const preguntas = await ensureSondeoPreguntas(store);
-  const respuestas = await store.listSondeoRespuestas(companyId);
+  // corrida R: preguntas y respuestas a la vez
+  const [preguntas, respuestas] = await Promise.all([ensureSondeoPreguntas(store), store.listSondeoRespuestas(companyId)]);
   const juego = opts.juego ?? juegoDe(company.tipoCliente);
   return { company, juego, preguntas, respuestas, estado: sondeoEstado(preguntas, respuestas, juego), confirmado: sondeoConfirmado(preguntas, respuestas) };
 }

@@ -10,6 +10,8 @@
 import postgres from "postgres";
 import { applyMigrations } from "../cli/migrate";
 
+if (process.env.PGTEST_DB_URL) delete process.env.DATABASE_URL;
+
 export const TEST_DB_PREFIX = "protyres_pgtest_";
 
 export interface TestDatabase {

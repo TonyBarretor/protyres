@@ -114,24 +114,27 @@ afterAll(async () => {
 });
 
 /** Sección, a quién se le pinta y su presupuesto (contenido principal: consultas; todo: consultas). */
-const SECCIONES: { nombre: string; ruta: () => Promise<{ default: unknown }>; quien: "vendedor" | "admin"; principal: number; total: number; params?: () => Record<string, string> }[] = [
-  { nombre: "Prospectos", ruta: () => import("../app/portal/page"), quien: "vendedor", principal: 12, total: 16 },
-  { nombre: "Hoy", ruta: () => import("../app/portal/hoy/page"), quien: "vendedor", principal: 16, total: 20 },
-  { nombre: "Pipeline", ruta: () => import("../app/portal/pipeline/page"), quien: "vendedor", principal: 30, total: 34 },
-  { nombre: "Match Venta", ruta: () => import("../app/portal/match/page"), quien: "vendedor", principal: 16, total: 20 },
+const SECCIONES: { nombre: string; ruta: () => Promise<{ default: unknown }>; quien: "vendedor" | "admin"; principal: number; total: number; params?: () => Record<string, string>; searchParams?: Record<string, string> }[] = [
+  // corrida R (secciones del vendedor): lo medido + un margen chico
+  { nombre: "Prospectos", ruta: () => import("../app/portal/page"), quien: "vendedor", principal: 9, total: 11 },
+  { nombre: "Hoy", ruta: () => import("../app/portal/hoy/page"), quien: "vendedor", principal: 7, total: 18 },
+  { nombre: "Pipeline", ruta: () => import("../app/portal/pipeline/page"), quien: "vendedor", principal: 7, total: 8 },
+  { nombre: "Match Venta", ruta: () => import("../app/portal/match/page"), quien: "vendedor", principal: 7, total: 8 },
+  { nombre: "Match Venta por empresa", ruta: () => import("../app/portal/match/page"), quien: "vendedor", principal: 11, total: 12, searchParams: { vista: "empresas" } },
+  { nombre: "Match Venta producto", ruta: () => import("../app/portal/match/page"), quien: "vendedor", principal: 11, total: 12, searchParams: { p: "P9001" } },
   { nombre: "Tablero", ruta: () => import("../app/portal/tablero/page"), quien: "admin", principal: 30, total: 34 },
   { nombre: "Tablero centro", ruta: () => import("../app/portal/tablero/centro/page"), quien: "admin", principal: 16, total: 20 },
   { nombre: "Ventas", ruta: () => import("../app/portal/ventas/lista/page"), quien: "admin", principal: 10, total: 14 },
   { nombre: "Encuestas", ruta: () => import("../app/portal/encuestas/page"), quien: "admin", principal: 200, total: 200 },
   { nombre: "Datos", ruta: () => import("../app/portal/datos/page"), quien: "admin", principal: 25, total: 30 },
-  { nombre: "Ficha de empresa", ruta: () => import("../app/portal/empresas/[id]/page"), quien: "vendedor", principal: 45, total: 50, params: () => ({ id: String(empresaId) }) },
+  { nombre: "Ficha de empresa", ruta: () => import("../app/portal/empresas/[id]/page"), quien: "vendedor", principal: 20, total: 32, params: () => ({ id: String(empresaId) }) },
 ];
 
 describe("corrida R — presupuesto de consultas por sección", () => {
   for (const s of SECCIONES) {
     it(`${s.nombre}: contenido principal en ≤ ${PRESUPUESTO_SERIE} consultas en serie y ≤ ${s.principal} consultas`, async () => {
       const page = (await s.ruta()).default as Parameters<typeof pintar>[1];
-      const m = await pintar(s.quien === "admin" ? admin : vendedor, page, s.params?.() ?? {});
+      const m = await pintar(s.quien === "admin" ? admin : vendedor, page, s.params?.() ?? {}, s.searchParams ?? {});
       console.log(`[presupuesto] ${s.nombre}: principal ${m.principal} (${m.principalSerie} en serie) · total ${m.total} (${m.serie} en serie)`);
       expect(m.errores.map((e) => (e instanceof Error ? e.message : String(e)))).toEqual([]);
       expect(m.principalSerie, `${s.nombre}: consultas en serie del contenido principal\n${detalle(m)}`).toBeLessThanOrEqual(PRESUPUESTO_SERIE);

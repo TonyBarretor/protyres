@@ -11,10 +11,11 @@
  * esas medidas en lugar de las inferidas. Solo etiquetas: ningún dato de personas.
  */
 import Link from "next/link";
+import { Suspense } from "react";
 import { requireUser } from "@/lib/portal/auth/session";
 import { ESTIMATE_NOTE, explainLine } from "@/lib/portal/scoring/explain";
 import { getPortalStore } from "@/lib/portal/store";
-import type { CompanyRow, MedidaCount, PortalUser } from "@/lib/portal/store/types";
+import type { CompanyRow, MarcaCount, MedidaCount, PortalStore, PortalUser } from "@/lib/portal/store/types";
 import { PortalTimeoutError } from "@/lib/portal/ui/deadline";
 import {
   BRAND_SHORTCUTS,
@@ -43,6 +44,7 @@ import { AVANCE_LABEL, AVANCES } from "@/lib/portal/centro/avance";
 import { TIPO_CLIENTE_LABEL } from "@/lib/portal/centro/tipo-cliente";
 import { TIPOS_CLIENTE, type MatchSondeoInput } from "@/lib/portal/store/types";
 import "./match/match.css";
+import "./prospectos.css";
 
 export const metadata = { title: "Prospectos · Portal 360 Tyres" };
 
@@ -101,13 +103,35 @@ function Participacion({ row }: { row: CompanyRow }) {
   );
 }
 
+/** Las marcas como casillas (las de más vehículos); las elegidas fuera de la lista se muestran igual. null: aún cargando. */
+function MarcasLista({ marcas, elegidas }: { marcas: MarcaCount[] | null; elegidas: string[] }) {
+  const options = (marcas ?? []).slice(0, MARCAS_VISIBLES).map((m) => m.marca);
+  for (const m of elegidas) if (!options.includes(m)) options.unshift(m);
+  const count = new Map((marcas ?? []).map((m) => [m.marca, m.empresas]));
+  return (
+    <div className="pt-marcas-list" aria-busy={marcas ? undefined : true}>
+      {options.map((m) => (
+        <label key={m}>
+          <input type="checkbox" name="marca" value={m} defaultChecked={elegidas.includes(m)} />
+          {m} {marcas && <span className="pt-muted pt-small">({fmtInt(count.get(m) ?? 0)})</span>}
+        </label>
+      ))}
+      {!marcas && <span className="pt-muted pt-small">Cargando marcas…</span>}
+    </div>
+  );
+}
+
+async function MarcasAsync({ store, elegidas }: { store: PortalStore; elegidas: string[] }) {
+  return <MarcasLista marcas={await store.listMarcas().catch(() => [])} elegidas={elegidas} />;
+}
+
 export default async function ProspectosPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireUser();
   const store = await getPortalStore();
   const filters = parseProspectFilters(await searchParams);
   let data: ProspectosData;
   try {
-    data = await loadProspectos(store, filters);
+    data = await loadProspectos(store, filters, { marcas: false });
   } catch (e) {
     if (!(e instanceof PortalTimeoutError)) throw e;
     console.error(`[portal] ${e.message}`);
@@ -125,7 +149,7 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
       </div>
     );
   }
-  const { result, marcas, departamentos, users, distritos, avance, tipos, confirmado } = data;
+  const { result, departamentos, users, distritos, avance, tipos, confirmado } = data;
   const conf = (r: CompanyRow) => {
     const c = confirmado.get(r.id);
     return c && c.medidas.length ? c : null;
@@ -135,9 +159,6 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
   const pages = pageCount(result.total);
   const from = result.total ? (filters.page - 1) * PAGE_SIZE + 1 : 0;
   const to = Math.min(result.total, filters.page * PAGE_SIZE);
-  const marcaOptions = marcas.slice(0, MARCAS_VISIBLES).map((m) => m.marca);
-  for (const m of filters.marcas) if (!marcaOptions.includes(m)) marcaOptions.unshift(m);
-  const marcaCount = new Map(marcas.map((m) => [m.marca, m.empresas]));
   const owner = (r: CompanyRow) => (r.ownerUserId === null ? "—" : r.ownerUserId === user.id ? "Tú" : (userName.get(r.ownerUserId) ?? `#${r.ownerUserId}`));
 
   return (
@@ -278,14 +299,11 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
           <summary>
             Elegir marcas{filters.marcas.length ? ` (${filters.marcas.length} elegida${filters.marcas.length === 1 ? "" : "s"}: ${filters.marcas.join(", ")})` : ""}
           </summary>
-          <div className="pt-marcas-list">
-            {marcaOptions.map((m) => (
-              <label key={m}>
-                <input type="checkbox" name="marca" value={m} defaultChecked={filters.marcas.includes(m)} />
-                {m} <span className="pt-muted pt-small">({fmtInt(marcaCount.get(m) ?? 0)})</span>
-              </label>
-            ))}
-          </div>
+          {/* corrida R: la lista de marcas (recorre los 150 mil vehículos la primera vez en cada instancia) llega después;
+              mientras, las elegidas siguen marcadas */}
+          <Suspense fallback={<MarcasLista marcas={null} elegidas={filters.marcas} />}>
+            <MarcasAsync store={store} elegidas={filters.marcas} />
+          </Suspense>
           <label className="pt-field" style={{ marginTop: "0.6rem", maxWidth: 360 }}>
             Otra marca (separa con comas)
             <input type="text" name="marca" placeholder="p. ej. FOTON, JAC" />
@@ -314,8 +332,10 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
         <p className="pt-card pt-muted">No hay empresas con estos filtros.</p>
       ) : (
         <>
+          {/* corrida R: cada empresa una sola vez (antes una fila de tabla y una tarjeta oculta por CSS: el doble de HTML, de
+              datos para React y de enlaces); en el celular la misma fila se ve como tarjeta (prospectos.css) */}
           <div className="pt-table-wrap pt-prospects">
-            <table className="pt-table">
+            <table className="pt-table pt-pros-table">
               <thead>
                 <tr>
                   <th>Empresa</th>
@@ -335,7 +355,7 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
               <tbody>
                 {result.rows.map((r) => (
                   <tr key={r.id}>
-                    <td>
+                    <td className="pt-pros-emp">
                       <Link className="pt-company-link" href={`/portal/empresas/${r.id}`}>
                         {r.razonSocial}
                       </Link>{" "}
@@ -348,90 +368,50 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
                       <ExplainLine text={explainLine(r.scoreDetalle)} />
                       <RowDireccion row={r} />
                     </td>
-                    <td>
+                    <td className="pt-pros-sector">
                       {sectorLabel(r.sector)}
                       <div className="pt-muted pt-small">{r.departamento ?? "—"}</div>
                     </td>
-                    <td className="pt-num">{fmtInt(r.unidades)}</td>
-                    <td className="pt-num">{fmtInt(r.llantasPiso)}</td>
-                    <td>{conf(r) ? <MedidasConfirmadas s={conf(r)!} /> : <Medidas medidas={r.medidas} />}</td>
+                    <td className="pt-num">
+                      <span className="pt-pros-lbl">Unidades</span>
+                      {fmtInt(r.unidades)}
+                    </td>
+                    <td className="pt-num">
+                      <span className="pt-pros-lbl">Llantas en piso {r.origen === "manual" ? <ManualTag /> : <MtcTag />}</span>
+                      {fmtInt(r.llantasPiso)}
+                    </td>
+                    <td className="pt-pros-wide">
+                      {conf(r) ? (
+                        <>
+                          <span className="pt-pros-lbl">
+                            Medidas <span className="pv-tag pv-conf">confirmado</span>
+                          </span>
+                          <MedidasConfirmadas s={conf(r)!} />
+                        </>
+                      ) : (
+                        <>
+                          <span className="pt-pros-lbl">
+                            Medidas probables <InferidaTag />
+                          </span>
+                          <Medidas medidas={r.medidas} />
+                        </>
+                      )}
+                    </td>
                     <td>
+                      <span className="pt-pros-lbl">Participación</span>
                       <Participacion row={r} />
                     </td>
-                    <td>{owner(r)}</td>
                     <td>
+                      <span className="pt-pros-lbl">Dueño</span>
+                      {owner(r)}
+                    </td>
+                    <td className="pt-pros-temp">
                       <TempChip t={r.temperatura} />
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
-
-          <div className="pt-cards">
-            {result.rows.map((r) => (
-              <article className="pt-card" key={r.id}>
-                <div className="pt-row" style={{ justifyContent: "space-between" }}>
-                  <Link className="pt-company-link" href={`/portal/empresas/${r.id}`}>
-                    {r.razonSocial}
-                  </Link>
-                  <TempChip t={r.temperatura} />
-                </div>
-                <div className="pt-muted pt-small pt-mono">
-                  RUC {r.ruc} · {sectorLabel(r.sector)} · {r.departamento ?? "—"} <ClienteTag row={r} /> {r.origen === "manual" && <ManualTag />}
-                </div>
-                <SunatAvisoTag aviso={rowAviso(r)} />
-                <CentroTags avance={avance.get(r.id)} tipo={tipos.get(r.id)} confirmado={!!conf(r)} />
-                <div>
-                  <NivelBadge nivel={r.nivel} />
-                  <ExplainLine text={explainLine(r.scoreDetalle)} />
-                </div>
-                <RowDireccion row={r} />
-                <dl className="pt-kv">
-                  <div>
-                    <dt>Unidades</dt>
-                    <dd>{fmtInt(r.unidades)}</dd>
-                  </div>
-                  <div>
-                    <dt>
-                      Llantas en piso {r.origen === "manual" ? <ManualTag /> : <MtcTag />}
-                    </dt>
-                    <dd>{fmtInt(r.llantasPiso)}</dd>
-                  </div>
-                  <div className="pt-kv-wide">
-                    {conf(r) ? (
-                      <>
-                        <dt>
-                          Medidas <span className="pv-tag pv-conf">confirmado</span>
-                        </dt>
-                        <dd>
-                          <MedidasConfirmadas s={conf(r)!} />
-                        </dd>
-                      </>
-                    ) : (
-                      <>
-                        <dt>
-                          Medidas probables <InferidaTag />
-                        </dt>
-                        <dd>
-                          <Medidas medidas={r.medidas} />
-                        </dd>
-                      </>
-                    )}
-                  </div>
-                  <div>
-                    <dt>Participación</dt>
-                    <dd>
-                      <Participacion row={r} />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Dueño</dt>
-                    <dd>{owner(r)}</dd>
-                  </div>
-                </dl>
-              </article>
-            ))}
           </div>
 
           <nav className="pt-pager" aria-label="Páginas">

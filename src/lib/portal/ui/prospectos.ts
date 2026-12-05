@@ -29,15 +29,18 @@ export interface ProspectosData {
   confirmado: Map<number, MatchSondeoInput>;
 }
 
-export function loadProspectos(store: PortalStore, filters: ProspectFilters, opts: { now?: Date; deadlineMs?: number } = {}): Promise<ProspectosData> {
+/** Corrida R: `marcas: false` no lee la lista de marcas (la página la pinta aparte, en un Suspense): `marcas` queda []. */
+export function loadProspectos(store: PortalStore, filters: ProspectFilters, opts: { now?: Date; deadlineMs?: number; marcas?: boolean } = {}): Promise<ProspectosData> {
   const search = { ...toCompanySearch(filters, opts.now), withMedidas: true, ...(filters.tipoCliente ? { tipoCliente: tipoFiltro(filters.tipoCliente) } : {}) };
   const distritos = filters.departamento ? store.listDistritos({ departamento: filters.departamento }) : Promise.resolve([] as DistritoCount[]);
-  const work = Promise.all([store.searchCompanies(search), store.listMarcas(), store.listDepartamentos(), store.listUsers(), distritos]).then(async ([result, marcas, departamentos, users, distritos]) => {
+  // corrida R: las ventas para el tipo sugerido no dependen de la página: desde el principio
+  const ctxP = loadTipoContext(store);
+  const work = Promise.all([store.searchCompanies(search), opts.marcas === false ? Promise.resolve([] as MarcaCount[]) : store.listMarcas(), store.listDepartamentos(), store.listUsers(), distritos]).then(async ([result, marcas, departamentos, users, distritos]) => {
     const ids = result.rows.map((r) => r.id);
     const [resumen, confirmado, ctx] = await Promise.all([
       ids.length ? store.centroResumen(ids).catch(() => []) : Promise.resolve([]),
       ids.length ? sondeoParaMatch(store, ids).catch(() => new Map<number, MatchSondeoInput>()) : Promise.resolve(new Map<number, MatchSondeoInput>()),
-      loadTipoContext(store),
+      ctxP,
     ]);
     const tipos = new Map(result.rows.map((r) => [r.id, tipoDe(ctx, r)]));
     return { result, marcas, departamentos, users, distritos, avance: avancesPorEmpresa(ids, resumen), tipos, confirmado };
