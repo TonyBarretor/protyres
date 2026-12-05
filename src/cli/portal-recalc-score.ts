@@ -8,6 +8,7 @@
  *   npm run portal:recalc-score -- --top 20  cuántas primeras mostrar (por defecto 10)
  */
 import "./env";
+import { guardWrite } from "../lib/db-target";
 import { parseArgs } from "node:util";
 import { loadPortalConfig } from "../lib/portal/config";
 import { explainLine } from "../lib/portal/scoring/explain";
@@ -25,6 +26,7 @@ const { values } = parseArgs({
 async function main(): Promise<void> {
   if (values.json) process.env.PORTAL_STORE = "json";
   const cfg = loadPortalConfig().scoring;
+  guardWrite({ stores: ["portal"], comando: "portal:recalc-score" });
   const store = await getPortalStore();
   const prices = await getStore();
   console.log(`Store: ${process.env.DATABASE_URL && process.env.PORTAL_STORE !== "json" ? "Postgres" : "JSON local"}`);

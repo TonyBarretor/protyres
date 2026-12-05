@@ -11,6 +11,7 @@
  * nombre del primer administrador activo. Solo el formato de Odoo (el formato simple se sube desde el portal).
  */
 import "./env";
+import { guardWrite } from "../lib/db-target";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -32,6 +33,7 @@ async function main(): Promise<void> {
   if (!file) throw new Error("Uso: npm run portal:import-ventas -- <reporte.xlsx> [--dry-run] [--como \"Nombre\"] [--json]");
   if (!fs.existsSync(file)) throw new Error(`No encuentro ${file}.`);
   if (values.json) process.env.PORTAL_STORE = "json";
+  if (!values["dry-run"]) guardWrite({ stores: ["portal"], comando: "portal:import-ventas" });
   const store = await getPortalStore();
   console.log(`Store: ${process.env.DATABASE_URL && process.env.PORTAL_STORE !== "json" ? "Postgres" : "JSON local"}${values["dry-run"] ? " (--dry-run: no escribe)" : ""}`);
   const buf = fs.readFileSync(file);

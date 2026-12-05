@@ -1,7 +1,8 @@
 "use client";
 /**
  * Corrida O — subir un archivo desde "Datos del sistema": «Vista previa» lo lee sin guardar nada; «Confirmar» vuelve a
- * mandar el mismo archivo con la huella de la vista previa y guarda (ver ./actions.ts).
+ * mandar el mismo archivo con la huella de la vista previa y guarda (ver ./actions.ts). Un PDF de stock parcial trae en
+ * la vista previa dos opciones («Reemplazar todo» / «Solo actualizar los que trae») en vez de «Confirmar y guardar».
  */
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -30,11 +31,12 @@ export function UploadData({ kind, id, title, help }: { kind: UploadKind; id: st
       setDone(null);
       setPreview(await previewDataUpload(fd));
     });
-  const doConfirm = () =>
+  const doConfirm = (modo?: "todo" | "solo") =>
     start(async () => {
       const fd = data();
       if (!fd || !preview?.ok) return;
       fd.set("hash", preview.hash);
+      if (modo) fd.set("modo", modo);
       const r = await confirmDataUpload(fd);
       setDone(r);
       if (r.ok) {
@@ -129,9 +131,17 @@ export function UploadData({ kind, id, title, help }: { kind: UploadKind; id: st
             </div>
           )}
           <div className="dt-actions">
-            <button type="button" className="pt-btn pt-btn-dark" disabled={pending} onClick={doConfirm}>
-              Confirmar y guardar
-            </button>
+            {preview.opciones ? (
+              preview.opciones.map((o) => (
+                <button key={o.modo} type="button" className="pt-btn pt-btn-dark" disabled={pending} onClick={() => doConfirm(o.modo)}>
+                  {o.label}
+                </button>
+              ))
+            ) : (
+              <button type="button" className="pt-btn pt-btn-dark" disabled={pending} onClick={() => doConfirm()}>
+                Confirmar y guardar
+              </button>
+            )}
             <button type="button" className="pt-btn" disabled={pending} onClick={() => setPreview(null)}>
               Cancelar
             </button>

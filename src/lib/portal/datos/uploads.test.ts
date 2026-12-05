@@ -45,7 +45,9 @@ const stockOf = async (store: JsonStore) =>
     .sort((a, b) => a.id.localeCompare(b.id));
 
 describe("stock propio en PDF", () => {
-  it("vista previa: qué trae, qué hay hoy y que no se borran otros archivos; no guarda nada", async () => {
+  // decisión del 04/12: un PDF de stock reemplaza todo el stock propio (antes solo las filas de su mismo archivo); el de
+  // estas pruebas no trae ninguno de los 3 productos que hoy tienen stock, así que es parcial y hay que elegir
+  it("vista previa: qué trae, qué hay hoy y, si es parcial, cuántos quedarían en 0 y las dos opciones; no guarda nada", async () => {
     const { prices, portal, deps } = await setup();
     await portal.seedMatchProducts([
       { code: "T9003", aplicacion: null, prioridad: true },
@@ -58,7 +60,13 @@ describe("stock propio en PDF", () => {
     expect(p.resumen[0]).toBe("3 productos · 91 unidades · stock del 01/12/2026");
     expect(p.resumen).toContain("Prioritarios: 1 de 2 en el archivo, 42 unidades");
     expect(p.resumen).toContain("Hoy hay 3 productos de stock (el más reciente, del 23/11/2026)");
-    expect(p.avisos[0]).toContain("Las 3 filas de otros archivos de stock (23/11, 05/10) no se borran");
+    expect(p.resumen).toContain("Con «Reemplazar todo»: 0 actualizados, 3 nuevos, 3 quedan en 0. Con «Solo actualizar»: 0 actualizados, 3 nuevos, 0 quedan en 0.");
+    expect(p.avisos[0]).toBe("Este archivo trae 0 de los 3 productos que hoy tienen stock (0%, menos del 70%). ¿Está completo? No se reemplaza solo: elige.");
+    expect(p.avisos[1]).toBe("Si reemplazas todo, quedan en 0: 295/80R22.5 Fenixway PRUEBA p1 (P1): tenía 30 · 295/80R22.5 Fenixway PRUEBA p2 (P2): tenía 6 · 295/80R22.5 Fenixway PRUEBA p9 (P9): tenía 2");
+    expect(p.opciones).toEqual([
+      { modo: "todo", label: "Reemplazar todo" },
+      { modo: "solo", label: "Solo actualizar los que trae" },
+    ]);
     expect(p.columnas).toEqual(["Código", "Producto", "Unidades", "Almacenes"]);
     // de más a menos unidades, con sus almacenes
     expect(p.filas[0]).toEqual(["T9003", "295/80R22.5 18PR Fenixway RUTA 10", "42", "San Luis 12 · Callao 30"]);
@@ -71,8 +79,10 @@ describe("stock propio en PDF", () => {
     const { prices, portal, deps } = await setup();
     const p = await previewUpload("stock", deps, { name: STOCK_NAME, bytes: STOCK });
     if (!p.ok) throw new Error(p.error);
-    const r = await commitUpload("stock", deps, { name: STOCK_NAME, bytes: STOCK }, p.hash);
-    expect(r).toEqual({ ok: true, mensaje: "Guardé 3 productos de stock (91 unidades) de Protyres. Match Venta quedó recalculado." });
+    // parcial: sin elegir no se guarda
+    expect(await commitUpload("stock", deps, { name: STOCK_NAME, bytes: STOCK }, p.hash)).toEqual({ ok: false, error: "Este archivo trae pocos de los productos que hoy tienen stock: elige «Reemplazar todo» o «Solo actualizar los que trae»." });
+    const r = await commitUpload("stock", deps, { name: STOCK_NAME, bytes: STOCK }, p.hash, { modo: "todo" });
+    expect(r).toEqual({ ok: true, mensaje: "Guardé 3 productos de stock (91 unidades) de Protyres: 0 actualizados, 3 nuevos, 3 quedaron en 0. Match Venta quedó recalculado." });
     const viaPortal = await stockOf(prices);
 
     // el mismo PDF por WhatsApp a un bot con la misma base de partida
@@ -81,6 +91,7 @@ describe("stock propio en PDF", () => {
     const bot = new BotHandler({ client, store: s2.prices, settings: SETTINGS, portalStore: s2.portal });
     client.media.set("m-stock", { data: STOCK, mimeType: "application/pdf", fileName: STOCK_NAME });
     await bot.handle({ id: "wamid.stock1", from: "51900000009", timestamp: "1", type: "document", forwarded: false, media: { id: "m-stock", mimeType: "application/pdf", fileName: STOCK_NAME } });
+    await bot.handle({ id: "wamid.stock2", from: "51900000009", timestamp: "2", type: "text", forwarded: false, text: "Reemplazar todo" });
     expect(client.sent.map((m) => m.body ?? "").join("\n")).toContain("Guardé *3 stock* de *Protyres*");
     expect(await stockOf(s2.prices)).toEqual(viaPortal);
 
@@ -91,17 +102,35 @@ describe("stock propio en PDF", () => {
     expect((await portal.latestMatchRun())?.motivo).toContain("stock");
   });
 
-  it("volver a subir el mismo archivo reemplaza sus filas (no duplica) y no toca los otros archivos", async () => {
+  // antes: "reemplaza sus filas y no toca los otros archivos"; ahora los productos de otros archivos quedan en 0 (sin borrarse)
+  it("volver a subir el mismo archivo no duplica; los productos que no trae quedan en 0 sin borrarse", async () => {
     const { prices, deps } = await setup();
     for (let i = 0; i < 2; i++) {
       const p = await previewUpload("stock", deps, { name: STOCK_NAME, bytes: STOCK });
       if (!p.ok) throw new Error(p.error);
-      if (i === 1) expect(p.resumen).toContain("Al confirmar se reemplazan los 3 productos que ya se cargaron de este mismo archivo.");
-      await commitUpload("stock", deps, { name: STOCK_NAME, bytes: STOCK }, p.hash);
+      // la segunda vez trae los 3 que tienen stock: no es parcial, se confirma sin elegir
+      if (i === 1) {
+        expect(p.opciones).toBeUndefined();
+        expect(p.resumen).toContain("Al confirmar: 3 actualizados, 0 nuevos, 0 quedan en 0 (este archivo reemplaza todo el stock propio).");
+      }
+      const r = await commitUpload("stock", deps, { name: STOCK_NAME, bytes: STOCK }, p.hash, i === 0 ? { modo: "todo" } : {});
+      expect(r.ok).toBe(true);
     }
-    const refs = (await stockOf(prices)).map((r) => r.sourceRef);
-    expect(refs.filter((x) => x === STOCK_NAME)).toHaveLength(3);
-    expect(refs.filter((x) => x !== STOCK_NAME)).toHaveLength(3);
+    const all = await stockOf(prices);
+    expect(all).toHaveLength(6);
+    expect(all.filter((r) => (r.stock ?? 0) > 0).map((r) => r.code).sort()).toEqual(["T9003", "T9004", "T9005"]);
+    expect(all.filter((r) => r.stock === 0).map((r) => r.code).sort()).toEqual(["P1", "P2", "P9"]);
+  });
+
+  it("«Solo actualizar los que trae» no toca el resto del stock", async () => {
+    const { prices, deps } = await setup();
+    const before = await stockOf(prices);
+    const p = await previewUpload("stock", deps, { name: STOCK_NAME, bytes: STOCK });
+    if (!p.ok) throw new Error(p.error);
+    const r = await commitUpload("stock", deps, { name: STOCK_NAME, bytes: STOCK }, p.hash, { modo: "solo" });
+    expect(r).toEqual({ ok: true, mensaje: "Guardé 3 productos de stock (91 unidades) de Protyres: 0 actualizados, 3 nuevos, 0 quedaron en 0. Solo se actualizaron los que trae el archivo. Match Venta quedó recalculado." });
+    const after = await stockOf(prices);
+    for (const b of before) expect(after.find((a) => a.id === b.id)).toEqual(b);
   });
 
   it("rechaza un archivo cambiado desde la vista previa, un PDF que no es el reporte de stock y lo que no es PDF", async () => {

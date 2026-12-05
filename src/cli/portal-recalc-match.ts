@@ -8,6 +8,7 @@
  * Store: Postgres con DATABASE_URL; si no, data/portal-store.json y data/store.json (o PORTAL_STORE_PATH / STORE_PATH).
  */
 import "./env";
+import { guardWrite } from "../lib/db-target";
 import { parseArgs } from "node:util";
 import { recalcMatch } from "../lib/portal/match/recalc";
 import { productLabel } from "../lib/portal/match/stock";
@@ -19,6 +20,7 @@ const { values } = parseArgs({ options: { json: { type: "boolean", default: fals
 
 async function main(): Promise<void> {
   if (values.json) process.env.PORTAL_STORE = "json";
+  guardWrite({ stores: ["portal"], comando: "portal:recalc-match" });
   const store = await getPortalStore();
   const prices = await getStore();
   try {

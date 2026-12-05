@@ -13,6 +13,7 @@
  * PDFs the bot "sends" are written to ./out.
  */
 import "./env";
+import { guardWrite } from "../lib/db-target";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
@@ -27,6 +28,7 @@ const outDir = path.resolve(process.cwd(), "out");
 fs.mkdirSync(outDir, { recursive: true });
 
 async function main() {
+  guardWrite({ stores: ["precios", "portal"], comando: "wa:simulate" });
   const store = await getStore();
   const client = new FakeWhatsAppClient();
   client.onSend = (m) => {

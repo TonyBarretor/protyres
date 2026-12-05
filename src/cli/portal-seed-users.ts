@@ -11,6 +11,7 @@
  * Los números se muestran enmascarados (****340).
  */
 import "./env";
+import { guardWrite } from "../lib/db-target";
 import { parseArgs } from "node:util";
 import { getPortalStore } from "../lib/portal/store";
 import { maskNumber, seedUsers } from "../lib/portal/users";
@@ -25,6 +26,7 @@ const { values } = parseArgs({
 async function main(): Promise<void> {
   if (values.json) process.env.PORTAL_STORE = "json";
   const dryRun = values["dry-run"];
+  if (!dryRun) guardWrite({ stores: ["portal"], comando: "portal:seed-users" });
   const store = await getPortalStore();
   console.log(`Store: ${process.env.DATABASE_URL && process.env.PORTAL_STORE !== "json" ? "Postgres" : "JSON local"}${dryRun ? " (modo prueba: no se escribe nada)" : ""}`);
   try {

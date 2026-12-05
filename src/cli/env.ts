@@ -1,4 +1,11 @@
 import "dotenv/config";
+import { applyTempBase, takeProductionFlag } from "../lib/db-target";
+
+// --base-temporal <carpeta> (cualquier comando): store JSON en esa carpeta, sin DATABASE_URL. Va después de cargar .env.
+const tempBase = applyTempBase();
+if (tempBase) console.log(`Base temporal: ${tempBase} (store JSON; DATABASE_URL no se usa)`);
+// --produccion (cualquier comando): permiso explícito para escribir en la base de producción (lo pide guardWrite)
+takeProductionFlag();
 
 export function fmtTable(rows: Record<string, string | number | null | undefined>[]): string {
   if (rows.length === 0) return "(sin filas)";

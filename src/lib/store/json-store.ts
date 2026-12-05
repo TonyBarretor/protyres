@@ -116,7 +116,7 @@ export class JsonStore implements PriceStore {
     return p;
   }
 
-  upsertRows(rows: PriceRow[], opts?: { replace?: ReplaceScope }): Promise<{ inserted: number; removed: number }> {
+  upsertRows(rows: PriceRow[], opts?: { replace?: ReplaceScope; markLoad?: boolean }): Promise<{ inserted: number; removed: number }> {
     return this.run(() => {
       let removed = 0;
       if (opts?.replace) {
@@ -133,7 +133,7 @@ export class JsonStore implements PriceStore {
       // la marca de cada carga es única aunque dos cargas caigan en el mismo milisegundo (en Postgres cada carga cambia
       // loaded_at): hora + número de carga del origen
       const at = new Date().toISOString();
-      for (const o of new Set(rows.map((r) => stockOriginKey(r.provider, r.kind)))) {
+      for (const o of opts?.markLoad === false ? [] : new Set(rows.map((r) => stockOriginKey(r.provider, r.kind)))) {
         const n = Number(this.data.stockLoads[o]?.split("#")[1] ?? 0) + 1;
         this.data.stockLoads[o] = `${at}#${n}`;
       }

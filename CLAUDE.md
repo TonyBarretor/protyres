@@ -15,6 +15,13 @@ lleva el registro de cada corrida).
   exists`, `add column if not exists`, `create index if not exists`). Prohibido DROP/TRUNCATE/renombrar/cambiar tipos o
   UPDATE/DELETE sobre tablas existentes.
 - No te conectes a la base real (`DATABASE_URL`): todo se prueba con el store JSON/en memoria.
+- Todo comando de `src/cli` que ESCRIBE en la base llama a `guardWrite` (`src/lib/db-target.ts`) antes de escribir:
+  muestra a qué base apunta y se niega a escribir en producción (host de `DATABASE_URL` en `config/db.json` o
+  `PRODUCTION_DB_HOSTS`) salvo con `--produccion`. Lecturas y vistas previas no lo necesitan. Un comando nuevo que
+  escribe se agrega a `src/cli/produccion-guard.test.ts`.
+- Las pruebas y los ensayos de comandos nunca dependen de vaciar una variable de entorno en una cadena de comandos: usa
+  una base temporal explícita (`--base-temporal <carpeta>`, o un store creado por la prueba) o falla. Nunca encadenes
+  con `;` un paso que escribe después de uno que prepara el entorno.
 - **El cotizador no cambia de comportamiento**: las pruebas golden (`src/lib/whatsapp/__golden__/`) deben quedar idénticas.
   No cambies precios, orden de opciones ni la selección por defecto sin preguntar.
 - Datos de clientes y CSV reales nunca en git: van bajo `data/` (ignorado). Fixtures de prueba pequeños e inventados.

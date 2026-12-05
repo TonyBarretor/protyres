@@ -39,8 +39,10 @@ export interface ConversationState {
    * need_application: a contract item has no APLICACIÓN yet; the bot asked for it (`askItem`) before building.
    * confirm_new: a new request arrived while a quote of the same customer was open; the bot asked whether it is a
    * *cambio*, a tyre to *agregar* or a *nueva* quote (`confirmText` waits, `resume` is the open quote's state).
+   * confirm_stock: an own-stock PDF brings fewer products than the threshold (datos.stockParcialMinPct); the bot asked
+   * *reemplazar todo* or *solo actualizar* (`pendingMedia` / `pendingPriceText` wait, `pendingStock` names the provider).
    */
-  step: "idle" | "choose" | "need_provider" | "review_quote" | "need_email" | "need_fields" | "need_application" | "confirm_new";
+  step: "idle" | "choose" | "need_provider" | "review_quote" | "need_email" | "need_fields" | "need_application" | "confirm_new" | "confirm_stock";
   /** The salesman's original request text (on "idle": the unit / UB lines of a bare "prosegur ayacucho 1830"). */
   requestText?: string;
   /** need_application: id of the contract item asked about ("f77"). */
@@ -77,6 +79,8 @@ export interface ConversationState {
   /** A web photo candidate waiting for "foto ok" / "foto no". */
   pendingPhoto?: { brand: string; model: string; url: string; candidates: string[]; index: number };
   pendingMedia?: { id: string; mimeType: string; fileName?: string };
+  /** confirm_stock: the provider of the own-stock list waiting for the answer. */
+  pendingStock?: { provider: string };
   /** Cotización pedida por nota de voz (portal): el PDF solo se arma con *ok* (elegir *1b* no lo arma). */
   voice?: boolean;
   updatedAt: string;
@@ -250,7 +254,11 @@ export interface BlockedInbound {
 }
 
 export interface PriceStore {
-  upsertRows(rows: PriceRow[], opts?: { replace?: ReplaceScope }): Promise<{ inserted: number; removed: number }>;
+  /**
+   * `markLoad: false` (limpieza de stock, sin carga nueva): no cuenta como carga del origen, así el contador de stock
+   * (descuentos por pedidos) no se reinicia.
+   */
+  upsertRows(rows: PriceRow[], opts?: { replace?: ReplaceScope; markLoad?: boolean }): Promise<{ inserted: number; removed: number }>;
   allRows(): Promise<PriceRow[]>;
   /** Rows whose canonical size equals one of the given canonicals. */
   findBySize(canonicals: string[]): Promise<PriceRow[]>;

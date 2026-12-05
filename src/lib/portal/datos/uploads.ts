@@ -4,7 +4,9 @@
  *
  *  - stock propio (PDF del reporte de stock de Odoo): el mismo lector y la MISMA ruta de guardado que el bot cuando le
  *    mandan el PDF (whatsapp/handler.ts, finishIngest): `ingestPdf` con las opciones del nombre del archivo
- *    (config/providers.json) y `upsertRows` reemplazando las filas de ese mismo archivo; después Match Venta se recalcula.
+ *    (config/providers.json) y `applyOwnStockLoad` (store/own-stock-load.ts): el archivo reemplaza todo el stock propio y
+ *    lo que no trae queda en 0; si trae menos de datos.stockParcialMinPct de lo que hoy tiene stock, la vista previa ofrece
+ *    «Reemplazar todo» o «Solo actualizar los que trae» y confirmar exige elegir. Después Match Venta se recalcula.
  *  - proveedores (Excel de contactos de proveedores): `importSuppliers` (lo mismo que `portal:import-suppliers`).
  *  - contactos de clientes (Excel o CSV): `readContactsFile` + `importContacts` (corrida N).
  *  - ventas: en "Subir ventas" (/portal/ventas), que ya tiene su vista previa.
@@ -18,12 +20,14 @@ import { resolveSourceOptions } from "../../ingest/sources";
 import type { PriceRow } from "../../ingest/types";
 import { fold } from "../../tyre/brands";
 import type { PriceStore } from "../../store/types";
+import { applyOwnStockLoad, currentOwnStock, planOwnStockLoad, stockLoadCounts, stockRowLabel, stockUnitsOf, type StockLoadMode, type StockLoadPlan } from "../../store/own-stock-load";
+import { loadPortalConfig } from "../config";
 import { recalcMatchAfterStockLoad } from "../match/recalc";
 import { importSuppliers } from "../order/suppliers-import";
 import { checkXlsxBytes } from "../sales/xlsx";
 import type { PortalStore, PortalUser } from "../store/types";
 import { importContacts, importSummary, readContactsFile } from "../survey/valor/contacts-import";
-import { fmtIso, fmtIsoShort } from "./inventory";
+import { fmtIso } from "./inventory";
 import { FUENTE, fuenteDePrecios, recordLoadSafely } from "./loads";
 
 export type UploadKind = "stock" | "proveedores" | "contactos";
@@ -46,6 +50,8 @@ export interface UploadPreview {
   filas: string[][];
   /** Filas que no se muestran en la tabla. */
   masFilas: number;
+  /** Stock parcial: en vez de «Confirmar y guardar», estas dos opciones (confirmar exige una). */
+  opciones?: { modo: StockLoadMode; label: string }[];
 }
 
 export type UploadPreviewResult = UploadPreview | { ok: false; error: string };
@@ -101,6 +107,27 @@ async function stockProvider(prices: PriceStore, fileName: string): Promise<stri
   return summary.find((p) => fold(p.provider) === fold(wanted))?.provider ?? wanted;
 }
 
+function stockMinPct(): number | undefined {
+  try {
+    return loadPortalConfig().datos.stockParcialMinPct;
+  } catch {
+    return undefined;
+  }
+}
+
+async function planStock(prices: PriceStore, p: StockParse): Promise<StockLoadPlan> {
+  return planOwnStockLoad(await currentOwnStock(prices), p.rows, { minPct: stockMinPct() });
+}
+
+const pctText = (x: number) => `${String(x).replace(".", ",")}%`;
+const quedan = (k: number) => `${n(k)} ${k === 1 ? "queda" : "quedan"} en 0`;
+const counts = (a: number, b: number, z: number) => `${n(a)} ${a === 1 ? "actualizado" : "actualizados"}, ${n(b)} ${b === 1 ? "nuevo" : "nuevos"}, ${quedan(z)}`;
+const zeroNames = (rows: StockLoadPlan["enCeroTodo"], max = 5) =>
+  rows
+    .slice(0, max)
+    .map((r) => `${stockRowLabel(r)}: tenía ${n(stockUnitsOf(r))}`)
+    .join(" · ") + (rows.length > max ? ` · … y ${n(rows.length - max)} más` : "");
+
 async function parseStock(prices: PriceStore, file: UploadFile): Promise<StockParse | { error: string }> {
   // antes del lector: solo el reporte de stock de Odoo (otro PDF iría al modelo de lenguaje o a la heurística de listas)
   let layout: string;
@@ -135,16 +162,24 @@ export async function previewStockUpload(deps: Pick<UploadDeps, "prices" | "port
   }
   const avisos: string[] = [];
   const current = (await deps.prices.dataSummary()).sources.filter((s) => s.kind === "stock");
-  const same = current.find((s) => s.sourceRef === file.name);
-  const others = current.filter((s) => s.sourceRef !== file.name);
   const curRows = current.reduce((k, s) => k + s.rows, 0);
   const curDate = current.reduce((m, s) => (s.lastPriceDate > m ? s.lastPriceDate : m), "");
   resumen.push(curRows ? `Hoy hay ${n(curRows)} productos de stock (el más reciente, del ${fmtIso(curDate)})` : "Hoy no hay stock cargado");
-  if (same) resumen.push(`Al confirmar se reemplazan los ${n(same.rows)} productos que ya se cargaron de este mismo archivo.`);
-  if (others.length)
-    avisos.push(
-      `Las ${n(others.reduce((k, s) => k + s.rows, 0))} filas de otros archivos de stock (${others.map((s) => fmtIsoShort(s.lastPriceDate)).join(", ")}) no se borran con esta carga (como cuando se envía el PDF al bot).`,
-    );
+  // un PDF de stock reemplaza todo el stock propio; si es parcial, se elige
+  const plan = await planStock(deps.prices, p);
+  let opciones: UploadPreview["opciones"];
+  if (plan.parcial) {
+    resumen.push(`Con «Reemplazar todo»: ${counts(plan.actualizados, plan.nuevos, plan.enCeroTodo.length)}. Con «Solo actualizar»: ${counts(plan.actualizados, plan.nuevos, plan.enCeroSolo.length)}.`);
+    avisos.push(`Este archivo trae ${n(plan.trae)} de los ${n(plan.conStockHoy)} productos que hoy tienen stock (${pctText(plan.pct)}, menos del ${plan.minPct}%). ¿Está completo? No se reemplaza solo: elige.`);
+    if (plan.enCeroTodo.length) avisos.push(`Si reemplazas todo, quedan en 0: ${zeroNames(plan.enCeroTodo)}`);
+    opciones = [
+      { modo: "todo", label: "Reemplazar todo" },
+      { modo: "solo", label: "Solo actualizar los que trae" },
+    ];
+  } else {
+    resumen.push(`Al confirmar: ${counts(plan.actualizados, plan.nuevos, plan.enCeroTodo.length)} (este archivo reemplaza todo el stock propio).`);
+    if (plan.enCeroTodo.length) avisos.push(`Quedan en 0: ${zeroNames(plan.enCeroTodo)}`);
+  }
   if (curDate && date && date < curDate) avisos.push(`Este archivo (del ${fmtIso(date)}) es más viejo que el stock más reciente cargado (del ${fmtIso(curDate)}).`);
   avisos.push(...p.warnings.slice(0, 3));
   const rows = [...p.rows].sort((a, b) => (b.stock ?? 0) - (a.stock ?? 0));
@@ -164,20 +199,24 @@ export async function previewStockUpload(deps: Pick<UploadDeps, "prices" | "port
       r.stockByWarehouse ? Object.entries(r.stockByWarehouse).map(([w, k]) => `${w} ${n(k)}`).join(" · ") : "—",
     ]),
     masFilas: Math.max(0, rows.length - SHOWN),
+    ...(opciones ? { opciones } : {}),
   };
 }
 
-export async function commitStockUpload(deps: UploadDeps, file: UploadFile, expectedHash: string): Promise<UploadCommitResult> {
+export async function commitStockUpload(deps: UploadDeps, file: UploadFile, expectedHash: string, opts: { modo?: StockLoadMode } = {}): Promise<UploadCommitResult> {
   if (sha256(file.bytes) !== expectedHash) return { ok: false, error: "El archivo cambió desde la vista previa. Vuelve a previsualizarlo." };
   const bad = checkUploadFile("stock", { name: file.name, size: file.bytes.length }, file.bytes);
   if (bad) return { ok: false, error: bad };
   const p = await parseStock(deps.prices, file);
   if ("error" in p) return { ok: false, error: p.error };
-  // la misma escritura que el bot (finishIngest): reemplaza solo las filas de este mismo archivo
-  await deps.prices.upsertRows(p.rows, { replace: { provider: p.provider, sourceRef: file.name, kind: "stock" } });
+  // la misma escritura que el bot (finishIngest): reemplaza todo el stock propio, o solo los que trae si así se eligió
+  const plan = await planStock(deps.prices, p);
+  if (plan.parcial && !opts.modo) return { ok: false, error: "Este archivo trae pocos de los productos que hoy tienen stock: elige «Reemplazar todo» o «Solo actualizar los que trae»." };
+  const done = await applyOwnStockLoad(deps.prices, plan, opts.modo ?? "todo");
   const match = await recalcMatchAfterStockLoad(deps.portal, deps.prices, deps.log);
   await recordLoadSafely(deps.portal, { fuente: fuenteDePrecios(p.provider, "stock"), archivo: file.name, filas: p.rows.length, canal: "portal", user: deps.user }, deps.log);
-  return { ok: true, mensaje: `Guardé ${n(p.rows.length)} productos de stock (${n(units(p.rows))} unidades) de ${p.provider}.${match ? " Match Venta quedó recalculado." : ""}` };
+  const solo = done.modo === "solo" ? " Solo se actualizaron los que trae el archivo." : "";
+  return { ok: true, mensaje: `Guardé ${n(p.rows.length)} productos de stock (${n(units(p.rows))} unidades) de ${p.provider}: ${stockLoadCounts(done)}.${solo}${match ? " Match Venta quedó recalculado." : ""}` };
 }
 
 // ── proveedores ──
@@ -262,8 +301,8 @@ export async function previewUpload(kind: UploadKind, deps: Pick<UploadDeps, "pr
   return previewContactsUpload(deps, file);
 }
 
-export async function commitUpload(kind: UploadKind, deps: UploadDeps, file: UploadFile, expectedHash: string): Promise<UploadCommitResult> {
-  if (kind === "stock") return commitStockUpload(deps, file, expectedHash);
+export async function commitUpload(kind: UploadKind, deps: UploadDeps, file: UploadFile, expectedHash: string, opts: { modo?: StockLoadMode } = {}): Promise<UploadCommitResult> {
+  if (kind === "stock") return commitStockUpload(deps, file, expectedHash, opts);
   if (kind === "proveedores") return commitSuppliersUpload(deps, file, expectedHash);
   return commitContactsUpload(deps, file, expectedHash);
 }

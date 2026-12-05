@@ -11,6 +11,7 @@
  *   npm run portal:import-sunat -- --fecha 2026-11-23        fecha "según SUNAT al …" (por defecto, la de la entrada del zip)
  */
 import "./env";
+import { guardWrite } from "../lib/db-target";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -31,6 +32,7 @@ const { values } = parseArgs({
 
 async function main(): Promise<void> {
   if (values.json) process.env.PORTAL_STORE = "json";
+  guardWrite({ stores: ["portal"], comando: "portal:import-sunat" });
   const cfg = loadPortalConfig().sunat;
   const dir = path.resolve(process.cwd(), cfg.dir);
   const archivo = path.resolve(process.cwd(), values.archivo ?? path.join(dir, cfg.archivo));

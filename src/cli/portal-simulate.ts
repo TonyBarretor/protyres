@@ -80,6 +80,7 @@
  * producción irían a Deepgram) y descargas de medios provocó, y si alguna se bloqueó por un tope; los totales al final.
  */
 import "./env";
+import { guardWrite } from "../lib/db-target";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -159,7 +160,11 @@ function prepareEnv(args: Args): string[] {
       copy("data/store.json", "store.sim.json", "STORE_PATH");
       notes.push("Datos: copia de data/ en out/simulacion/ (data/ no cambia; --persist para escribir en data/).");
     } else notes.push("Datos: data/portal-store.json y data/store.json (--persist).");
-  } else notes.push(args.pgTest ? "--pg-test: base temporal de pruebas (PGTEST_DB_URL)." : "⚠️ --db: se usa DATABASE_URL (base real).");
+  } else {
+    notes.push(args.pgTest ? "--pg-test: base temporal de pruebas (PGTEST_DB_URL)." : "⚠️ --db: se usa DATABASE_URL (base real).");
+    // --db escribe en esa base (conversaciones, cotizaciones, pedidos): en producción solo con --produccion
+    guardWrite({ stores: ["precios", "portal"], comando: "portal:simulate" });
+  }
   delete process.env.RESEND_API_KEY; // los correos quedan como borrador en out/simulacion
   if (!process.env.PORTAL_SESSION_SECRET) {
     process.env.PORTAL_SESSION_SECRET = SIM_SECRET;

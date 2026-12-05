@@ -18,6 +18,7 @@
  * Needs Google Chrome installed; PHOTOS_CHROME_PATH=/path/to/chrome overrides which one is used.
  */
 import "./env";
+import { guardWrite } from "../lib/db-target";
 import { parseArgs } from "node:util";
 import { importPhotoDir, importPhotoFile, importPhotos, loadPhotoSources, type PhotoSource } from "../lib/photos/library";
 import { getStore } from "../lib/store";
@@ -45,6 +46,7 @@ const { values } = parseArgs({
 
 async function main() {
   const cfg = loadPhotoSources();
+  if (!values.stats && !values.find && !values.dry) guardWrite({ stores: ["precios"], comando: "photos" });
   const store = await getStore();
   try {
     if (values.stats) {

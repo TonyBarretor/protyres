@@ -9,6 +9,7 @@
  *   npm run portal:cerrar-sesiones -- --json ...           sobre el store JSON local (igual que PORTAL_STORE=json)
  */
 import "./env";
+import { guardWrite } from "../lib/db-target";
 import { parseArgs } from "node:util";
 import { revokeAccess } from "../lib/portal/auth/tokens";
 import { getPortalStore } from "../lib/portal/store";
@@ -36,6 +37,7 @@ function findUser(users: PortalUser[], query: string): PortalUser | PortalUser[]
 
 async function main(): Promise<void> {
   if (values.json) process.env.PORTAL_STORE = "json";
+  if (values.usuario) guardWrite({ stores: ["portal"], comando: "portal:cerrar-sesiones" });
   const store = await getPortalStore();
   console.log(`Store: ${process.env.DATABASE_URL && process.env.PORTAL_STORE !== "json" ? "Postgres" : "JSON local"}`);
   try {

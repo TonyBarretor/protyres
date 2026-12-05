@@ -5,6 +5,7 @@
  *   npm run db:migrate
  */
 import "./env";
+import { guardWrite } from "../lib/db-target";
 import postgres from "postgres";
 import { checkExistingTables, expectedSchema, type ColumnRow } from "../lib/portal/store/migrate-guard";
 
@@ -788,6 +789,7 @@ export async function applyMigrations(sql: postgres.Sql, log: (m: string) => voi
 async function main() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL no está definida (ponla en .env)");
+  guardWrite({ stores: ["precios"], comando: "db:migrate" });
   const sql = postgres(url, { prepare: false, max: 1, connect_timeout: 20, onnotice: () => undefined }); // "already exists, skipping" notices are expected
   try {
     await applyMigrations(sql);

@@ -8,6 +8,7 @@
  *   npm run portal:recalc-sector -- --umbral 0.85   otro umbral solo para esta corrida (0.5 < umbral ≤ 1)
  */
 import "./env";
+import { guardWrite } from "../lib/db-target";
 import { parseArgs } from "node:util";
 import { loadPortalConfig } from "../lib/portal/config";
 import { formatRecalcSummary, recalcSectors } from "../lib/portal/mtc/recalc-sector";
@@ -30,6 +31,7 @@ async function main(): Promise<void> {
     majority = n;
   }
   const dryRun = values["dry-run"];
+  if (!dryRun) guardWrite({ stores: ["portal"], comando: "portal:recalc-sector" });
   const store = await getPortalStore();
   console.log(`Store: ${process.env.DATABASE_URL && process.env.PORTAL_STORE !== "json" ? "Postgres" : "JSON local"}`);
   try {

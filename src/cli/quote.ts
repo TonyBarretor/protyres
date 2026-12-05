@@ -10,6 +10,7 @@
  * Writes out/<number>.pdf and out/<number>.email.txt
  */
 import "./env";
+import { guardWrite } from "../lib/db-target";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -44,6 +45,7 @@ async function main() {
   const text = values.file ? fs.readFileSync(values.file, "utf8") : positionals.join(" ").trim();
   if (!text) throw new Error('indica el pedido, p.ej.: npm run quote -- "Fenixway 295/80R22.5 Valor 87 x4 para Transportes ABC, juan@abc.com"');
   const settings = loadSettings();
+  if (!values.list) guardWrite({ stores: ["precios"], comando: "quote" });
   const store = await getStore();
   const cur = settings.pricing.currency;
 

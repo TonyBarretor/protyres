@@ -152,6 +152,27 @@ npm run wa:simulate                                 # chatear con el bot sin Wha
   sobre la base sembrada desde copias de `data/` (solo lectura).
 - Tarda unos 10 min (el guion de Frank, ~5). Sin `data/portal-store.json` el guion se salta.
 
+### Comandos que escriben en la base: `--produccion` y `--base-temporal`
+
+Todo comando de terminal que **escribe** en la base dice antes a cuál apunta (`Escribe en: Postgres <host>/<base>
+(PRODUCCIÓN)` o `JSON local (...)`) y **se niega a escribir en producción** salvo que reciba `--produccion`:
+
+```
+npm run portal:limpiar-stock -- --aplicar --filas-stock 23 --filas-basura 3 --produccion
+```
+
+- Producción = el host de `DATABASE_URL` está en `config/db.json` (`produccionHosts`, hoy `*.supabase.com` y
+  `*.supabase.co`) o en `PRODUCTION_DB_HOSTS` (separados por coma; manda sobre el archivo). Las bases temporales de
+  `test:pg` (`protyres_pgtest_*`) no cuentan.
+- Lo exigen: `ingest`, `db:migrate`, `photos` (salvo `--stats`, `--find`, `--dry`), `quote` (salvo `--list`),
+  `wa:simulate`, `portal:simulate --db`, `portal:cerrar-sesiones --usuario`, `portal:clear-demo`, `portal:seed-demo`,
+  `portal:seed-users`, `portal:import-mtc`, `portal:import-ruc`, `portal:import-sunat`, `portal:import-suppliers`,
+  `portal:import-ventas`, `portal:import-contactos`, `portal:recalc-match`, `portal:recalc-score`,
+  `portal:recalc-sector` y `portal:limpiar-stock --aplicar`. Leer y las vistas previas (`--dry-run`, `--dry`, sin
+  `--aplicar`) no lo necesitan.
+- Para ensayar un comando sin tocar ninguna base: `--base-temporal <carpeta>` (cualquier comando) usa un store JSON en
+  esa carpeta y no usa `DATABASE_URL`, aunque esté en `.env`. Nunca hace falta vaciar variables de entorno.
+
 Cuando el cliente mande una lista nueva: copiarla a `clientdata/` y `npm run ingest -- "clientdata/<archivo>"`. Si el
 nombre no coincide con ninguna regla: `--provider "Nombre" --kind provider|own|stock`.
 

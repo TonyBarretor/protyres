@@ -122,6 +122,15 @@ export function reservedOf(row: Pick<PriceRow, "notes">): number {
   return m ? Number(m[1]) : 0;
 }
 
+/** Las notas sin la reserva (un producto que queda en 0 tampoco tiene reserva); undefined si no queda nada. */
+export function withoutReserve(notes: string | undefined): string | undefined {
+  const rest = (notes ?? "")
+    .split(/;\s*/)
+    .filter((p) => p && !/^reserva:\s*\d+$/i.test(p.trim()))
+    .join("; ");
+  return rest || undefined;
+}
+
 export function parseOdooStockWarehouses(items: PdfTextItem[], opts: IngestOptions): IngestResult {
   const warnings: string[] = [];
   const rows: PriceRow[] = [];

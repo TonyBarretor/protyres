@@ -48,7 +48,10 @@ export async function confirmDataUpload(formData: FormData): Promise<UploadCommi
   if (typeof hash !== "string" || !hash) return { ok: false, error: "Primero pide la vista previa." };
   const portal = await getPortalStore();
   try {
-    const r = await commitUpload(f.kind, { prices: await getStore(), portal, user, log: (m) => console.log(m) }, { name: f.name, bytes: f.bytes }, hash);
+    // stock parcial: «Reemplazar todo» (todo) o «Solo actualizar los que trae» (solo); sin elegir, uploads.ts no guarda
+    const modo = formData.get("modo");
+    const opts: { modo?: "todo" | "solo" } = modo === "todo" || modo === "solo" ? { modo } : {};
+    const r = await commitUpload(f.kind, { prices: await getStore(), portal, user, log: (m) => console.log(m) }, { name: f.name, bytes: f.bytes }, hash, opts);
     await portal.flush();
     if (r.ok) revalidatePath("/portal", "layout");
     return r;

@@ -1,0 +1,4 @@
+{
+  "_comment": "Hosts de la base de PRODUCCIÓN (src/lib/db-target.ts). Un comando de terminal que escribe se niega a hacerlo en una DATABASE_URL con uno de estos hosts salvo que reciba --produccion. '*.' vale para cualquier subdominio. PRODUCTION_DB_HOSTS (separados por coma) manda sobre esta lista. Las bases temporales de test:pg (protyres_pgtest_*) no cuentan como producción.",
+  "produccionHosts": ["*.supabase.com", "*.supabase.co"]
+}

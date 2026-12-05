@@ -8,6 +8,7 @@
  *   npm run portal:import-contactos -- data/contactos.csv --json                  fuerza el store JSON local (igual que PORTAL_STORE=json)
  */
 import "./env";
+import { guardWrite } from "../lib/db-target";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -29,6 +30,7 @@ async function main(): Promise<void> {
   if (!file) throw new Error("Uso: npm run portal:import-contactos -- <archivo.xlsx|.csv> [--dry-run] [--json]");
   if (!fs.existsSync(file)) throw new Error(`No encuentro ${file}.`);
   if (values.json) process.env.PORTAL_STORE = "json";
+  if (!values["dry-run"]) guardWrite({ stores: ["portal"], comando: "portal:import-contactos" });
   const parsed = await readContactsFile(fs.readFileSync(file), path.basename(file));
   if (parsed.error) throw new Error(parsed.error);
   const store = await getPortalStore();

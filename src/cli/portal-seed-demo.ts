@@ -7,6 +7,7 @@
  *   npm run portal:seed-demo -- --count 12 --seed 7
  */
 import "./env";
+import { guardWrite } from "../lib/db-target";
 import { parseArgs } from "node:util";
 import { fmtTable } from "./env";
 import { DEMO_COMPANY_COUNT, DEMO_SEED, seedDemoSales } from "../lib/portal/sales/demo";
@@ -26,6 +27,7 @@ async function main(): Promise<void> {
   const seed = values.seed !== undefined ? Number(values.seed) : DEMO_SEED;
   if (!Number.isInteger(count) || count < 8 || count > 12) throw new Error("--count debe estar entre 8 y 12");
   if (!Number.isInteger(seed)) throw new Error(`--seed inválido: ${values.seed}`);
+  guardWrite({ stores: ["portal"], comando: "portal:seed-demo" });
   const store = await getPortalStore();
   try {
     if ((await store.countCompanies()) === 0) throw new Error("No hay empresas: corre antes npm run portal:import-mtc");

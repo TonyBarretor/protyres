@@ -11,6 +11,7 @@
  *   npm run portal:import-ruc -- 20123456789 --json          fuerza el store JSON local (igual que PORTAL_STORE=json)
  */
 import "./env";
+import { guardWrite } from "../lib/db-target";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -36,6 +37,7 @@ async function main(): Promise<void> {
   const bad = rucs.filter((r) => r.length !== 11);
   if (bad.length) throw new Error(`RUC inválido (11 dígitos): ${bad.join(", ")}`);
   if (values.json) process.env.PORTAL_STORE = "json";
+  if (!values["dry-run"]) guardWrite({ stores: ["portal"], comando: "portal:import-ruc" });
   const cfg = loadPortalConfig();
   const dir = path.resolve(process.cwd(), cfg.import.dir);
   if (!fs.existsSync(dir)) throw new Error(`No existe la carpeta del padrón: ${dir}`);

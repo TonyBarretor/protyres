@@ -11,6 +11,7 @@
  * Store: Postgres con DATABASE_URL; si no, data/store.json (o STORE_PATH).
  */
 import "./env";
+import { guardWrite } from "../lib/db-target";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -33,6 +34,7 @@ const { values } = parseArgs({
 const maskPhone = (p: string | undefined) => (p ? p.replace(/^(\d{3})\s?\d{3}\s?(\d{3})$/, "$1 *** $2") : "—");
 
 async function main(): Promise<void> {
+  if (!values.list && !values["dry-run"]) guardWrite({ stores: ["precios", "portal"], comando: "portal:import-suppliers" });
   const store = await getStore();
   console.log(`Store: ${process.env.DATABASE_URL ? "Postgres" : "JSON local"}`);
   try {

@@ -50,6 +50,8 @@ import { portalPlateNotes } from "../portal/quotes/plates";
 import { recalcMatchAfterStockLoad } from "../portal/match/recalc";
 import { fuenteDePrecios, recordLoadSafely } from "../portal/datos/loads";
 import { staleStockNotice } from "../portal/datos/stock-notice";
+import { applyOwnStockLoad, currentOwnStock, partialQuestion, planOwnStockLoad, stockLoadCounts, zeroList, DEFAULT_STOCK_PARTIAL_MIN_PCT, type StockLoadMode, type StockLoadPlan } from "../store/own-stock-load";
+import { interactiveAsText, prepareInteractive } from "./interactive";
 import { PROSEGUR_MAX_ITEMS, prosegurTooManyItems, renderProsegurXlsx } from "../quote/prosegur-xlsx";
 import { describeLine, describeRequest, parseEmail, parseQuantity, parseRequest, parseRequestRegex, shadowCompare, stripMargin, unparsedHintInfo } from "../quote/request";
 import type { Candidate, EmailDraft, LineCandidates, Quote, QuoteItem, QuoteRequest, RequestLine } from "../quote/types";
@@ -547,6 +549,7 @@ export class BotHandler {
       if (["cancelar", "cancel", "salir", "reset"].includes(cmd)) {
         await this.store.setConversation(from, null);
         if (state.step === "need_provider") return this.reply(from, "Cancelado. No guardé esa lista.");
+        if (state.step === "confirm_stock") return this.reply(from, "Cancelado. No guardé ese stock.");
         return this.reply(from, "Listo, cancelado. ¿Qué cotizamos?");
       }
       if (cmd === "proveedores" || cmd === "listas") return this.replyProviders(from);
@@ -569,6 +572,7 @@ export class BotHandler {
       if (msg.type === "audio") return this.reply(from, AUDIO_REPLY);
       if (msg.type === "video") return this.reply(from, VIDEO_REPLY);
       if (state.step === "need_provider") return this.answerProvider(from, state, text);
+      if (state.step === "confirm_stock") return this.answerStockMode(from, state, text);
       const profileNext = pendingProfile(state);
       if ((msg.forwarded || state.step === "idle") && looksLikePriceMessage(text) && !looksLikeRequest(text) && !profileNext && !leadingProfile(this.settings, text)) {
         return this.startIngest(from, state, { text });
@@ -776,7 +780,42 @@ export class BotHandler {
     await this.reply(from, this.askProvider(known, from, "No conozco ese proveedor. "));
   }
 
-  private async finishIngest(from: string, state: ConversationState, providerName: string, prefetched?: { data: Buffer; mimeType: string; fileName?: string }): Promise<void> {
+  /** The answer to the partial own-stock question: *reemplazar todo* or *solo actualizar* (buttons or typed). */
+  private async answerStockMode(from: string, state: ConversationState, text: string): Promise<void> {
+    const t = fold(text).replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+    const mode: StockLoadMode | null = /^(reemplazar|reemplaza|reemplazalo)( todo)?$|^todo$/.test(t) ? "todo" : /^(solo|actualizar|solo actualizar)( los que trae)?$/.test(t) ? "solo" : null;
+    if (!mode || !state.pendingStock) return this.reply(from, "Responde *reemplazar todo* o *solo actualizar* (o *cancelar* para no guardar ese stock).");
+    return this.finishIngest(from, state, state.pendingStock.provider, undefined, mode);
+  }
+
+  private stockPartialMinPct(): number {
+    try {
+      return loadPortalConfig().datos.stockParcialMinPct;
+    } catch {
+      return DEFAULT_STOCK_PARTIAL_MIN_PCT;
+    }
+  }
+
+  private async askStockMode(from: string, plan: StockLoadPlan): Promise<void> {
+    const m = prepareInteractive({
+      type: "button",
+      body: partialQuestion(plan),
+      buttons: [
+        { id: "reemplazar todo", title: "Reemplazar todo" },
+        { id: "solo actualizar", title: "Solo actualizar" },
+      ],
+    });
+    if (m) {
+      try {
+        return await this.client.sendInteractive(from, m);
+      } catch (err) {
+        this.log(`stock: sin botones (${(err as Error).message}), va en texto`);
+      }
+    }
+    await this.reply(from, interactiveAsText(m ?? { type: "button", body: partialQuestion(plan), buttons: [{ id: "reemplazar todo", title: "Reemplazar todo" }, { id: "solo actualizar", title: "Solo actualizar" }] }));
+  }
+
+  private async finishIngest(from: string, state: ConversationState, providerName: string, prefetched?: { data: Buffer; mimeType: string; fileName?: string }, stockMode?: StockLoadMode): Promise<void> {
     const provider = providerName.trim().replace(/^proveedor\s*:\s*/i, "");
     if (!provider) return this.reply(from, "Necesito el nombre del proveedor.");
     const providers = await this.store.providers();
@@ -815,7 +854,20 @@ export class BotHandler {
       return this.reply(from, `No pude sacar precios de esa lista 😕${why}\nSi es una foto o un PDF escaneado, prueba con el Excel o el texto.`);
     }
     const kind = result.rows[0].kind;
-    await this.store.upsertRows(result.rows, state.pendingMedia?.fileName ? { replace: { provider: canonical, sourceRef: state.pendingMedia.fileName, kind } } : undefined);
+    // stock propio: un PDF nuevo reemplaza todo el stock propio (lo que no trae queda en 0); si trae menos de
+    // datos.stockParcialMinPct de lo que hoy tiene stock, se pregunta antes (own-stock-load.ts)
+    let stockSummary = "";
+    if (kind === "stock") {
+      const plan = planOwnStockLoad(await currentOwnStock(this.store), result.rows, { minPct: this.stockPartialMinPct() });
+      if (plan.parcial && !stockMode) {
+        await this.store.setConversation(from, { ...state, step: "confirm_stock", pendingStock: { provider: canonical }, updatedAt: now() });
+        return this.askStockMode(from, plan);
+      }
+      const done = await applyOwnStockLoad(this.store, plan, stockMode ?? "todo");
+      const zero = done.enCero.length ? `\n${zeroList(done.enCero).join("\n")}` : "";
+      const how = done.modo === "solo" ? "\nSolo actualicé los que trae el PDF: el resto del stock quedó como estaba." : "";
+      stockSummary = `\n\nStock propio: *${stockLoadCounts(done)}*.${zero}${how}`;
+    } else await this.store.upsertRows(result.rows, state.pendingMedia?.fileName ? { replace: { provider: canonical, sourceRef: state.pendingMedia.fileName, kind } } : undefined);
     const preview = result.rows
       .slice(0, 8)
       .map((r) => `• ${[r.brand, r.model].filter(Boolean).join(" ")} ${r.sizeDisplay || r.description.slice(0, 30)}${r.cost !== null ? ` → ${fmtMoney(r.cost, r.currency)}` : ""}${r.stock !== null ? ` (stock ${r.stock}${r.stock > 0 && warehouseList(r.stock, r.stockByWarehouse) ? `: ${warehouseList(r.stock, r.stockByWarehouse)}` : ""})` : ""}`)
@@ -823,7 +875,7 @@ export class BotHandler {
     const more = result.rows.length > 8 ? `\n… y ${result.rows.length - 8} más` : "";
     const warn = result.warnings.length ? `\n⚠️ ${result.warnings[0]}` : "";
     const what = kind === "stock" ? "stock" : kind === "own" ? "precios de lista" : "precios";
-    await this.reply(from, `Guardé *${result.rows.length} ${what}* de *${canonical}*:\n${preview}${more}${warn}`);
+    await this.reply(from, `Guardé *${result.rows.length} ${what}* de *${canonical}*:\n${preview}${more}${warn}${stockSummary}`);
     // corrida O: quién cargó qué (datos del sistema); nunca hace fallar la carga
     await recordLoadSafely(async () => this.deps.portalStore ?? (await getPortalStore()), { fuente: fuenteDePrecios(canonical, kind), archivo: state.pendingMedia?.fileName ?? null, filas: result.rows.length, canal: "whatsapp", phone: from }, (m) => this.log(m));
     // corrida K: Match Venta se recalcula con el stock nuevo, después de responder (nunca hace fallar la carga)

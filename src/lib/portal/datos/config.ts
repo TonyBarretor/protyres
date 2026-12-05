@@ -13,6 +13,7 @@
  *  - sunat 45: el padrón reducido de SUNAT sale a diario pero las direcciones cambian poco: una vez al mes y algo basta.
  *  - match 7: Match Venta se recalcula al cargar stock o ventas; más viejo que el stock ya no refleja lo disponible.
  *  - puntajes 35: el puntaje se recalcula con las ventas (mensuales).
+ * `stockParcialMinPct` (70): seguro contra PDF de stock parciales (ver own-stock-load.ts).
  * `avisoStock`: el bot dice "Ojo: stock propio del 23/11" una vez al día por vendedor, al cotizar, si el stock pasa su umbral.
  */
 import { z } from "zod";
@@ -34,6 +35,11 @@ export const DatosSchema = z.looseObject({
     })
     .prefault({}),
   avisoStock: z.boolean().default(true),
+  /**
+   * Un PDF de stock propio nuevo reemplaza todo el stock propio (lo que no trae queda en 0). Si trae menos de este % de
+   * los productos que hoy tienen stock, no se reemplaza solo: se pregunta «Reemplazar todo» o «Solo actualizar los que trae».
+   */
+  stockParcialMinPct: z.number().min(0).max(100).default(70),
 });
 
 export type DatosConfig = z.infer<typeof DatosSchema>;

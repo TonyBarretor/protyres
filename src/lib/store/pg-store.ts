@@ -92,7 +92,7 @@ export class PgStore implements PriceStore {
     return new PgStore(db, rawClient, ormClient);
   }
 
-  async upsertRows(rows: PriceRow[], opts?: { replace?: ReplaceScope }): Promise<{ inserted: number; removed: number }> {
+  async upsertRows(rows: PriceRow[], opts?: { replace?: ReplaceScope; markLoad?: boolean }): Promise<{ inserted: number; removed: number }> {
     this.priceCache = null;
     let removed = 0;
     await this.db.transaction(async (tx) => {
@@ -174,7 +174,7 @@ export class PgStore implements PriceStore {
           });
       }
     });
-    await this.recordStockLoads(rows);
+    if (opts?.markLoad !== false) await this.recordStockLoads(rows);
     return { inserted: rows.length, removed };
   }
 

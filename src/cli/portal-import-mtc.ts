@@ -10,6 +10,7 @@
  *   npm run portal:import-mtc -- --ubicacion     corrida K: solo provincia y distrito (padrón de pasajeros), sin tocar la flota
  */
 import "./env";
+import { guardWrite } from "../lib/db-target";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -35,6 +36,7 @@ const { values } = parseArgs({
 
 async function main(): Promise<void> {
   if (values.json) process.env.PORTAL_STORE = "json";
+  if (!values["dry-run"]) guardWrite({ stores: ["portal"], comando: "portal:import-mtc" });
   const cfg = loadPortalConfig();
   const config = { ...cfg.import };
   if (values.min !== undefined) {
