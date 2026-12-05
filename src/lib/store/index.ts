@@ -10,10 +10,12 @@ let shared: PriceStore | null = null;
 /**
  * The store used by the CLI and the web app.
  * DATABASE_URL set -> Postgres (Supabase); otherwise ./data/store.json (or STORE_PATH).
+ * PRICE_STORE=json forces the JSON file even with DATABASE_URL set (like PORTAL_STORE=json for the portal): local
+ * rehearsals point DATABASE_URL somewhere harmless instead of emptying it (CLAUDE.md).
  */
 export async function getStore(): Promise<PriceStore> {
   if (shared) return shared;
-  if (process.env.DATABASE_URL) {
+  if (process.env.DATABASE_URL && process.env.PRICE_STORE !== "json") {
     const { PgStore } = await import("./pg-store");
     shared = await PgStore.connect(process.env.DATABASE_URL);
   } else {

@@ -22,6 +22,8 @@ lleva el registro de cada corrida).
 - Las pruebas y los ensayos de comandos nunca dependen de vaciar una variable de entorno en una cadena de comandos: usa
   una base temporal explícita (`--base-temporal <carpeta>`, o un store creado por la prueba) o falla. Nunca encadenes
   con `;` un paso que escribe después de uno que prepara el entorno.
+  El servidor local para ensayos en navegador: `PORTAL_STORE=json PRICE_STORE=json` con `PORTAL_STORE_PATH`/`STORE_PATH`
+  en copias temporales y `DATABASE_URL` apuntando a un lugar inofensivo (no vacía).
 - **El cotizador no cambia de comportamiento**: las pruebas golden (`src/lib/whatsapp/__golden__/`) deben quedar idénticas.
   No cambies precios, orden de opciones ni la selección por defecto sin preguntar.
 - Datos de clientes y CSV reales nunca en git: van bajo `data/` (ignorado). Fixtures de prueba pequeños e inventados.

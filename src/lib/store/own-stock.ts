@@ -16,7 +16,7 @@ export interface OwnStockSnapshot {
 }
 
 export async function readOwnStock(): Promise<OwnStockSnapshot> {
-  const url = process.env.DATABASE_URL;
+  const url = process.env.PRICE_STORE === "json" ? undefined : process.env.DATABASE_URL; // PRICE_STORE=json: el archivo (ver store/index.ts)
   if (url) {
     const sql = serverlessPostgres(url, { max: 1 });
     try {
@@ -89,7 +89,7 @@ export function ownStockSource(): { allRows(): Promise<PriceRow[]>; listStockDed
  * manda sobre el del JSON (anulada).
  */
 export async function readRecentQuotes(since: Date | null, limit = 2000): Promise<Quote[]> {
-  const url = process.env.DATABASE_URL;
+  const url = process.env.PRICE_STORE === "json" ? undefined : process.env.DATABASE_URL; // PRICE_STORE=json: el archivo (ver store/index.ts)
   if (url) {
     const sql = serverlessPostgres(url, { max: 1 });
     try {

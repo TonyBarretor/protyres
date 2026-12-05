@@ -11,7 +11,7 @@ import { serverlessPostgres } from "./pg-options";
 export type PriceSizeRow = Pick<PriceRow, "size" | "kind" | "stock" | "isTyre">;
 
 export async function readPriceSizes(): Promise<PriceSizeRow[]> {
-  const url = process.env.DATABASE_URL;
+  const url = process.env.PRICE_STORE === "json" ? undefined : process.env.DATABASE_URL; // PRICE_STORE=json: el archivo (ver store/index.ts)
   if (url) {
     const sql = serverlessPostgres(url, { max: 1 });
     try {
