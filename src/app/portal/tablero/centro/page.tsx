@@ -154,6 +154,7 @@ export default async function CentroTableroPage({ searchParams }: { searchParams
       {d.scope.kind === "equipo" && d.vendedores.length > 0 && (
         <section className="pt-card" aria-labelledby="cs-vend-title">
           <h2 id="cs-vend-title">Por vendedor</h2>
+          <div className="cs-scroll">
           <table className="pt-table cs-table">
             <thead>
               <tr>
@@ -184,12 +185,14 @@ export default async function CentroTableroPage({ searchParams }: { searchParams
               ))}
             </tbody>
           </table>
+          </div>
         </section>
       )}
 
       <section className="pt-card" aria-labelledby="cs-sem-title">
         <h2 id="cs-sem-title">Por semana</h2>
         <p className="pt-small pt-muted">Empresas que lograron cada paso en la semana (lunes a domingo, hora de Lima; la última está en curso).</p>
+        <div className="cs-scroll">
         <table className="pt-table cs-table">
           <thead>
             <tr>
@@ -216,6 +219,7 @@ export default async function CentroTableroPage({ searchParams }: { searchParams
             ))}
           </tbody>
         </table>
+        </div>
       </section>
 
       <section className="pt-card" aria-labelledby="cs-res-title">
@@ -224,6 +228,7 @@ export default async function CentroTableroPage({ searchParams }: { searchParams
           De cada grupo, cuántas empresas recibieron una cotización y cuántas hicieron un pedido en los últimos 12 meses. Con menos de {MUESTRA_MINIMA} empresas en un grupo no
           se calcula el porcentaje.
         </p>
+        <div className="cs-scroll">
         <table className="pt-table cs-table cs-res">
           <thead>
             <tr>
@@ -248,6 +253,7 @@ export default async function CentroTableroPage({ searchParams }: { searchParams
             ))}
           </tbody>
         </table>
+        </div>
       </section>
 
       <section className="pt-card" aria-labelledby="cs-comp-title">

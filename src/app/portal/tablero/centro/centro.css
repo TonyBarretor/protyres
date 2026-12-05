@@ -1,9 +1,12 @@
 /* Corrida P: tablero de los pasos 1 y 2 (cuelga de .tb, tablero.css). Sin scroll horizontal a 390 px. */
+.pt-stack.cs { grid-template-columns: minmax(0, 1fr); }
 .cs-filters { display: flex; flex-wrap: wrap; gap: 0.5rem 0.8rem; align-items: flex-end; }
 .cs-filters .pt-field { min-width: 0; }
 .cs-filters select { max-width: 100%; }
 .cs-kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.cs-scroll { max-width: 100%; overflow-x: auto; }
 .cs-table { table-layout: auto; }
+.cs-kpis { min-width: 0; }
 .cs-table th,
 .cs-table td { padding: 0.45rem 0.4rem; }
 .cs-table td:first-child { overflow-wrap: anywhere; }
