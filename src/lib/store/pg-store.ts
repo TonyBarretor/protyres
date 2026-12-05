@@ -4,7 +4,11 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { serverlessPostgres } from "./pg-options";
+import { serverlessPostgres, tableStatsVersion } from "./pg-options";
+import { cachedVersioned, invalidateVersioned } from "../portal/cache/versioned";
+
+/** Corrida R: nombre del resumen de la tabla de precios en la caché con versión (Datos del sistema). */
+const PRICE_SUMMARY = "datos:precios";
 import * as schema from "../../db/schema";
 import type { PriceRow, PriceSource } from "../ingest/types";
 import { normalizePlate } from "../quote/line-refs";
@@ -94,6 +98,7 @@ export class PgStore implements PriceStore {
 
   async upsertRows(rows: PriceRow[], opts?: { replace?: ReplaceScope; markLoad?: boolean }): Promise<{ inserted: number; removed: number }> {
     this.priceCache = null;
+    invalidateVersioned(PRICE_SUMMARY);
     let removed = 0;
     await this.db.transaction(async (tx) => {
       if (opts?.replace) {
@@ -175,6 +180,7 @@ export class PgStore implements PriceStore {
       }
     });
     if (opts?.markLoad !== false) await this.recordStockLoads(rows);
+    invalidateVersioned(PRICE_SUMMARY);
     return { inserted: rows.length, removed };
   }
 
@@ -289,6 +295,7 @@ export class PgStore implements PriceStore {
     const key = foldKey(name);
     if (!key) return { rows: 0, syncMarks: 0 };
     this.priceCache = null;
+    invalidateVersioned(PRICE_SUMMARY);
     const del = await this.db.delete(schema.prices).where(sql`${FOLD(schema.prices.provider)} = ${key}`).returning({ id: schema.prices.id });
     let syncMarks = 0;
     try {
@@ -748,11 +755,13 @@ export class PgStore implements PriceStore {
   }
 
   /** Corrida O: inventario de datos. Agregados en SQL (prices tiene ~9.500 filas): nunca trae la tabla. */
+  /**
+   * Corrida R: las cuatro lecturas a la vez (antes en serie). El resumen de la tabla de precios recorre la tabla entera
+   * (5,7 MB; 0,6 s en frío en producción): queda en memoria con versión (tableStatsVersion de `prices`); upsertRows y
+   * deleteProvider lo sueltan en esta instancia, y una carga desde otra instancia cambia la versión.
+   */
   async dataSummary(): Promise<PriceDataSummary> {
     const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
-    const src = await this.sqlClient<{ provider: string; kind: string; source_ref: string; rows: number; units: number | null; last: string | null }[]>`
-      select provider, kind, split_part(source_ref, '#', 1) as source_ref, count(*)::int as rows, sum(stock)::int as units, max(price_date) as last
-      from prices group by 1, 2, 3 order by 1, 2, 3`;
     const optional = async <R,>(q: () => PromiseLike<readonly R[]>, empty: R[]): Promise<readonly R[]> => {
       try {
         return await q();
@@ -761,16 +770,28 @@ export class PgStore implements PriceStore {
         return empty;
       }
     };
-    const loads = await optional(() => this.sqlClient<{ origin: string; loaded_at: Date }[]>`select origin, loaded_at from stock_loads order by origin`, []);
-    const [sup] = await optional(
-      () => this.sqlClient<{ n: number; terms: number; last: Date | null }[]>`
-        select count(*)::int as n, count(*) filter (where last_payment is not null or last_delivery is not null)::int as terms, max(updated_at) as last from suppliers`,
-      [{ n: 0, terms: 0, last: null }],
-    );
-    const contract = await optional(
-      () => this.sqlClient<{ customer: string; n: number; last: Date | null }[]>`select customer, count(*)::int as n, max(updated_at) as last from contract_prices group by customer order by customer`,
-      [],
-    );
+    const [src, loads, [sup], contract] = await Promise.all([
+      cachedVersioned({
+        name: PRICE_SUMMARY,
+        version: () => tableStatsVersion(this.sqlClient, ["prices"]),
+        load: async () =>
+          (
+            await this.sqlClient<{ provider: string; kind: string; source_ref: string; rows: number; units: number | null; last: string | null }[]>`
+              select provider, kind, split_part(source_ref, '#', 1) as source_ref, count(*)::int as rows, sum(stock)::int as units, max(price_date) as last
+              from prices group by 1, 2, 3 order by 1, 2, 3`
+          ).map((r) => ({ ...r })),
+      }),
+      optional(() => this.sqlClient<{ origin: string; loaded_at: Date }[]>`select origin, loaded_at from stock_loads order by origin`, []),
+      optional(
+        () => this.sqlClient<{ n: number; terms: number; last: Date | null }[]>`
+          select count(*)::int as n, count(*) filter (where last_payment is not null or last_delivery is not null)::int as terms, max(updated_at) as last from suppliers`,
+        [{ n: 0, terms: 0, last: null }],
+      ),
+      optional(
+        () => this.sqlClient<{ customer: string; n: number; last: Date | null }[]>`select customer, count(*)::int as n, max(updated_at) as last from contract_prices group by customer order by customer`,
+        [],
+      ),
+    ]);
     return {
       sources: src.map((r) => ({ provider: r.provider, kind: r.kind, sourceRef: r.source_ref, rows: Number(r.rows), units: r.units === null ? null : Number(r.units), lastPriceDate: r.last ?? "" })),
       stockLoads: loads.map((r) => ({ origin: r.origin, loadedAt: iso(r.loaded_at)! })),

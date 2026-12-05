@@ -7,11 +7,12 @@
  * Alcance: supervisor y administrador, el equipo (o un vendedor con ?vendedor=); los demás, sus empresas.
  */
 import { ensureSondeoPreguntas } from "../sondeo/estado";
-import type { PortalStore, TipoCliente } from "../store/types";
+import { loadSalesSettings } from "../sales/config";
+import type { PortalStore, PortalUser, TipoCliente } from "../store/types";
 import { competencia, contarPasos, pasosPorEmpresa, porSemana, porVendedor, relacionResultado, type Competencia, type ConteoPasos, type EmpresaPasos, type FilaSemana, type FilaVendedor, type GrupoResultado } from "./centro";
 import type { DashboardScope } from "./load";
 import { lastWeeks } from "./period";
-import { loadTipos, pasaTipo, type TipoFiltro } from "./tipo-filtro";
+import { pasaTipo, tiposDe, type TipoFiltro } from "./tipo-filtro";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -32,26 +33,34 @@ export interface CentroDashboard {
   filas: EmpresaPasos[];
 }
 
-export async function loadCentroDashboard(store: PortalStore, opts: { scope: DashboardScope; filtro: TipoFiltro; now?: Date; semanas?: number }): Promise<CentroDashboard> {
+export async function loadCentroDashboard(
+  store: PortalStore,
+  opts: { scope: DashboardScope; filtro: TipoFiltro; now?: Date; semanas?: number; /** Corrida R: los de la misma petición. */ users?: PortalUser[] | Promise<PortalUser[]> },
+): Promise<CentroDashboard> {
   const now = opts.now ?? new Date();
   const ownerId = opts.scope.kind === "usuario" ? opts.scope.userId : undefined;
-  const [companies, users, preguntas] = await Promise.all([store.listOwnedCompanies(ownerId), store.listUsers(), ensureSondeoPreguntas(store)]);
-  const tipos = await loadTipos(store, companies);
+  const since = new Date(now.getTime() - 365 * DAY_MS);
+  const weeks = lastWeeks(now, opts.semanas ?? 8);
+  const actSince = weeks[0].from < since ? weeks[0].from : since;
+  // corrida R: lo que no depende de qué empresas pasan el filtro sale en la primera tanda (antes, tres tandas en serie);
+  // el resumen de ventas (tipo de cliente) también, aunque al final no haga falta
+  const ventasP = store.salesByClient();
+  const later = Promise.all([store.listActivities({ since: actSince }), store.listOpportunities(ownerId === undefined ? {} : { ownerId }), store.listPurchaseOrders()]);
+  ventasP.catch(() => undefined);
+  later.catch(() => undefined);
+  const [companies, users, preguntas] = await Promise.all([store.listOwnedCompanies(ownerId), opts.users ?? store.listUsers(), ensureSondeoPreguntas(store)]);
+  const faltan = companies.some((c) => !c.tipoCliente);
+  const tipos = tiposDe(companies, faltan ? await ventasP : [], faltan ? loadSalesSettings().leasingRucs : []);
   const porTipo: Partial<Record<TipoCliente, number>> = {};
   for (const t of tipos.values()) porTipo[t] = (porTipo[t] ?? 0) + 1;
   const sel = companies.filter((c) => pasaTipo(tipos.get(c.id) ?? "sin_clasificar", opts.filtro));
   const ids = sel.map((c) => c.id);
-  const since = new Date(now.getTime() - 365 * DAY_MS);
-  const weeks = lastWeeks(now, opts.semanas ?? 8);
-  const actSince = weeks[0].from < since ? weeks[0].from : since;
-  const [places, contacts, resumen, respuestas, activities, opportunities, orders] = await Promise.all([
+  const [places, contacts, resumen, respuestas, [activities, opportunities, orders]] = await Promise.all([
     store.listPlacesFor(ids),
     store.listContactsFor(ids),
     store.centroResumen(ids),
     store.listSondeoRespuestasFor(ids),
-    ids.length ? store.listActivities({ since: actSince }) : Promise.resolve([]),
-    ids.length ? store.listOpportunities(ownerId === undefined ? {} : { ownerId }) : Promise.resolve([]),
-    ids.length ? store.listPurchaseOrders() : Promise.resolve([]),
+    later,
   ]);
   const idSet = new Set(ids);
   const filas = pasosPorEmpresa({

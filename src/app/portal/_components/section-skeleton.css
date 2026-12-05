@@ -1,0 +1,44 @@
+/* Corrida R: esqueleto de las secciones de gestión mientras llega la página (loading.tsx). Liviano: sin imágenes ni JS. */
+.sk-wrap {
+  display: grid;
+  gap: 1rem;
+}
+.sk-line {
+  display: block;
+  height: 0.9rem;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--line) 0%, #eef0f3 50%, var(--line) 100%);
+  background-size: 200% 100%;
+  animation: sk-pulse 1.2s ease-in-out infinite;
+}
+.sk-short {
+  width: 40%;
+}
+.sk-mid {
+  width: 70%;
+}
+.sk-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.6rem;
+}
+.sk-kpi {
+  height: 3.2rem;
+}
+.sk-card {
+  display: grid;
+  gap: 0.55rem;
+}
+@keyframes sk-pulse {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk-line {
+    animation: none;
+  }
+}

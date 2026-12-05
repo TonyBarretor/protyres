@@ -9,7 +9,8 @@ import { seedDemoSales } from "../lib/portal/sales/demo";
 import { ensureSondeoPreguntas } from "../lib/portal/sondeo/estado";
 import type { PgPortalStore } from "../lib/portal/store/pg-portal-store";
 import type { StageId } from "../lib/portal/stages";
-import type { FleetVehicleInput, PortalUser } from "../lib/portal/store/types";
+import { ensureValueLinksBatch } from "../lib/portal/survey/valor/invites";
+import type { FleetVehicleInput, PortalUser, SaleInput } from "../lib/portal/store/types";
 
 export interface SeedPresupuesto {
   vendedor: PortalUser;
@@ -57,5 +58,37 @@ export async function seedPresupuesto(store: PgPortalStore): Promise<SeedPresupu
   await seedDemoSales(store, { count: 10, seed: 7 }).catch(() => undefined);
   // como en producción: las preguntas del sondeo ya sembradas (la primera vista no es la que se mide)
   await ensureSondeoPreguntas(store);
+  await seedGestion(store, { vendedor, admin, ids: list });
   return { vendedor, admin, empresaId: list[0], ids: list };
+}
+
+/**
+ * Corrida R (secciones de gestión: Tablero, Encuestas, Ventas, Datos): ventas reales (no demo) de 30 clientes con tres
+ * contactos cada uno, enlaces, invitaciones y respuestas de la encuesta de valor, validaciones del ranking y registro de
+ * cargas. Con esto la pestaña de invitaciones recorre todos sus clientes (antes, sin ventas reales, salía vacía y no se
+ * veía que leía los contactos empresa por empresa).
+ */
+async function seedGestion(store: PgPortalStore, s: { vendedor: PortalUser; admin: PortalUser; ids: number[] }): Promise<void> {
+  const clientes = s.ids.slice(0, 30);
+  const companies = await store.getCompaniesByIds(clientes);
+  const hoy = new Date();
+  const sales: SaleInput[] = [];
+  companies.forEach((c, i) => {
+    for (let k = 0; k < 4; k++) {
+      const d = new Date(hoy.getTime() - (i * 9 + k * 31) * 86_400_000).toISOString().slice(0, 10);
+      sales.push({ fecha: d, ruc: c.ruc, razonSocial: c.razonSocial, medida: "295/80R22.5", marca: k % 2 ? "MICHELIN" : "BRIDGESTONE", cantidad: 4 + k, precioUnitario: 1500, total: (4 + k) * 1500, vendedor: i % 2 ? "Vendedor Prueba" : "Admin Prueba", origen: "excel", sourceRef: "xlsx:presupuesto" });
+    }
+  });
+  await store.insertSales(sales);
+  for (const c of companies)
+    for (let k = 0; k < 3; k++)
+      await store.addContact({ companyId: c.id, nombre: `Persona ${c.id}-${k}`, cargo: k ? "Compras" : "Gerente", email: `p${c.id}${k}@ejemplo.pe`, telefono: `9880${String(c.id).padStart(4, "0")}${k}`, createdBy: s.admin.id });
+  // enlaces personales ya creados (el estado de todos los días: la página no los crea en cada visita)
+  await ensureValueLinksBatch(store, clientes, { userId: s.admin.id });
+  await store.recordValueInvites(clientes.slice(0, 20).map((companyId, i) => ({ companyId, canal: i % 2 ? "whatsapp" : "correo_cco", tipo: "invitacion", userId: s.admin.id })));
+  for (const companyId of clientes.slice(0, 6)) await store.createValueResponse({ origen: "empresa", companyId, respondentHash: `presupuesto-${companyId}` });
+  await store.addRankingValidations(
+    clientes.slice(0, 8).map((companyId, i) => ({ userId: s.vendedor.id, companyId, nivelVendedor: (["A", "B", "C", "desconocida"] as const)[i % 4], nota: i % 3 ? null : "Conozco la flota", nivelSistema: "B", scoreSistema: 50 + i })),
+  );
+  for (const fuente of ["stock", "proveedores", "contactos"]) await store.recordDataLoad({ fuente, archivo: `${fuente}.xlsx`, filas: 10, userId: s.admin.id, usuario: s.admin.nombre, canal: "portal" });
 }

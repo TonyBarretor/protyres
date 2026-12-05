@@ -3,6 +3,7 @@
  * el registro de cargas (data_loads) dan lo mismo que los stores JSON con la misma base parcial, y el inventario armado es
  * el mismo. Datos inventados (src/lib/portal/datos/__fixtures__/data.ts).
  */
+import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CUSTOMERS, NOW, seedPartial } from "../lib/portal/datos/__fixtures__/data";
 import { DatosSchema } from "../lib/portal/datos/config";
@@ -71,4 +72,31 @@ describe("inventario de datos (Postgres = JSON)", () => {
     expect(diffTraces(json, pg)).toEqual([]);
     expect(pg["loads"]).toMatchObject([{ fuente: "mtc" }, { fuente: "stock", archivo: "b.pdf" }]);
   });
+
+  // corrida R: el padrón, SUNAT y el resumen de precios quedan en memoria con versión (tableStatsVersion). Una carga hecha
+  // por otra conexión (otra instancia, un comando en la terminal) no pasa por esta instancia: se tiene que ver igual.
+  it("lo guardado en memoria se vuelve a contar cuando otra conexión carga flota, SUNAT o precios", async () => {
+    const before = await portal.dataCounts();
+    const sumBefore = await prices.dataSummary();
+    const other = postgres(testDbUrl(), { prepare: false, max: 1, onnotice: () => undefined });
+    try {
+      const [co] = await other`select id from companies order by id limit 1`;
+      await other`insert into fleet_vehicles (company_id, placa, marca, clase, origen) values (${co.id}, 'ZZ-999', 'VOLVO', 'BUS', 'pasajeros')`;
+      await other`insert into sunat_locales (ruc, piezas, fecha) values ('20100000001', '{}'::jsonb, '2026-12-01')`;
+      await other`insert into prices (id, provider, kind, size, price_date, source, source_ref) values ('zz-1', 'OTRA', 'provider', '295/80R22.5', '2026-12-01', 'excel', 'zz.xlsx')`;
+    } finally {
+      await other.end({ timeout: 5 });
+    }
+    // las estadísticas de otra conexión se publican en segundos: se espera hasta 30 s
+    let after = await portal.dataCounts();
+    let sumAfter = await prices.dataSummary();
+    for (let i = 0; i < 60 && (after.fleet === before.fleet || after.sunat.locales === before.sunat.locales || sumAfter.sources.length === sumBefore.sources.length); i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      after = await portal.dataCounts();
+      sumAfter = await prices.dataSummary();
+    }
+    expect(after.fleet).toBe(before.fleet + 1);
+    expect(after.sunat.locales).toBe(before.sunat.locales + 1);
+    expect(sumAfter.sources.some((x) => x.provider === "OTRA")).toBe(true);
+  }, 60_000);
 });

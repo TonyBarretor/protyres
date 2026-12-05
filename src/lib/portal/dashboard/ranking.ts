@@ -20,13 +20,13 @@ export interface RankingDashboard {
 /** null si el usuario no es admin (el bloque no se muestra) o si no se pudo leer (se registra). */
 export async function loadRankingForDashboard(
   user: Pick<PortalUser, "id" | "rol" | "activo">,
-  store: Pick<PortalStore, "listRankingValidations" | "getCompany" | "listUsers">,
+  store: Pick<PortalStore, "listRankingValidations" | "getCompaniesByIds" | "listUsers">,
 ): Promise<RankingDashboard | null> {
   if (!canSeeRankingReport(user)) return null;
   try {
     const report = compareValidations(await store.listRankingValidations());
     const ids = [...new Set([...report.diferencias.slice(0, RANKING_DIFFS_SHOWN), ...report.notas.slice(0, RANKING_NOTES_SHOWN)].map((r) => r.companyId))];
-    const [companies, users] = await Promise.all([Promise.all(ids.map((id) => store.getCompany(id))), store.listUsers()]);
+    const [companies, users] = await Promise.all([ids.length ? store.getCompaniesByIds(ids) : [], store.listUsers()]);
     const companyName: Record<number, string> = {};
     for (const c of companies) if (c) companyName[c.id] = c.razonSocial;
     const userName: Record<number, string> = {};

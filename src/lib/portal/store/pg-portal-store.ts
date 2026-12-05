@@ -3,7 +3,8 @@
  * El import masivo usa inserciones por lotes (`sql(rows, cols)`) con `on conflict`.
  */
 import postgres from "postgres";
-import { serverlessPostgres } from "../../store/pg-options";
+import { serverlessPostgres, tableStatsVersion } from "../../store/pg-options";
+import { cachedVersioned, invalidateVersioned } from "../cache/versioned";
 import { isClosedStage, stageProbability, type StageId } from "../stages";
 import {
   dedupeBy,
@@ -158,6 +159,9 @@ const LIST_CACHE_MS = 10 * 60_000;
 
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 const str = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
+/** Corrida R: lo contado del padrón y SUNAT en "Datos" (staticCounts) se suelta en esta instancia cuando ella misma los escribe. */
+const padronChanged = (): void => invalidateVersioned("datos:padron");
+
 const date = (v: unknown): Date | null => (v === null || v === undefined ? null : v instanceof Date ? v : new Date(String(v)));
 
 /** Corrida O: fila de data_loads. */
@@ -1228,19 +1232,19 @@ export class PgPortalStore implements PortalStore {
   }
 
   upsertFleet(batch: FleetVehicleInput[]): Promise<{ inserted: number; updated: number }> {
-    return this.upsertFleetWith(this.sql, batch);
+    return this.upsertFleetWith(this.sql, batch).finally(padronChanged);
   }
 
   async replaceFleet(companyId: number, vehicles: Omit<FleetVehicleInput, "companyId">[]): Promise<{ removed: number; upserted: number }> {
     const keep = vehicles.map((v) => ({ placa: v.placa, origen: v.origen }));
-    return this.sql.begin(async (tx) => {
+    return (this.sql.begin(async (tx) => {
       const removed = await this.pruneFleetWith(tx, [companyId], keep);
       const r = await this.upsertFleetWith(
         tx,
         vehicles.map((v) => ({ ...v, companyId })),
       );
       return { removed, upserted: r.inserted + r.updated };
-    }) as Promise<{ removed: number; upserted: number }>;
+    }) as Promise<{ removed: number; upserted: number }>).finally(padronChanged);
   }
 
   /**
@@ -1264,12 +1268,13 @@ export class PgPortalStore implements PortalStore {
   }
 
   pruneFleet(companyIds: number[], keep: FleetKey[]): Promise<number> {
-    return this.pruneFleetWith(this.sql, companyIds, keep);
+    return this.pruneFleetWith(this.sql, companyIds, keep).finally(padronChanged);
   }
 
   async addManualVehicle(companyId: number, input: ManualVehicleInput): Promise<ManualVehicleResult> {
     const placa = normPlaca(input.placa);
     if (!placa) throw new Error("Falta la placa");
+    padronChanged();
     // una sola sentencia: si la placa ya está cargada a mano en otra empresa, no se mueve (el where del update no la toca)
     const [r] = await this.sql`
       insert into fleet_vehicles (company_id, placa, marca, clase, anio, ejes, llantas, origen, medida_probable, confianza)
@@ -1286,6 +1291,7 @@ export class PgPortalStore implements PortalStore {
 
   async deleteManualVehicle(companyId: number, vehicleId: number): Promise<boolean> {
     const r = await this.sql`delete from fleet_vehicles where id = ${vehicleId} and company_id = ${companyId} and origen = 'manual'`;
+    padronChanged();
     return r.count > 0;
   }
 
@@ -1574,9 +1580,66 @@ export class PgPortalStore implements PortalStore {
 
   // ── corrida O: datos del sistema (solo agregados: fleet_vehicles tiene ~150.000 filas) ──
 
+  /**
+   * Corrida R: lo que cuenta "Datos del sistema" en UNA consulta (antes 12 en serie: 12 viajes a la base). Padrón del MTC
+   * (flota), SUNAT y sus locales solo cambian con los importadores de la terminal y son las lecturas más pesadas (los
+   * locales: 0,5 s en frío en producción): van aparte, en memoria con versión (staticCounts).
+   */
   async dataCounts(): Promise<PortalDataCounts> {
+    const [rest, padron] = await Promise.all([this.liveDataCounts(), this.staticCounts()]);
+    return { ...rest, fleet: padron.fleet, sunat: padron.sunat };
+  }
+
+  private async liveDataCounts(): Promise<Omit<PortalDataCounts, "fleet" | "sunat">> {
     const sql = this.sql;
-    // una tabla que aún no existe (base sin migrar) cuenta como vacía
+    let r: postgres.Row;
+    try {
+      [r] = await sql`
+        select
+          (select json_build_object('mtc', count(*) filter (where origen <> 'manual'), 'manual', count(*) filter (where origen = 'manual'),
+            'clientes', count(*) filter (where es_cliente), 'last_manual', max(created_at) filter (where origen = 'manual')) from companies) as co,
+          (select json_build_object('reales', count(*) filter (where not is_demo), 'demo', count(*) filter (where is_demo),
+            'desde', (min(fecha) filter (where not is_demo))::text, 'hasta', (max(fecha) filter (where not is_demo))::text) from sales) as sa,
+          (select coalesce(json_agg(u order by u.rol), '[]'::json) from (
+            select rol, count(*) filter (where activo)::int as activos, count(*) filter (where not activo)::int as inactivos from users group by rol) u) as us,
+          (select json_build_object('n', count(*), 'empresas', count(distinct company_id)) from contacts) as ct,
+          (select json_build_object('at', greatest(created_at, updated_at), 'created_by', created_by) from contacts
+            order by greatest(created_at, updated_at) desc, id desc limit 1) as cl,
+          (select json_build_object('n', count(*), 'last', max(updated_at)) from company_order_profile) as op,
+          (select coalesce(json_agg(x order by x.company_id), '[]'::json) from (
+            select p.company_id, coalesce(c.razon_social, '') as razon, (select count(*) from jsonb_object_keys(p.data->'sucursales'))::int as n
+            from company_order_profile p left join companies c on c.id = p.company_id
+            where jsonb_typeof(p.data->'sucursales') = 'object') x) as suc,
+          (select json_build_object('n', count(*), 'prio', count(*) filter (where prioridad), 'last', max(prioridad_at)) from match_products) as mp`;
+    } catch (err) {
+      if ((err as { code?: string }).code !== "42P01") throw err;
+      return this.liveDataCountsSerial(); // base sin migrar (falta match_products): consulta por consulta
+    }
+    const co = r.co ?? {};
+    const sa = r.sa ?? {};
+    const ct = r.ct ?? {};
+    const cl = r.cl ?? null;
+    const op = r.op ?? {};
+    const mp = r.mp ?? {};
+    return {
+      companies: { mtc: Number(co.mtc ?? 0), manual: Number(co.manual ?? 0), clientes: Number(co.clientes ?? 0), lastManualAt: date(co.last_manual) },
+      sales: { reales: Number(sa.reales ?? 0), demo: Number(sa.demo ?? 0), desde: (sa.desde as string | null) ?? null, hasta: (sa.hasta as string | null) ?? null },
+      users: (r.us as { rol: string; activos: number; inactivos: number }[]).map((u) => ({ rol: u.rol as UserRole, activos: Number(u.activos), inactivos: Number(u.inactivos) })),
+      contacts: { total: Number(ct.n ?? 0), empresas: Number(ct.empresas ?? 0), lastAt: date(cl?.at), lastBy: cl?.created_by === null || cl?.created_by === undefined ? null : Number(cl.created_by) },
+      orderProfiles: {
+        total: Number(op.n ?? 0),
+        lastAt: date(op.last),
+        sucursales: (r.suc as { company_id: number; razon: string; n: number }[])
+          .filter((x) => Number(x.n) > 0)
+          .map((x) => ({ companyId: Number(x.company_id), razonSocial: String(x.razon), sucursales: Number(x.n) })),
+      },
+      matchProducts: { total: Number(mp.n ?? 0), prioritarios: Number(mp.prio ?? 0), lastPrioridadAt: date(mp.last) },
+    };
+  }
+
+  /** Lo de liveDataCounts consulta por consulta, para una base a la que le falta alguna tabla (cuenta como vacía). */
+  private async liveDataCountsSerial(): Promise<Omit<PortalDataCounts, "fleet" | "sunat">> {
+    const sql = this.sql;
     const optional = async <R,>(q: () => PromiseLike<readonly R[]>, empty: R[]): Promise<readonly R[]> => {
       try {
         return await q();
@@ -1589,13 +1652,10 @@ export class PgPortalStore implements PortalStore {
       select count(*) filter (where origen <> 'manual')::int as mtc, count(*) filter (where origen = 'manual')::int as manual,
         count(*) filter (where es_cliente)::int as clientes, max(created_at) filter (where origen = 'manual') as last_manual
       from companies`;
-    const [fl] = await sql`select count(*)::int as n from fleet_vehicles`;
     const [sa] = await sql`
       select count(*) filter (where not is_demo)::int as reales, count(*) filter (where is_demo)::int as demo,
         (min(fecha) filter (where not is_demo))::text as desde, (max(fecha) filter (where not is_demo))::text as hasta
       from sales`;
-    const [su] = await optional(() => sql`select count(*)::int as n, max(fecha)::text as fecha from sunat_padron`, [{ n: 0, fecha: null }]);
-    const [lo] = await optional(() => sql`select count(*)::int as n, count(distinct ruc)::int as rucs, max(fecha)::text as fecha from sunat_locales`, [{ n: 0, rucs: 0, fecha: null }]);
     const us = await sql`select rol, count(*) filter (where activo)::int as activos, count(*) filter (where not activo)::int as inactivos from users group by rol order by rol`;
     const [ct] = await sql`select count(*)::int as n, count(distinct company_id)::int as empresas from contacts`;
     const [cl] = await sql`select greatest(created_at, updated_at) as at, created_by from contacts order by greatest(created_at, updated_at) desc, id desc limit 1`;
@@ -1609,9 +1669,7 @@ export class PgPortalStore implements PortalStore {
     ]);
     return {
       companies: { mtc: Number(co?.mtc ?? 0), manual: Number(co?.manual ?? 0), clientes: Number(co?.clientes ?? 0), lastManualAt: date(co?.last_manual) },
-      fleet: Number(fl?.n ?? 0),
       sales: { reales: Number(sa?.reales ?? 0), demo: Number(sa?.demo ?? 0), desde: (sa?.desde as string | null) ?? null, hasta: (sa?.hasta as string | null) ?? null },
-      sunat: { padron: Number(su?.n ?? 0), fecha: (su?.fecha as string | null) ?? null, locales: Number(lo?.n ?? 0), localesRucs: Number(lo?.rucs ?? 0), localesFecha: (lo?.fecha as string | null) ?? null },
       users: us.map((r) => ({ rol: r.rol as UserRole, activos: Number(r.activos), inactivos: Number(r.inactivos) })),
       contacts: { total: Number(ct?.n ?? 0), empresas: Number(ct?.empresas ?? 0), lastAt: date(cl?.at), lastBy: cl?.created_by === null || cl?.created_by === undefined ? null : Number(cl.created_by) },
       orderProfiles: {
@@ -1621,6 +1679,38 @@ export class PgPortalStore implements PortalStore {
       },
       matchProducts: { total: Number(mp?.n ?? 0), prioritarios: Number(mp?.prio ?? 0), lastPrioridadAt: date(mp?.last) },
     };
+  }
+
+  /**
+   * Flota del padrón y SUNAT (padrón y locales): en memoria de la instancia, validados con tableStatsVersion (los
+   * contadores de filas escritas que Postgres lleva por tabla; una lectura del catálogo, sin tocar las tablas). Una carga
+   * desde la terminal o desde otra instancia cambia los contadores y la siguiente vista vuelve a contar.
+   */
+  private staticCounts(): Promise<Pick<PortalDataCounts, "fleet" | "sunat">> {
+    return cachedVersioned({
+      name: "datos:padron",
+      version: () => tableStatsVersion(this.sql, ["fleet_vehicles", "sunat_padron", "sunat_locales"]),
+      load: async () => {
+        const sql = this.sql;
+        let r: postgres.Row | undefined;
+        try {
+          [r] = await sql`
+            select (select count(*) from fleet_vehicles)::int as fleet,
+              (select json_build_object('n', count(*), 'fecha', max(fecha)::text) from sunat_padron) as su,
+              (select json_build_object('n', count(*), 'rucs', count(distinct ruc), 'fecha', max(fecha)::text) from sunat_locales) as lo`;
+        } catch (err) {
+          if ((err as { code?: string }).code !== "42P01") throw err;
+          const [fl] = await sql`select count(*)::int as n from fleet_vehicles`;
+          r = { fleet: fl?.n ?? 0, su: null, lo: null };
+        }
+        const su = r?.su ?? {};
+        const lo = r?.lo ?? {};
+        return {
+          fleet: Number(r?.fleet ?? 0),
+          sunat: { padron: Number(su.n ?? 0), fecha: (su.fecha as string | null) ?? null, locales: Number(lo.n ?? 0), localesRucs: Number(lo.rucs ?? 0), localesFecha: (lo.fecha as string | null) ?? null },
+        };
+      },
+    });
   }
 
   async recordDataLoad(input: DataLoadInput): Promise<DataLoad> {
@@ -2284,7 +2374,9 @@ export class PgPortalStore implements PortalStore {
   async listActivities(filter: ActivityFilter = {}): Promise<Activity[]> {
     const sql = this.sql;
     const conds: Fragment[] = [];
+    if (filter.companyIds && !filter.companyIds.length) return [];
     if (filter.companyId !== undefined) conds.push(sql`company_id = ${filter.companyId}`);
+    if (filter.companyIds) conds.push(sql`company_id = any(${sql.array(filter.companyIds)}::int[])`);
     if (filter.userId !== undefined) conds.push(sql`user_id = ${filter.userId}`);
     if (filter.opportunityId !== undefined) conds.push(sql`opportunity_id = ${filter.opportunityId}`);
     if (filter.since) conds.push(sql`occurred_at >= ${filter.since}`);
@@ -3014,12 +3106,13 @@ export class PgPortalStore implements PortalStore {
       for (const r of out) if (r.inserted) inserted++;
       updated += out.length - out.filter((r) => r.inserted).length;
     }
+    padronChanged();
     return { inserted, updated };
   }
 
   async replaceSunatLocales(rucs: string[], rows: SunatLocalInput[]): Promise<{ removed: number; inserted: number }> {
     const keys = [...new Set(rucs.map(digits).filter(Boolean))];
-    return this.sql.begin(async (tx) => {
+    return (this.sql.begin(async (tx) => {
       let removed = 0;
       for (let i = 0; i < keys.length; i += SUNAT_BATCH) {
         const r = await tx`delete from sunat_locales where ruc in ${tx(keys.slice(i, i + SUNAT_BATCH))}`;
@@ -3036,7 +3129,7 @@ export class PgPortalStore implements PortalStore {
             as v(ruc, ubigeo, dep, prov, dist, dir, piezas, fecha)`;
       }
       return { removed, inserted: rows.length };
-    }) as Promise<{ removed: number; inserted: number }>;
+    }) as Promise<{ removed: number; inserted: number }>).finally(padronChanged);
   }
 
   async getSunat(ruc: string): Promise<SunatRecord | null> {
