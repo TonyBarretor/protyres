@@ -216,7 +216,8 @@ async function matchProduct(ctx: PortalContext, query: string): Promise<void> {
 }
 
 function cardLines(c: MatchCard, n: number): string[] {
-  const pct = c.pct !== null ? ` — *${c.pct}%* estimado` : "";
+  // corrida P: si el sondeo confirmó sus medidas, el % es con lo que dijo la empresa
+  const pct = c.pct !== null ? ` — *${c.pct}%* ${c.confirmado ? "CONFIRMADO" : "estimado"}` : "";
   const out = [`*${n}. ${c.razonSocial}*${pct} · ${c.estado}`];
   if (c.detalle.desglose) out.push(c.detalle.desglose);
   if (c.compraTexto) out.push(`✅ ${c.compraTexto}`);
@@ -258,7 +259,10 @@ async function showProduct(ctx: PortalContext, code: string, offset: number, pre
   // medidas del mismo aro que requieren revisión técnica: aparte, nunca como match
   const review = offset === 0 ? res.notas.filter(isReviewNote) : [];
   if (!res.empresas.length) {
-    if (!res.soloVentas.length) lines.push("", res.vacio ?? "Ninguna empresa del padrón hace match con esta llanta.");
+    // corrida P: por defecto solo Flota y Sin clasificar; si las demás quedaron fuera por su tipo, se dice
+    if (!res.soloVentas.length && res.ocultasPorTipo && !res.ocultasPorFiltro)
+      lines.push("", `${empresas(res.ocultasPorTipo)} de otro tipo de cliente (revendedor, ocasional, taller o leasing) ${res.ocultasPorTipo === 1 ? "queda" : "quedan"} fuera. En el portal, en Match Venta, elige *Tipo: todos* para verlas.`);
+    else if (!res.soloVentas.length) lines.push("", res.vacio ?? "Ninguna empresa del padrón hace match con esta llanta.");
     for (const n of review) lines.push("", `🔧 ${n}`);
     await clearPending(ctx.store, ctx.from);
     await ctx.reply(lines.join("\n"));

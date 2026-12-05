@@ -36,6 +36,8 @@ import { distritoCounts } from "./shared";
 import { JUEGOS_SONDEO, PAPELES_COMPRA } from "./types";
 import type { CentroResumen, CompanyPlace, PapelCompra, PlaceInput, PlaceOrigen, PlacePatch, PlaceTipo, SondeoJuego, SondeoOrigen, SondeoPregunta, SondeoPreguntaInput, SondeoPreguntaPatch, SondeoRespuesta, SondeoRespuestaInput, SondeoTipo, SondeoValor, TipoCliente } from "./types";
 import { foldPlace, lookupUbigeo } from "../sunat/ubigeo";
+import { fold } from "../../tyre/brands";
+import type { TipoClienteReglas } from "./types";
 import type { BestCompaniesQuery, BestCompany, Nivel, RankingValidation, RankingValidationInput, ScoreDetail, ScoreInput, ScoreInputQuery, ScoreRun, ScoreRunInput, ScoreUpdate, ValidationAnswer } from "./types";
 import type {
   MatchCompanyInput,
@@ -690,6 +692,41 @@ function alertRankSql(sql: Sql, alerta: SunatAlertMatch | undefined): Fragment {
   return sql`(case when ${any(sql`s.estado`, est)} or ${any(sql`s.condicion`, con)} then 1 else 0 end)`;
 }
 
+/**
+ * Corrida P: tipo de cliente de `c` (companies) en SQL: el confirmado, o el sugerido con las mismas reglas y el mismo orden
+ * que tipoSugerido (centro/tipo-cliente.ts). Necesita `tv` = tipoVentasSql unido por RUC (left join).
+ */
+function tipoClienteSql(sql: Sql, reglas: TipoClienteReglas): Fragment {
+  // tipoSugerido pliega la razón social (sin tildes, minúsculas) y busca la palabra dentro de una palabra: con palabras
+  // de solo letras y números, eso es lo mismo que buscarla en el texto plegado
+  const palabras = [...new Set(reglas.revendedorPalabras.map((p) => fold(p)).filter((p) => /^[a-z0-9]+$/.test(p)))];
+  const razon = sql`translate(lower(c.razon_social), 'áàäâãéèëêíìïîóòöôõúùüûñç', 'aaaaaeeeeiiiiooooouuuunc')`;
+  const rev = palabras.length ? sql`exists (select 1 from unnest(${sql.array(palabras)}::text[]) as w(x) where ${razon} like '%' || w.x || '%')` : sql`false`;
+  const leasing = reglas.leasingRucs.length ? sql`c.ruc = any(${sql.array(reglas.leasingRucs)}::text[])` : sql`false`;
+  return sql`coalesce(c.tipo_cliente, case
+    when ${leasing} then 'leasing'
+    when ${rev} then 'revendedor'
+    when coalesce(tv.lineas, 0) > 0 and coalesce(tv.neumaticos, 0) <= 0 then 'taller'
+    when coalesce(tv.lineas, 0) > 0 and tv.lineas <= ${reglas.ocasionalMaxLineas} and c.unidades <= 0 then 'ocasional'
+    when c.unidades > 0 then 'flota'
+    else 'sin_clasificar' end)`;
+}
+
+/** Corrida P: ventas por RUC al que cuentan (como salesByClient) para el tipo sugerido: `left join ${tipoVentasSql} tv on tv.ruc = c.ruc`. */
+function tipoVentasSql(sql: Sql): Fragment {
+  return sql`(select coalesce(cliente_final_ruc, ruc) as ruc, count(*)::int as lineas, sum(case when cuenta_unidades then cantidad else 0 end)::float8 as neumaticos
+    from sales where not is_demo and not excluida group by 1)`;
+}
+
+/** Corrida P: avance del paso 1 de `c` en SQL (la misma regla que avanceDe sobre centroResumen). */
+function avanceSql(sql: Sql): Fragment {
+  return sql`(case
+    when exists (select 1 from contacts k where k.company_id = c.id and (k.decisor_principal or 'decide' = any(k.papeles))) then 'decisor_identificado'
+    when exists (select 1 from company_places pl where pl.company_id = c.id and pl.es_centro) then 'centro_ubicado'
+    when exists (select 1 from company_places pl where pl.company_id = c.id and pl.visitado_at is not null and not pl.es_centro) then 'oficina_visitada'
+    else 'sin_ubicar' end)`;
+}
+
 /** Columnas de sunat_padron para las listas, con prefijo (no chocan con c.*). */
 function sunatCols(sql: Sql): Fragment {
   return sql`s.ruc as s_ruc, s.encontrado as s_encontrado, s.estado as s_estado, s.condicion as s_condicion, s.ubigeo as s_ubigeo, s.departamento as s_departamento,
@@ -883,11 +920,15 @@ export class PgPortalStore implements PortalStore {
   async bestCompanies(q: BestCompaniesQuery): Promise<{ rows: BestCompany[]; total: number }> {
     const sql = this.sql;
     // corrida L: estado o condición de SUNAT en alerta, al final (sin ocultarse)
+    // corrida P: solo los tipos de cliente pedidos (por defecto, quien llama pasa Flota y Sin clasificar)
+    const tipo = q.tipoCliente;
     const rows = await sql`
       select c.*, ${sunatCols(sql)}, count(*) over () as total_count from companies c
       left join sunat_padron s on s.ruc = c.ruc
+      ${tipo ? sql`left join ${tipoVentasSql(sql)} tv on tv.ruc = c.ruc` : sql``}
       where c.score is not null and (c.owner_user_id is null or (c.owner_user_id = ${q.userId}
         and not exists (select 1 from activities a where a.company_id = c.id and a.occurred_at >= ${q.activeSince})))
+        ${tipo ? sql`and ${tipoClienteSql(sql, tipo.reglas)} in ${sql(tipo.tipos.length ? tipo.tipos : [""])}` : sql``}
       order by ${alertRankSql(sql, q.alerta)} asc, c.score desc, c.id asc
       limit ${Math.max(0, q.limit)} offset ${Math.max(0, q.offset ?? 0)}`;
     return { rows: rows.map((r) => ({ ...toCompany(r), propia: num(r.owner_user_id) === q.userId, sunat: toSunatBrief(r) })), total: rows.length ? Number(rows[0].total_count) : 0 };
@@ -1070,6 +1111,11 @@ export class PgPortalStore implements PortalStore {
       const marcas = [...new Set(opts.marcas.map(normMarca))];
       conds.push(sql`exists (select 1 from fleet_vehicles f where f.company_id = c.id and upper(trim(f.marca)) in ${sql(marcas)})`);
     }
+    // corrida P: avance del paso 1 y tipo de cliente (el sugerido necesita las ventas por RUC: `tv`)
+    if (opts.avance?.length) conds.push(sql`${avanceSql(sql)} in ${sql(opts.avance)}`);
+    const tipo = opts.tipoCliente;
+    if (tipo) conds.push(sql`${tipoClienteSql(sql, tipo.reglas)} in ${sql(tipo.tipos.length ? tipo.tipos : [""])}`);
+    const tvJoin = tipo ? sql`left join ${tipoVentasSql(sql)} tv on tv.ruc = c.ruc` : sql``;
     // atractivo: sin puntaje al final (-1 < 0..100)
     const orderCol = opts.orderBy === "atractivo" ? sql`coalesce(c.score, -1)` : opts.orderBy === "llantas" ? sql`c.llantas_piso` : opts.orderBy === "participacion" ? sql`coalesce(p.cantidad, 0)` : sql`c.unidades`;
     const { pageSize, offset } = pageOf(opts.page, opts.pageSize);
@@ -1079,13 +1125,13 @@ export class PgPortalStore implements PortalStore {
         where cuenta_unidades and fecha >= ${since}::date group by 1
       )
       select c.*, coalesce(p.cantidad, 0) as participacion, coalesce(p.demo, false) as participacion_demo, ${sunatCols(sql)}, count(*) over () as total_count
-      from companies c left join p on p.ruc = c.ruc left join sunat_padron s on s.ruc = c.ruc
+      from companies c left join p on p.ruc = c.ruc left join sunat_padron s on s.ruc = c.ruc ${tvJoin}
       where ${where(sql, conds)}
       order by ${orderCol} desc, c.razon_social asc, c.id asc
       limit ${pageSize} offset ${offset}`;
     let total = rows.length ? Number(rows[0].total_count) : 0;
     if (!rows.length && offset > 0) {
-      const [{ n }] = await sql`select count(*)::int as n from companies c left join sunat_padron s on s.ruc = c.ruc where ${where(sql, conds)}`;
+      const [{ n }] = await sql`select count(*)::int as n from companies c left join sunat_padron s on s.ruc = c.ruc ${tvJoin} where ${where(sql, conds)}`;
       total = Number(n);
     }
     const out = rows.map((r): CompanyRow => ({ ...toCompany(r), participacion: Number(r.participacion), participacionDemo: Boolean(r.participacion_demo), sunat: toSunatBrief(r) }));
@@ -2618,16 +2664,21 @@ export class PgPortalStore implements PortalStore {
   // Una consulta por tabla (en serie). Los resultados se reemplazan enteros en una transacción con candado (dos cálculos a
   // la vez no dejan filas repetidas).
 
-  async matchInputs(): Promise<MatchCompanyInput[]> {
+  async matchInputs(companyIds?: number[]): Promise<MatchCompanyInput[]> {
     const sql = this.sql;
+    if (companyIds && !companyIds.length) return [];
+    const onlyC = companyIds ? sql`where c.id = any(${sql.array(companyIds)}::int[])` : sql``;
+    const onlyF = companyIds ? sql`and company_id = any(${sql.array(companyIds)}::int[])` : sql``;
+    // corrida P: el tipo confirmado sin nombrar la columna (to_jsonb): en una base sin la migración nueva sale null
     const companies = await sql`
-      select c.id, c.ruc, c.razon_social, c.sector, c.departamento, c.provincia, c.distrito, c.unidades, c.owner_user_id, c.es_cliente, cc.estado as credito
-      from companies c left join company_credit cc on cc.company_id = c.id order by c.id`;
+      select c.id, c.ruc, c.razon_social, c.sector, c.departamento, c.provincia, c.distrito, c.unidades, c.owner_user_id, c.es_cliente, cc.estado as credito,
+        to_jsonb(c) ->> 'tipo_cliente' as tipo_cliente
+      from companies c left join company_credit cc on cc.company_id = c.id ${onlyC} order by c.id`;
     const medidas = await sql`
       select company_id, medida_probable as medida, ejes, count(*)::int as n, coalesce(sum(llantas), 0)::int as llantas,
         (count(*) filter (where llantas is null))::int as sin
-      from fleet_vehicles where medida_probable is not null group by 1, 2, 3`;
-    const clases = await sql`select company_id, clase, count(*)::int as n from fleet_vehicles where clase is not null group by 1, 2`;
+      from fleet_vehicles where medida_probable is not null ${onlyF} group by 1, 2, 3`;
+    const clases = await sql`select company_id, clase, count(*)::int as n from fleet_vehicles where clase is not null ${onlyF} group by 1, 2`;
     const med = new Map<number, Record<string, MatchFleetSize>>();
     for (const m of medidas) {
       const id = Number(m.company_id);
@@ -2663,6 +2714,7 @@ export class PgPortalStore implements PortalStore {
       credito: (str(c.credito) as CreditEstado | null) ?? null,
       medidas: med.get(Number(c.id)) ?? {},
       clases: cls.get(Number(c.id)) ?? {},
+      tipoCliente: (str(c.tipo_cliente) as TipoCliente | null) ?? null,
     }));
   }
 
@@ -2768,6 +2820,27 @@ export class PgPortalStore implements PortalStore {
     return r ? toMatchRun(r) : null;
   }
 
+  async replaceMatchResultsForCompany(companyId: number, rows: MatchResultInput[]): Promise<number> {
+    const mine = rows.filter((r) => r.companyId === companyId);
+    return this.sql.begin(async (tx) => {
+      // el mismo candado que saveMatchRun: no se mezcla con un cálculo completo
+      await tx`select pg_advisory_xact_lock(hashtext('match_results'))`;
+      const [run] = await tx`select id from match_runs order by id desc limit 1`;
+      await tx`delete from match_results where company_id = ${companyId}`;
+      if (!run || !mine.length) return 0;
+      await tx`
+        insert into match_results (run_id, product_code, medida, company_id, ruc, razon_social, tipo, pct, llantas_medida, unidades_medida, podria_llevar, ya_compro, excluida, detalle)
+        select ${Number(run.id)}, v.code, v.medida, v.company_id, v.ruc, v.razon, v.tipo, v.pct, v.llantas, v.unidades, v.podria, v.compro, v.excluida, v.detalle::jsonb
+        from unnest(${tx.array(mine.map((x) => matchCode(x.productCode)))}::text[], ${tx.array(mine.map((x) => x.medida))}::text[],
+          ${tx.array(mine.map((x) => x.companyId))}::int[], ${tx.array(mine.map((x) => x.ruc))}::text[], ${tx.array(mine.map((x) => x.razonSocial))}::text[],
+          ${tx.array(mine.map((x) => x.tipo))}::text[], ${tx.array(mine.map((x) => x.pct))}::int[], ${tx.array(mine.map((x) => x.llantasMedida))}::int[],
+          ${tx.array(mine.map((x) => x.unidadesMedida))}::int[], ${tx.array(mine.map((x) => x.podriaLlevar))}::int[], ${tx.array(mine.map((x) => x.yaCompro))}::boolean[],
+          ${tx.array(mine.map((x) => x.excluida))}::text[], ${tx.array(mine.map((x) => JSON.stringify(x.detalle)))}::text[])
+          as v(code, medida, company_id, ruc, razon, tipo, pct, llantas, unidades, podria, compro, excluida, detalle)`;
+      return mine.length;
+    }) as Promise<number>;
+  }
+
   async listMatchResults(q: MatchResultQuery = {}): Promise<MatchResultView[]> {
     return (await this.matchRows(q, true)) as MatchResultView[];
   }
@@ -2789,6 +2862,7 @@ export class PgPortalStore implements PortalStore {
       select r.id, r.run_id, r.product_code, r.medida, r.company_id, r.ruc, r.razon_social, r.tipo, r.pct, r.llantas_medida, r.unidades_medida,
         r.podria_llevar, r.ya_compro, r.excluida, ${withDetail ? sql`r.detalle,` : sql``}
         c.owner_user_id, c.es_cliente, c.sector, c.departamento, c.provincia, c.distrito, c.direccion, c.unidades, cc.estado as credito, a.last as last_activity_at,
+        c.centro_lat, c.centro_lng, c.tipo_cliente,
         ${sunatCols(sql)}
       from match_results r
       left join companies c on c.id = r.company_id
@@ -2821,6 +2895,9 @@ export class PgPortalStore implements PortalStore {
       direccion: str(r.direccion),
       unidades: Number(r.unidades ?? 0),
       lastActivityAt: date(r.last_activity_at),
+      centroLat: num(r.centro_lat),
+      centroLng: num(r.centro_lng),
+      tipoCliente: (str(r.tipo_cliente) as TipoCliente | null) ?? null,
       sunat: toSunatBrief(r),
     }));
   }

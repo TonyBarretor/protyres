@@ -200,6 +200,26 @@ export interface CompanySearch {
   now?: Date;
   /** true: cada fila trae `medidas` (lista de Prospectos). */
   withMedidas?: boolean;
+  /** Corrida P: avance del paso 1 (cualquiera de ellos; ver centro/avance.ts avanceDe). */
+  avance?: AvancePaso1[];
+  /** Corrida P: tipo de cliente (el confirmado, o el sugerido con estas reglas; ver centro/tipo-cliente.ts tipoSugerido). */
+  tipoCliente?: TipoClienteFiltro;
+}
+
+/** Corrida P: avance del paso 1 (centro/avance.ts AVANCES). */
+export type AvancePaso1 = "sin_ubicar" | "oficina_visitada" | "centro_ubicado" | "decisor_identificado";
+
+/** Corrida P: reglas del tipo sugerido (leasingRucs de sales; palabras y tope de líneas de config/sondeo.json). */
+export interface TipoClienteReglas {
+  leasingRucs: string[];
+  revendedorPalabras: string[];
+  ocasionalMaxLineas: number;
+}
+
+/** Corrida P: solo empresas cuyo tipo (confirmado, o sugerido si nadie lo confirmó) está en `tipos`. */
+export interface TipoClienteFiltro {
+  tipos: TipoCliente[];
+  reglas: TipoClienteReglas;
 }
 
 /** Medida probable (inferida, config/tyre-inference.json) y cuántas unidades de la flota la llevan. */
@@ -1813,6 +1833,8 @@ export interface BestCompaniesQuery {
    * esas empresas van al final (sin ocultarse). Sin esto, el orden de siempre.
    */
   alerta?: SunatAlertMatch;
+  /** Corrida P: solo esos tipos de cliente (por defecto, quien llama pasa Flota y Sin clasificar). */
+  tipoCliente?: TipoClienteFiltro;
 }
 
 /** Prefijos de estado / condición de SUNAT que son alerta ("BAJA" vale para "BAJA DE OFICIO", "BAJA DEFINITIVA"...). */
@@ -1922,6 +1944,19 @@ export interface MatchCompanyInput {
   medidas: Record<string, MatchFleetSize>;
   /** Clase de vehículo -> unidades. */
   clases: Record<string, number>;
+  /** Corrida P: tipo de cliente confirmado (null: sin confirmar; también en una base sin esa columna). */
+  tipoCliente?: TipoCliente | null;
+}
+
+/**
+ * Corrida P: lo que el sondeo confirma de una empresa para el cruce (sondeo/estado.ts sondeoConfirmado). Con medidas, el
+ * cruce usa esas en lugar de las inferidas por tipo de vehículo; con llantas al año, ese volumen en lugar del estimado.
+ */
+export interface MatchSondeoInput {
+  medidas: { medida: string; unidades: number | null }[];
+  llantasAnio: number | null;
+  /** Fecha de la respuesta de medidas. */
+  at?: Date | null;
 }
 
 export type MatchTipo = "directo" | "migracion" | "solo_ventas";
@@ -1968,6 +2003,15 @@ export interface MatchDetail {
   compra?: MatchPurchase;
   /** Solo ventas: llantas compradas a un banco de leasing sin cliente final asignado. */
   bancoSinClienteFinal?: boolean;
+  /**
+   * Corrida P: "confirmado" si el sondeo confirmó sus medidas (el cruce las usó en lugar de las inferidas); sin el campo
+   * (resultados de antes) o "estimado": inferido por tipo de vehículo.
+   */
+  fuente?: "confirmado" | "estimado";
+  /** Corrida P (solo con sondeo): lo inferido del padrón, para comparar con lo confirmado. */
+  inferido?: { medidas: { medida: string; unidades: number }[]; llantasAnio: number };
+  /** Corrida P (solo con sondeo): lo que confirmó el sondeo y cómo se repartieron las unidades. */
+  confirmado?: { medidas: { medida: string; unidades: number | null; unidadesUsadas: number }[]; llantasAnio: number | null; reparto: string | null; at: string | null };
 }
 
 export interface MatchResultInput {
@@ -2009,6 +2053,10 @@ export interface MatchCompanyLive {
   direccion: string | null;
   unidades: number;
   lastActivityAt: Date | null;
+  /** Corrida P: coordenadas del centro de compra principal (Cómo llegar al punto exacto) y tipo de cliente confirmado. */
+  centroLat?: number | null;
+  centroLng?: number | null;
+  tipoCliente?: TipoCliente | null;
   /**
    * Corrida L: lo de SUNAT del RUC de la fila (también las de "solo ventas", sin empresa); null si no se importó.
    * departamento / provincia / distrito de arriba son los de la empresa (MTC); la ubicación efectiva la arma read.ts.
@@ -2074,8 +2122,8 @@ export interface MatchVisitFilter {
 }
 
 export interface MatchRepo {
-  /** Empresas con su flota por medida probable y por clase, dueño, cliente y crédito. */
-  matchInputs(): Promise<MatchCompanyInput[]>;
+  /** Empresas con su flota por medida probable y por clase, dueño, cliente y crédito. Corrida P: `companyIds` = solo esas. */
+  matchInputs(companyIds?: number[]): Promise<MatchCompanyInput[]>;
   listMatchProducts(): Promise<MatchProduct[]>;
   /** Agrega los códigos que no existen (idempotente: no toca los que ya están). Devuelve los agregados. */
   seedMatchProducts(seeds: MatchProductSeed[], at?: Date): Promise<string[]>;
@@ -2087,6 +2135,11 @@ export interface MatchRepo {
   /** Guarda un cálculo completo: reemplaza todos los resultados (atómico) y registra la corrida. */
   saveMatchRun(run: MatchRunInput, rows: MatchResultInput[]): Promise<MatchRun>;
   latestMatchRun(): Promise<MatchRun | null>;
+  /**
+   * Corrida P: recálculo de una sola empresa (al confirmar su sondeo): reemplaza sus filas (atómico, con el mismo candado
+   * que saveMatchRun) dentro del último cálculo, sin tocar las demás ni la corrida. Devuelve cuántas filas quedaron.
+   */
+  replaceMatchResultsForCompany(companyId: number, rows: MatchResultInput[]): Promise<number>;
   listMatchResults(q?: MatchResultQuery): Promise<MatchResultView[]>;
   /** Como listMatchResults sin el detalle (rápido para miles de filas). */
   listMatchSummaries(q?: MatchResultQuery): Promise<MatchResultSummary[]>;

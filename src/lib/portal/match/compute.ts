@@ -16,13 +16,16 @@
  *    "Ya te compró esta medida" dice el resto).
  *  - Compró la medida y no está en el padrón: fila "solo_ventas" sin porcentaje (bloque "Clientes que ya compraron").
  *  - Entidades del Estado y bancos de leasing: se calculan y quedan marcadas (`excluida`); la vista las oculta por defecto.
+ *  - Corrida P: con sondeo (medidas o llantas al año confirmadas), la flota del cruce es la confirmada (match/sondeo.ts
+ *    flotaConSondeo) y el detalle guarda lo inferido y lo confirmado; sin sondeo, el cálculo de siempre.
  */
 import { fold } from "../../tyre/brands";
-import type { MatchCompanyInput, MatchDetail, MatchExclusion, MatchPurchase, MatchResultInput, MatchTipo } from "../store/types";
+import type { MatchCompanyInput, MatchDetail, MatchExclusion, MatchPurchase, MatchResultInput, MatchSondeoInput, MatchTipo } from "../store/types";
 import type { MatchAplicacionRule, MatchConfig, MatchEquivalencia } from "./config";
 import { equivalenceOf } from "./sizes";
 import type { MatchStockProduct } from "./stock";
 import { desgloseLine, historialText } from "./text";
+import { flotaConSondeo, type FlotaEfectiva } from "./sondeo";
 
 /** Línea de venta real de neumáticos para el cruce (ya atribuida al cliente final en leasing). */
 export interface MatchSaleLine {
@@ -66,6 +69,13 @@ export interface MatchComputeInput {
   /** config sales.leasingRucs */
   leasingRucs: string[];
   now: Date;
+  /** Corrida P: lo que confirmó el sondeo, por empresa (sondeoParaMatch). */
+  sondeo?: Map<number, MatchSondeoInput>;
+  /**
+   * Corrida P: equivalencias ya calculadas por medida (las del último cálculo completo): el recálculo de una sola empresa
+   * las reusa para no depender de las medidas de las demás.
+   */
+  equivalencias?: Record<string, MatchEquivalencia>;
 }
 
 export interface MatchComputeOutput {
@@ -191,9 +201,17 @@ export function computeMatches(input: MatchComputeInput): MatchComputeOutput {
   const saleName = new Map<string, string>();
   for (const s of input.sales) if (s.razonSocial && !saleName.has(s.ruc)) saleName.set(s.ruc, s.razonSocial);
 
+  // corrida P: la flota confirmada por el sondeo (null: sin sondeo, el cálculo de siempre)
+  const flota = new Map<number, FlotaEfectiva>();
+  for (const c of input.companies) {
+    const f = flotaConSondeo(c, input.sondeo?.get(c.companyId), cfg);
+    if (f) flota.set(c.companyId, f);
+  }
+
   for (const p of input.products) {
     const M = p.size;
-    const { eq, fromConfig } = equivalenceOf(M, cfg, [...fleetSizes, ...saleSizes]);
+    const given = input.equivalencias?.[M];
+    const { eq, fromConfig } = given ? { eq: given, fromConfig: (given as { fromConfig?: boolean }).fromConfig ?? false } : equivalenceOf(M, cfg, [...fleetSizes, ...saleSizes]);
     equivalencias[M] = { ...eq, fromConfig };
     const migrationSizes = eq.migracion.map((e) => e.desde);
     const denom = Math.max(1, (availBySize.get(M) ?? p.available) * cfg.volumenReferencia);
@@ -204,29 +222,47 @@ export function computeMatches(input: MatchComputeInput): MatchComputeOutput {
 
     for (const c of input.companies) {
       const bought = purchases.get(c.ruc)?.get(M);
-      const units = c.medidas[M]?.unidades ?? 0;
-      const migUnits = migrationSizes.map((s) => ({ s, u: c.medidas[s]?.unidades ?? 0 })).filter((x) => x.u > 0);
+      const fl = flota.get(c.companyId);
+      // con sondeo: unidades, parte y llantas de la flota confirmada; sin sondeo, las del padrón (como siempre)
+      const unitsOf = (m: string) => (fl ? (fl.unidades[m] ?? 0) : (c.medidas[m]?.unidades ?? 0));
+      const has = (m: string) => (fl?.confirmado ? m in fl.unidades : unitsOf(m) > 0);
+      const units = unitsOf(M);
+      const migUnits = migrationSizes.filter(has).map((s) => ({ s, u: unitsOf(s) }));
       let tipo: MatchTipo;
       let encaje = 0;
       let llantas = 0;
       let unidadesMedida = 0;
       let migracionDesde: string | undefined;
-      if (units > 0) {
+      let share = 0;
+      if (has(M)) {
         tipo = "directo";
         unidadesMedida = units;
-        encaje = c.unidades > 0 ? Math.min(1, units / c.unidades) : 0;
-        llantas = llantasDe(c.medidas[M], cfg);
+        if (fl) {
+          share = fl.parte(M);
+          encaje = share;
+          llantas = fl.llantas(M);
+        } else {
+          encaje = c.unidades > 0 ? Math.min(1, units / c.unidades) : 0;
+          llantas = llantasDe(c.medidas[M], cfg);
+        }
         direct++;
       } else if (migUnits.length) {
         tipo = "migracion";
         unidadesMedida = migUnits.reduce((n, x) => n + x.u, 0);
         migracionDesde = [...migUnits].sort((a, b) => b.u - a.u)[0].s;
-        encaje = c.unidades > 0 ? Math.min(1, unidadesMedida / c.unidades) * cfg.migracion.factor : 0;
-        llantas = migUnits.reduce((n, x) => n + llantasDe(c.medidas[x.s], cfg), 0);
+        if (fl) {
+          share = Math.min(1, migUnits.reduce((n, x) => n + fl.parte(x.s), 0));
+          encaje = share * cfg.migracion.factor;
+          llantas = migUnits.reduce((n, x) => n + fl.llantas(x.s), 0);
+        } else {
+          encaje = c.unidades > 0 ? Math.min(1, unidadesMedida / c.unidades) * cfg.migracion.factor : 0;
+          llantas = migUnits.reduce((n, x) => n + llantasDe(c.medidas[x.s], cfg), 0);
+        }
         migr++;
       } else if (bought) {
         tipo = "directo";
       } else continue;
+      if (!fl) share = c.unidades > 0 ? unidadesMedida / c.unidades : 0;
 
       const volumen = llantas < cfg.minLlantasVolumen ? 0 : Math.min(1, llantas / denom);
       const esCliente = c.esCliente || clients.has(c.ruc);
@@ -235,16 +271,25 @@ export function computeMatches(input: MatchComputeInput): MatchComputeOutput {
       const puntos = { encaje: w.encaje * encaje, volumen: w.volumen * volumen, historial: w.historial * historial, aplicacion: fits && rule ? rule.puntos : 0 };
       const pct = Math.min(100, Math.round(puntos.encaje + puntos.volumen + puntos.historial + puntos.aplicacion));
       const compra = bought ? sameProduct(bought, p.code) : undefined;
-      const share = c.unidades > 0 ? unidadesMedida / c.unidades : 0;
       const detalle: MatchDetail = {
         encaje: round3(encaje),
         volumen: round3(volumen),
         historial,
         puntos: { encaje: round1(puntos.encaje), volumen: round1(puntos.volumen), historial: round1(puntos.historial), aplicacion: puntos.aplicacion },
-        desglose: desgloseLine({ tipo, medida: tipo === "migracion" ? migracionDesde! : M, share, llantas, minLlantas: cfg.minLlantasVolumen, historial: historialText(!!bought, esCliente), aplicacion: fits && rule ? rule.nombre : undefined }),
+        desglose: desgloseLine({
+          tipo,
+          medida: tipo === "migracion" ? migracionDesde! : M,
+          share,
+          llantas,
+          minLlantas: cfg.minLlantasVolumen,
+          historial: historialText(!!bought, esCliente),
+          aplicacion: fits && rule ? rule.nombre : undefined,
+          ...(fl ? { confirmado: fl.confirmado, llantasAnio: fl.detalle?.confirmado?.llantasAnio ?? null } : {}),
+        }),
         ...(migracionDesde ? { migracionDesde, etiquetaMigracion: `Migración posible desde ${migracionDesde}: confirmar con el área técnica` } : {}),
         ...(fits && rule ? { aplicacion: rule.nombre } : {}),
         ...(compra ? { compra } : {}),
+        ...(fl?.detalle ?? {}),
       };
       const cap = p.available;
       const est = Math.round(llantas * cfg.podriaLlevarFactor * (tipo === "migracion" ? cfg.migracion.factor : 1));

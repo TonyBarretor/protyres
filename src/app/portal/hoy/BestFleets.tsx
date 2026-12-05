@@ -1,6 +1,7 @@
 /**
  * "Tus 20 mejores flotas para trabajar" (Hoy, corrida G punto 5): las de mayor puntaje que no son de otro vendedor
  * (bestFleets), primero las sin dueño (con Asignarme, que vuelve a Hoy) y luego las propias sin actividad reciente.
+ * Corrida P: solo Flota y Sin clasificar (bestFleets por defecto); los demás tipos, en Prospectos con el filtro de tipo.
  */
 import Link from "next/link";
 import { ESTIMATE_NOTE, explainLine } from "@/lib/portal/scoring/explain";
@@ -42,7 +43,8 @@ export function BestFleets({ size, dias, sinDueno, propias }: { size: number; di
     <section className="pt-card pt-best" aria-labelledby="mejores-title">
       <h2 id="mejores-title">Tus {size} mejores flotas para trabajar</h2>
       <p className="pt-small pt-muted">
-        Las de nivel más alto que no son de otro vendedor. {ESTIMATE_NOTE}
+        Las de nivel más alto que no son de otro vendedor, entre flotas y empresas sin clasificar (los revendedores, talleres, leasing y ocasionales se ven en{" "}
+        <Link href="/portal?tc=revendedor">Prospectos, con el filtro de tipo</Link>). {ESTIMATE_NOTE}
       </p>
       {sinDueno.length === 0 && propias.length === 0 ? (
         <p className="pt-muted">Por ahora no hay flotas con nivel calculado libres para ti.</p>

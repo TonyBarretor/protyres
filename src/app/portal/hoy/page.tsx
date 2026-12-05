@@ -4,6 +4,9 @@
  * Corrida G: "Tus 20 mejores flotas para trabajar" (bestFleets) para quien puede asignarse empresas (no el técnico).
  * Corrida K: la línea "Tienes 636 llantas prioritarias: N empresas sin contactar hacen match" lleva a Match Venta; las
  * visitas agendadas desde Match Venta salen en Citas con su motivo (notas de la cita).
+ * Corrida P: "Te falta para avanzar" (empresas del vendedor ordenadas por lo que les falta: centro de compra, decisor,
+ * claves del sondeo; cada una con su siguiente acción), el avance del paso 1 en acciones y citas, y el guion para la
+ * oficina en la cita de una empresa "Sin ubicar". Una consulta del resumen del paso 1 para toda la página.
  */
 import Link from "next/link";
 import { requireUser } from "@/lib/portal/auth/session";
@@ -20,6 +23,9 @@ import { appointmentWindow, pausedForToday, selectToday } from "@/lib/portal/ui/
 import { formatLimaDateTime, formatLimaDay, formatLimaTime } from "@/lib/portal/ui/time";
 import { Flash } from "../_components/bits";
 import { BestFleets } from "./BestFleets";
+import { avancesPorEmpresa } from "@/lib/portal/centro/avance";
+import { faltaTexto, guionOficina, teFaltaParaAvanzar, type TeFalta } from "@/lib/portal/ui/avanzar";
+import { AvanceTag } from "../match/tags";
 import "../match/match.css";
 
 export const metadata = { title: "Hoy · Portal 360 Tyres" };
@@ -35,11 +41,13 @@ export default async function HoyPage({ searchParams }: { searchParams: Promise<
   const scoring = loadPortalConfig().scoring;
   // el técnico no se asigna empresas: sin bloque de mejores flotas
   const showBest = canAssignSelf(user, { ownerUserId: null });
-  const [opps, appointments, best, matchLine] = await Promise.all([
+  const [opps, appointments, best, matchLine, falta] = await Promise.all([
     store.listOpportunities({ ownerId: user.id, open: true }),
     store.listAppointments({ userId: user.id, from, to }),
     showBest ? bestFleets(store, user, scoring, { now, limit: scoring.mejores.hoy }) : null,
     canUseMatch(user) ? todayMatchLine(store, user).catch(() => null) : null,
+    // corrida P: solo quien trabaja cartera (el técnico no es dueño de empresas)
+    showBest ? teFaltaParaAvanzar(store, user).catch((): TeFalta | null => null) : null,
   ]);
   const today = selectToday(opps, appointments, now);
   const paused = user.whatsapp ? pausedForToday(pausedOf(await store.getPortalConversation(user.whatsapp).catch(() => null)), now) : [];
@@ -53,7 +61,10 @@ export default async function HoyPage({ searchParams }: { searchParams: Promise<
     ]),
   ];
   const companies = new Map<number, Company>();
-  for (const c of await Promise.all(ids.map((id) => store.getCompany(id)))) if (c) companies.set(c.id, c);
+  const [list, resumen] = await Promise.all([Promise.all(ids.map((id) => store.getCompany(id))), ids.length ? store.centroResumen(ids).catch(() => []) : Promise.resolve([])]);
+  for (const c of list) if (c) companies.set(c.id, c);
+  const avance = avancesPorEmpresa(ids, resumen);
+  const guion = await guionOficina(store, today.citas.flatMap((d) => d.citas), avance).catch(() => ({ porEmpresa: new Set<number>(), preguntas: [] }));
   const name = (id: number) => companies.get(id)?.razonSocial ?? `Empresa #${id}`;
 
   return (
@@ -83,7 +94,8 @@ export default async function HoyPage({ searchParams }: { searchParams: Promise<
                 <li key={o.id}>
                   <Link className="pt-company-link" href={`/portal/empresas/${o.companyId}`}>
                     {name(o.companyId)}
-                  </Link>
+                  </Link>{" "}
+                  <AvanceTag avance={avance.get(o.companyId)} />
                   <div>{o.proximaAccion || "(sin descripción)"}</div>
                   <div className="pt-small">
                     <span className={vencida ? "pt-overdue" : "pt-muted"}>
@@ -184,13 +196,24 @@ export default async function HoyPage({ searchParams }: { searchParams: Promise<
                         <strong className="pt-mono">{formatLimaTime(c.startsAt)}</strong>{" "}
                         <Link className="pt-company-link" href={`/portal/empresas/${c.companyId}`}>
                           {name(c.companyId)}
-                        </Link>
+                        </Link>{" "}
+                        <AvanceTag avance={avance.get(c.companyId)} />
                         <div className="pt-small pt-muted">
                           {c.lugar ?? "Lugar por confirmar"}
                           {c.conTecnico && " · con técnico"}
                           {c.estado !== "programada" && ` · ${c.estado}`}
                         </div>
                         {c.notas && <div className="pt-small">{c.notas}</div>}
+                        {c.estado === "programada" && guion.porEmpresa.has(c.companyId) && (
+                          <div className="pv-guion">
+                            <strong>Aún no sabes dónde están sus unidades.</strong> Pregunta en recepción:
+                            <ol>
+                              {guion.preguntas.map((q) => (
+                                <li key={q.id}>{q.texto}</li>
+                              ))}
+                            </ol>
+                          </div>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -200,6 +223,33 @@ export default async function HoyPage({ searchParams }: { searchParams: Promise<
           )}
         </section>
       </div>
+
+      {falta && falta.total > 0 && (
+        <section className="pt-card" aria-labelledby="falta-title">
+          <h2 id="falta-title">Te falta para avanzar</h2>
+          <p className="pt-small pt-muted" style={{ marginTop: 0 }}>
+            Tus empresas que aún no tienen el centro de compra, el decisor o las preguntas clave del sondeo
+            {falta.total > falta.items.length ? ` (las primeras ${falta.items.length} de ${falta.total})` : ""}.
+          </p>
+          <ul className="pt-list">
+            {falta.items.map((it) => (
+              <li key={it.companyId}>
+                <Link className="pt-company-link" href={`/portal/empresas/${it.companyId}`}>
+                  {it.razonSocial}
+                </Link>{" "}
+                <AvanceTag avance={it.avance} />
+                <div className="pt-small pt-muted">{faltaTexto(it)}</div>
+                <div className="pt-small">
+                  →{" "}
+                  <Link className="mv-link" href={it.siguiente.href}>
+                    {it.siguiente.texto}
+                  </Link>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {best && <BestFleets size={scoring.mejores.hoy} dias={scoring.mejores.sinActividadDias} {...groupForToday(best.rows)} />}
     </div>

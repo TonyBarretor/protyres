@@ -51,6 +51,15 @@
  * Ubicación: setCompanyDireccion (Agregar dirección, con permiso), directionsLink (Cómo llegar: exacta o búsqueda
  * aproximada), locationText ("Ate, Lima").
  *
+ * Corrida P (centro de compra, sondeo y tipo de cliente)
+ *   - Lo confirmado reemplaza lo estimado: el cálculo lee el sondeo (sondeoParaMatch) y usa las medidas y el volumen
+ *     confirmados (flotaConSondeo, sondeo.ts); el detalle guarda lo inferido y lo confirmado; la tarjeta: `confirmado`.
+ *   - Al guardar el sondeo con cambioMatch: recalcMatchTrasSondeo(store, companyId, { cambioMatch }) recalcula solo esa
+ *     empresa (recalcMatchEmpresa) con el stock del último cálculo.
+ *   - Tipo de cliente (tipo.ts): por defecto Flota y Sin clasificar en las vistas (filtro `tipo`), loadTipoContext una vez
+ *     por pantalla, tipoFiltro para las consultas paginadas (Prospectos, "mejores"). Avance del paso 1: filtro `avance`.
+ *   - Informes de solo lectura (informes.ts): `npm run portal:sondeo-vs-inferencia` y `npm run portal:tipos-cliente`.
+ *
  * Textos: purchaseText, visitReason, estadoLabel, podriaLlevarText (text.ts). Config: config/portal.json `match`
  * (config.ts). Análisis: analyzeFleets/formatAnalysis (`npm run match:analisis-flotas`). Equivalencias: sizes.ts
  * (`npm run match:equivalencias`).
@@ -75,6 +84,8 @@ export * from "./schedule";
 export * from "./progress";
 export * from "./analysis";
 export * from "./company";
+export * from "./sondeo";
+export * from "./tipo";
 
 /**
  * Prender/quitar la prioridad y recalcular en un paso (portal y bot). Con `prices` el stock es el vivo; sin él, la foto

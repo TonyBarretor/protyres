@@ -5,6 +5,11 @@
  *
  * Pasos: siembra de productos (idempotente) -> stock propio con su disponible -> apaga las prioridades sin disponible
  * (con aviso) -> empresas del padrón (flota por medida) y ventas reales de neumáticos -> computeMatches -> guarda.
+ *
+ * Corrida P: el cálculo lee también lo que confirmó el sondeo (sondeoParaMatch). Al confirmar medidas o volumen de una
+ * empresa (guardarRespuestas devuelve cambioMatch), basta recalcular ESA empresa: recalcMatchEmpresa (lee solo su flota y
+ * sus ventas, usa el stock y las equivalencias del último cálculo y reemplaza solo sus filas; el completo lee todas las
+ * empresas y tarda varios segundos contra la base). recalcMatchTrasSondeo lo hace sin romper a quien llama.
  */
 import { loadPortalConfig } from "../config";
 import { loadSalesSettings } from "../sales/config";
@@ -15,6 +20,8 @@ import { computeMatches, type MatchProductInput, type MatchSaleLine } from "./co
 import { seedPriorityProducts, switchOffSoldOut } from "./products";
 import { canonicalSize } from "./sizes";
 import { ownStockProducts, type MatchStockProduct, type OwnStockSource } from "./stock";
+import { sondeoParaMatch } from "./sondeo";
+import type { MatchEquivalencia } from "./config";
 
 export interface MatchDeps {
   store: PortalStore;
@@ -110,9 +117,11 @@ export async function recalcMatch(deps: MatchDeps, motivo: string): Promise<Reca
   // sin productos prioritarios activos no hay nada que cruzar: no se leen empresas ni ventas (3–5 s contra la base)
   const companies = active.length ? await store.matchInputs() : [];
   const sales = active.length ? saleLines(await store.querySales({ tipoLinea: ["neumatico"] }), leasingRucs) : [];
+  // corrida P: lo confirmado por el sondeo reemplaza lo estimado (tabla chica: solo empresas con respuestas)
+  const sondeo = active.length ? await sondeoParaMatch(store).catch(() => new Map()) : new Map();
   const t1 = Date.now();
 
-  const computed = computeMatches({ companies, products: active, sales, cfg, leasingRucs, now });
+  const computed = computeMatches({ companies, products: active, sales, cfg, leasingRucs, now, sondeo });
   // se guarda lo que las vistas pueden mostrar: desde match.minPctLista, las que ya compraron y las de solo ventas
   const out = { ...computed, rows: computed.rows.filter((r) => r.pct === null || r.pct >= cfg.minPctLista || r.yaCompro) };
   const t2 = Date.now();
@@ -154,6 +163,60 @@ export async function recalcMatchAfterStockLoad(portal: PortalStore | (() => Pro
     return await recalcMatchSafely({ store, prices, why: "carga de stock", log });
   } catch (err) {
     log?.(`[match] no pude recalcular tras la carga de stock: ${(err as Error).message}`);
+    return null;
+  }
+}
+
+export interface RecalcEmpresaResult {
+  companyId: number;
+  /** Filas que quedaron para la empresa. */
+  filas: number;
+  durationMs: number;
+}
+
+/**
+ * Corrida P — recálculo de UNA empresa (al confirmar su sondeo): su flota, sus ventas y su sondeo contra los productos
+ * prioritarios del último cálculo (su foto de stock y sus equivalencias), y reemplaza solo sus filas. Da lo mismo que el
+ * cálculo completo para esa empresa con el mismo stock. null si aún no hay ningún cálculo (no hay con qué cruzar).
+ */
+export async function recalcMatchEmpresa(deps: MatchDeps & { companyId: number }): Promise<RecalcEmpresaResult | null> {
+  const t0 = Date.now();
+  const cfg = deps.cfg ?? loadPortalConfig().match;
+  const leasingRucs = deps.leasingRucs ?? loadSalesSettings().leasingRucs;
+  const now = deps.now ?? new Date();
+  const { store, companyId } = deps;
+  const run = await store.latestMatchRun();
+  if (!run) return null;
+  const data = run.data as unknown as Partial<MatchRunData>;
+  const products = await store.listMatchProducts();
+  const priority = new Map(products.filter((p) => p.prioridad).map((p) => [p.code, p]));
+  const active: MatchProductInput[] = ((data.stock ?? []) as MatchStockProduct[])
+    .filter((st) => priority.has(st.code) && st.available > 0)
+    .map((st) => ({ ...st, aplicacion: priority.get(st.code)!.aplicacion }));
+  const companies = active.length ? await store.matchInputs([companyId]) : [];
+  const c = companies[0];
+  const sales = c ? saleLines(await store.querySales({ companyRucs: [c.ruc], tipoLinea: ["neumatico"] }), leasingRucs).filter((l) => l.ruc === c.ruc) : [];
+  const sondeo = c ? await sondeoParaMatch(store, [companyId]) : new Map();
+  const computed = c
+    ? computeMatches({ companies, products: active, sales, cfg, leasingRucs, now, sondeo, equivalencias: (data.equivalencias ?? {}) as Record<string, MatchEquivalencia> })
+    : { rows: [] };
+  const rows = computed.rows.filter((r) => r.companyId === companyId && (r.pct === null || r.pct >= cfg.minPctLista || r.yaCompro));
+  const filas = await store.replaceMatchResultsForCompany(companyId, rows);
+  return { companyId, filas, durationMs: Date.now() - t0 };
+}
+
+/**
+ * Tras guardar el sondeo: si cambiaron medidas o volumen (`cambioMatch` de guardarRespuestas), recalcula esa empresa. Nunca
+ * rompe a quien llama (portal, bot, voz): si falla, lo registra.
+ */
+export async function recalcMatchTrasSondeo(store: PortalStore, companyId: number, opts: { cambioMatch: boolean; log?: (m: string) => void; now?: Date } = { cambioMatch: true }): Promise<RecalcEmpresaResult | null> {
+  if (!opts.cambioMatch) return null;
+  try {
+    const r = await recalcMatchEmpresa({ store, companyId, now: opts.now, log: opts.log });
+    if (r) opts.log?.(`[match] recalculada la empresa ${companyId} tras el sondeo: ${r.filas} filas en ${r.durationMs} ms`);
+    return r;
+  } catch (err) {
+    (opts.log ?? console.error)(`[match] no pude recalcular la empresa ${companyId} tras el sondeo: ${(err as Error).message}`);
     return null;
   }
 }

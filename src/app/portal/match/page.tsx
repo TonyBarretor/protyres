@@ -10,6 +10,9 @@
  * Corrida L: filtro por distrito (aparece al elegir departamento; ?dist=<código INEI>), dirección en cada tarjeta (la de
  * operación manda; si no, el domicilio fiscal de SUNAT) con Cómo llegar y copiar, aviso de SUNAT en rojo o ámbar, y la
  * leyenda del domicilio fiscal una sola vez arriba de la lista.
+ * Corrida P: filtros por tipo de cliente (por defecto Flota y Sin clasificar; ?tc=) y por avance del paso 1 (?av=); cada
+ * tarjeta dice CONFIRMADO si el sondeo confirmó sus medidas, su avance y su tipo. Los contactos de las tarjetas se leen en
+ * una sola consulta (antes una por empresa).
  * Todo lee lo guardado por el cálculo por lotes (src/lib/portal/match): abrir la página no recalcula el cruce.
  * Vendedor, supervisor y admin (el técnico recibe "no encontrada").
  */
@@ -33,6 +36,8 @@ import {
   MATCH_PAGE,
   MATCH_MAX_SHOWN,
   MATCH_PLAN_PATH,
+  AVANCE_OPCIONES,
+  filterSelectHidden,
   MAX_APLICACION,
   MAX_PLAN,
   matchHref,
@@ -49,6 +54,7 @@ import type { MatchProgressRow } from "@/lib/portal/match";
 import { Flash } from "../_components/bits";
 import { DIRECCION_LEGEND } from "../_components/Direccion";
 import { saveAplicacion, togglePriority } from "./actions";
+import { loadTipoContext, tipoOpciones } from "@/lib/portal/match/tipo";
 import { CompanyGroupCard, CompanyMatchCard, PLAN_FORM, SalesOnlyCard } from "./cards";
 import { AutoSubmitSelect, PlanBar } from "./client";
 import "./match.css";
@@ -60,8 +66,11 @@ const str = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 async function contactsOf(store: PortalStore, ids: (number | null)[]): Promise<Map<number, Contact[]>> {
   const uniq = [...new Set(ids.filter((x): x is number => x !== null))];
-  const lists = await Promise.all(uniq.map((id) => store.listContacts(id)));
-  return new Map(uniq.map((id, i) => [id, lists[i]]));
+  const out = new Map<number, Contact[]>(uniq.map((id) => [id, []]));
+  if (!uniq.length) return out;
+  // corrida P: una consulta para toda la página (las tarjetas ya son solo de empresas que quien mira puede ver)
+  for (const k of await store.listContactsFor(uniq)) out.get(k.companyId)?.push(k);
+  return out;
 }
 
 async function ownerNames(store: PortalStore, user: PortalUser): Promise<Map<number, string>> {
@@ -132,6 +141,9 @@ function Chips({ p, cortes, distritos }: { p: MatchParams; cortes: number[]; dis
         />
       )}
       {rest.map(chip)}
+      {/* corrida P: tipo de cliente (por defecto Flota y Sin clasificar) y avance del paso 1 */}
+      <AutoSubmitSelect name="tc" value={p.filters.tipo ?? ""} label="Tipo de cliente" hidden={filterSelectHidden(p, "tipo")} options={tipoOpciones()} />
+      <AutoSubmitSelect name="av" value={p.filters.avance ?? ""} label="Avance del paso 1" hidden={filterSelectHidden(p, "avance")} options={AVANCE_OPCIONES} />
       {hasFilters(p.filters) && (
         <Link href={matchHref(p, { filters: {} })} className="mv-chip mv-chip-clear" scroll={false}>
           Quitar filtros
@@ -349,7 +361,8 @@ async function Overview({ p, store, user, flash }: { p: MatchParams; store: Port
             {ov.calculadoAt && <span className="pt-small pt-muted">actualizado {formatLimaDateTime(ov.calculadoAt)}</span>}
           </div>
           <p className="pt-small pt-muted" style={{ margin: 0 }}>
-            Toca un producto para ver a quién ofrecérselo. El match es una estimación: la medida de cada flota se deduce del tipo de vehículo del padrón del MTC.
+            Toca un producto para ver a quién ofrecérselo. El match es una estimación: la medida de cada flota se deduce del tipo de vehículo del padrón del MTC, salvo
+            las que confirmaron sus medidas en el sondeo (CONFIRMADO). Cuenta flotas y empresas sin clasificar; los demás tipos de cliente se ven con el filtro de tipo.
           </p>
           <ul className="mv-prods">
             {ov.productos.map((prod) => (
@@ -367,9 +380,11 @@ async function Overview({ p, store, user, flash }: { p: MatchParams; store: Port
 
 async function ByCompany({ p, store, user, flash, now }: { p: MatchParams; store: PortalStore; user: PortalUser; flash: { aviso?: string; error?: string }; now: Date }) {
   const cfg = loadPortalConfig().match;
+  // corrida P: las ventas para el tipo de cliente sugerido, una vez para las dos consultas
+  const tipos = await loadTipoContext(store);
   const [ov, groups, owners, distritos] = await Promise.all([
-    matchOverview(store, user, { cfg }),
-    matchesByCompany(store, user, p.filters, { cfg, limit: p.n, now }),
+    matchOverview(store, user, { cfg, tipos }),
+    matchesByCompany(store, user, p.filters, { cfg, limit: p.n, now, tipos }),
     ownerNames(store, user),
     distritosOf(store, p),
   ]);
@@ -493,6 +508,7 @@ async function ProductView({ p, store, user, flash, now }: { p: MatchParams; sto
               <p className="pt-small pt-muted" style={{ margin: 0 }}>
                 <b>{fmtInt(r.total)}</b> {r.total === 1 ? "empresa" : "empresas"} · de mayor a menor match
                 {r.ocultasPorFiltro > 0 && ` · ${fmtInt(r.ocultasPorFiltro)} fuera por los filtros`}
+                {r.ocultasPorTipo > 0 && ` · ${fmtInt(r.ocultasPorTipo)} de otros tipos de cliente (filtro de tipo)`}
               </p>
               <p className="pt-legend" style={{ margin: 0 }}>
                 {DIRECCION_LEGEND}

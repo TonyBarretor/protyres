@@ -1,6 +1,8 @@
 /**
  * Pipeline: tablero por etapa. El vendedor ve las suyas; supervisor/admin todas (filtro por vendedor con ?vendedor=id).
  * Mover de etapa = server action moveOpportunityStage (guarda historial con moveStage).
+ * Corrida P: cada oportunidad lleva el avance del paso 1 de su empresa (Flota y Sin clasificar) o su tipo de cliente si es
+ * otro; una consulta del resumen del paso 1 y una de ventas (tipo sugerido) para todo el tablero.
  */
 import Link from "next/link";
 import { canSeeAll } from "@/lib/portal/auth/permissions";
@@ -14,6 +16,10 @@ import { CLOSED_WINDOW_DAYS, groupPipeline, pipelineTotals } from "@/lib/portal/
 import { formatLimaDateTime } from "@/lib/portal/ui/time";
 import { moveOpportunityStage } from "../actions";
 import { Flash, TempChip } from "../_components/bits";
+import { avancesPorEmpresa } from "@/lib/portal/centro/avance";
+import { loadTipoContext, tipoDe } from "@/lib/portal/match/tipo";
+import { CentroTags } from "../match/tags";
+import "../match/match.css";
 
 export const metadata = { title: "Pipeline · Portal 360 Tyres" };
 
@@ -31,7 +37,13 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
   const cols = groupPipeline(opps, { ownerId });
   const shownCompanyIds = [...new Set(cols.flatMap((c) => c.items.map((o) => o.companyId)))];
   const companies = new Map<number, Company>();
-  for (const c of await Promise.all(shownCompanyIds.map((id) => store.getCompany(id)))) if (c) companies.set(c.id, c);
+  const [list, resumen, tipoCtx] = await Promise.all([
+    Promise.all(shownCompanyIds.map((id) => store.getCompany(id))),
+    shownCompanyIds.length ? store.centroResumen(shownCompanyIds).catch(() => []) : Promise.resolve([]),
+    loadTipoContext(store),
+  ]);
+  for (const c of list) if (c) companies.set(c.id, c);
+  const avance = avancesPorEmpresa(shownCompanyIds, resumen);
   const totals = pipelineTotals(cols);
   const userName = (uid: number | null) => (uid === null ? "Sin dueño" : (users.find((u) => u.id === uid)?.nombre ?? `#${uid}`));
   const back = `/portal/pipeline${ownerId !== undefined && all ? `?vendedor=${ownerId}` : ""}`;
@@ -98,6 +110,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
                     </Link>
                     {company && <TempChip t={company.temperatura} />}
                   </div>
+                  {company && <CentroTags avance={avance.get(o.companyId)} tipo={tipoDe(tipoCtx, company)} />}
                   <div className="pt-small pt-muted">
                     {all && `${userName(o.ownerUserId)} · `}
                     {company ? `${fmtInt(company.unidades)} unidades` : ""}

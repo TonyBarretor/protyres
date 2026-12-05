@@ -16,6 +16,7 @@ import { botTextUrl, cardActions, phoneLinks, quoteText, type MatchActionId } fr
 import { limaDateKey } from "@/lib/portal/ui/time";
 import { assignMatch, scheduleMatch } from "./actions";
 import { CopyButton } from "./client";
+import { CentroTags } from "./tags";
 
 type Viewer = Pick<PortalUser, "id" | "rol" | "activo" | "nombre">;
 type ProductRef = Pick<MatchProductCard, "code" | "nombre" | "medida" | "disponible" | "etiqueta">;
@@ -33,15 +34,21 @@ export function EstadoTag({ estado, owner }: { estado: string; owner?: string | 
   );
 }
 
-/** Porcentaje grande con su barra y "estimado" (la medida de la flota se infiere por tipo de vehículo). */
-export function MatchPct({ pct, small = false }: { pct: number; small?: boolean }) {
+/**
+ * Porcentaje grande con su barra y "estimado" (la medida de la flota se infiere por tipo de vehículo). Corrida P: si el
+ * sondeo confirmó sus medidas, "confirmado" (el cálculo usó las medidas que dijo la empresa).
+ */
+export function MatchPct({ pct, small = false, confirmado = false }: { pct: number; small?: boolean; confirmado?: boolean }) {
+  const title = confirmado
+    ? "Confirmado: la empresa dijo qué medidas usa (sondeo); el match usa esas medidas y su volumen."
+    : "Estimado: la medida de cada flota se infiere por tipo de vehículo; no es un dato confirmado.";
   return (
-    <div className={`mv-pct${small ? " mv-pct-sm" : ""}`} title="Estimado: la medida de cada flota se infiere por tipo de vehículo; no es un dato confirmado.">
+    <div className={`mv-pct${small ? " mv-pct-sm" : ""}`} title={title}>
       <div className="mv-pct-head">
         <span className="mv-pct-num">{pct}%</span>
-        <span className="mv-badge mv-badge-est">estimado · flota</span>
+        {confirmado ? <span className="mv-badge mv-badge-conf">confirmado</span> : <span className="mv-badge mv-badge-est">estimado · flota</span>}
       </div>
-      <div className="mv-bar" role="img" aria-label={`Match estimado ${pct}%`}>
+      <div className="mv-bar" role="img" aria-label={`Match ${confirmado ? "confirmado" : "estimado"} ${pct}%`}>
         <span style={{ width: `${Math.max(2, Math.min(100, pct))}%` }} />
       </div>
     </div>
@@ -316,11 +323,12 @@ export function CompanyMatchCard({
         <EstadoTag estado={c.estado} owner={c.estado === "Prospecto" ? owner : null} />
         {c.excluida && <span className="pt-tag pt-tag-mtc">{c.excluida === "estado" ? "Estado" : "Leasing"}</span>}
         <SunatAvisoTag aviso={c.sunatAviso} />
+        <CentroTags avance={c.avance} tipo={c.tipoInfo} />
         <PlanCheck c={c} code={product.code} />
       </div>
       <h3 className="mv-name">{c.companyId !== null ? <Link href={`/portal/empresas/${c.companyId}`}>{c.razonSocial}</Link> : c.razonSocial}</h3>
       <Ruc ruc={c.ruc} />
-      {c.pct !== null && <MatchPct pct={c.pct} />}
+      {c.pct !== null && <MatchPct pct={c.pct} confirmado={c.confirmado} />}
       <p className="mv-desglose">{c.detalle.desglose}</p>
       <MatchBadges c={c} />
       {(c.podriaLlevarTexto || c.tamanoTexto) && <p className="pt-small pt-muted mv-meta">{[c.podriaLlevarTexto, c.tamanoTexto].filter(Boolean).join(" · ")}</p>}
@@ -341,7 +349,7 @@ function SubMatch({ m, p }: { m: MatchCard; p: ProductRef | undefined }) {
         <Link className="mv-sub-prod" href={`/portal/match?p=${m.productCode}`}>
           {p?.etiqueta ?? m.productCode}
         </Link>
-        {m.pct !== null && <MatchPct pct={m.pct} small />}
+        {m.pct !== null && <MatchPct pct={m.pct} small confirmado={m.confirmado} />}
       </div>
       <p className="mv-desglose">{m.detalle.desglose}</p>
       <MatchBadges c={{ ...m, avisoCredito: null }} />
@@ -383,6 +391,7 @@ export function CompanyGroupCard({
         <EstadoTag estado={c.estado} owner={c.estado === "Prospecto" ? owner : null} />
         {c.excluida && <span className="pt-tag pt-tag-mtc">{c.excluida === "estado" ? "Estado" : "Leasing"}</span>}
         <SunatAvisoTag aviso={c.sunatAviso} />
+        <CentroTags avance={c.avance} tipo={c.tipoInfo} />
         {refs[0] && <PlanCheck c={c} code={refs[0].code} />}
       </div>
       <h3 className="mv-name">
@@ -427,6 +436,7 @@ export function SalesOnlyCard({ c, product, viewer, back, bot, now }: { c: Match
         <EstadoTag estado={c.estado} />
         {c.detalle.bancoSinClienteFinal && <span className="pt-tag pt-tag-mtc">Leasing sin cliente final</span>}
         <SunatAvisoTag aviso={c.sunatAviso} />
+        <CentroTags avance={null} tipo={c.tipoInfo} />
       </div>
       <h3 className="mv-name">{c.companyId !== null ? <Link href={`/portal/empresas/${c.companyId}`}>{c.razonSocial}</Link> : c.razonSocial}</h3>
       <Ruc ruc={c.ruc} />

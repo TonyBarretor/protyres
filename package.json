@@ -43,6 +43,8 @@
     "portal:import-ventas": "tsx --tsconfig tsconfig.cli.json src/cli/portal-import-ventas.ts",
     "portal:limpiar-stock": "tsx --tsconfig tsconfig.cli.json src/cli/portal-limpiar-stock.ts",
     "portal:import-contactos": "tsx --tsconfig tsconfig.cli.json src/cli/portal-import-contactos.ts",
+    "portal:sondeo-vs-inferencia": "tsx --tsconfig tsconfig.cli.json src/cli/portal-sondeo-vs-inferencia.ts",
+    "portal:tipos-cliente": "tsx --tsconfig tsconfig.cli.json src/cli/portal-tipos-cliente.ts",
     "match:analisis-flotas": "tsx --tsconfig tsconfig.cli.json src/cli/match-analisis-flotas.ts",
     "match:equivalencias": "tsx --tsconfig tsconfig.cli.json src/cli/match-equivalencias.ts"
   },

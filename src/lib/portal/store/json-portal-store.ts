@@ -38,6 +38,8 @@ import {
   weightedMarginPct,
   type FleetAggRow,
 } from "./shared";
+import { avanceDe } from "../centro/avance";
+import { tipoSugerido } from "../centro/tipo-cliente";
 import type {
   Activity,
   ActivityFilter,
@@ -54,6 +56,7 @@ import type {
   CompanyRow,
   CompanySearch,
   CompanySearchResult,
+  TipoClienteFiltro,
   Contact,
   ContactInput,
   ContactPatch,
@@ -834,8 +837,12 @@ export class JsonPortalStore implements PortalStore {
     const sectors = opts.sector?.length ? new Set<string>(opts.sector) : null;
     const marcas = opts.marcas?.length ? opts.marcas.map(normMarca) : null;
     const marcaIdx = marcas ? this.marcasByCompany() : null;
+    const tipoOk = await this.tipoClienteFilter(opts.tipoCliente);
+    const avanceOk = await this.avanceFilter(opts.avance);
     const matches: Company[] = [];
     for (const c of this.companies.values()) {
+      if (tipoOk && !tipoOk(c)) continue;
+      if (avanceOk && !avanceOk(c)) continue;
       if (terms.compact && !(nameMatches(companyNameKey(c.razonSocial), terms) || (qDigits && c.ruc.startsWith(qDigits)))) continue;
       // con distrito elegido manda el distrito (más específico; lo ofrece listDistritos con Lima y Callao juntos y la
       // ubicación de SUNAT para empresas sin departamento en el MTC): el departamento no vuelve a excluir
@@ -875,6 +882,26 @@ export class JsonPortalStore implements PortalStore {
       }
     }
     return { rows: page, total: rows.length };
+  }
+
+  /**
+   * Corrida P: filtro por tipo de cliente (el confirmado, o el sugerido con las reglas del filtro: tipoSugerido). Misma
+   * regla que tipoClienteSql en el store de Postgres. null: sin filtro.
+   */
+  private async tipoClienteFilter(f: TipoClienteFiltro | undefined): Promise<((c: Company) => boolean) | null> {
+    if (!f) return null;
+    const tipos = new Set(f.tipos);
+    const ventas = new Map((await this.salesByClient()).map((r) => [r.ruc, r]));
+    const cfg = { revendedorPalabras: f.reglas.revendedorPalabras, ocasionalMaxLineas: f.reglas.ocasionalMaxLineas, porDefecto: [] };
+    return (c) => tipos.has(c.tipoCliente ?? tipoSugerido(c, ventas.get(c.ruc), { leasingRucs: f.reglas.leasingRucs, cfg }).tipo);
+  }
+
+  /** Corrida P: filtro por avance del paso 1 (avanceDe sobre centroResumen). null: sin filtro. */
+  private async avanceFilter(avance: CompanySearch["avance"]): Promise<((c: Company) => boolean) | null> {
+    if (!avance?.length) return null;
+    const want = new Set<string>(avance);
+    const by = new Map((await this.centroResumen()).map((r) => [r.companyId, r]));
+    return (c) => want.has(avanceDe(by.get(c.id)).avance);
   }
 
   async listMarcas(): Promise<MarcaCount[]> {
@@ -2645,8 +2672,10 @@ export class JsonPortalStore implements PortalStore {
     for (const a of this.activities) if (a.occurredAt >= q.activeSince) recent.add(a.companyId);
     // corrida L: estado o condición de SUNAT en alerta, al final (sin ocultarse)
     const alert = (c: Company) => sunatAlertRank(this.sunatOf(c.ruc), q.alerta);
+    const tipoOk = await this.tipoClienteFilter(q.tipoCliente);
     const eligible = [...this.companies.values()]
       .filter((c) => c.score !== null && (c.ownerUserId === null || (c.ownerUserId === q.userId && !recent.has(c.id))))
+      .filter((c) => !tipoOk || tipoOk(c))
       .sort((a, b) => alert(a) - alert(b) || (b.score ?? 0) - (a.score ?? 0) || a.id - b.id);
     const offset = Math.max(0, q.offset ?? 0);
     const rows = eligible.slice(offset, offset + Math.max(0, q.limit)).map((c) => ({ ...structuredClone(c), propia: c.ownerUserId === q.userId, sunat: this.sunatOf(c.ruc) }));
@@ -2681,9 +2710,11 @@ export class JsonPortalStore implements PortalStore {
 
   // ── Match Venta (corrida K) ──
 
-  async matchInputs(): Promise<MatchCompanyInput[]> {
+  async matchInputs(companyIds?: number[]): Promise<MatchCompanyInput[]> {
     const out: MatchCompanyInput[] = [];
+    const only = companyIds ? new Set(companyIds) : null;
     for (const c of [...this.companies.values()].sort((a, b) => a.id - b.id)) {
+      if (only && !only.has(c.id)) continue;
       const medidas: Record<string, MatchFleetSize> = {};
       const clases: Record<string, number> = {};
       for (const key of this.fleetByCompany.get(c.id) ?? []) {
@@ -2713,6 +2744,7 @@ export class JsonPortalStore implements PortalStore {
         credito: this.credit.get(c.id)?.estado ?? null,
         medidas,
         clases,
+        tipoCliente: c.tipoCliente ?? null,
       });
     }
     return out;
@@ -2796,6 +2828,15 @@ export class JsonPortalStore implements PortalStore {
     return r ? structuredClone(r) : null;
   }
 
+  async replaceMatchResultsForCompany(companyId: number, rows: MatchResultInput[]): Promise<number> {
+    // como Postgres: sin ningún cálculo guardado no se agregan filas (solo se quitan las de la empresa)
+    const mine = this.matchRuns.length ? rows.filter((r) => r.companyId === companyId) : [];
+    let id = this.matchResults.reduce((m, r) => Math.max(m, r.id), 0);
+    this.matchResults = [...this.matchResults.filter((r) => r.companyId !== companyId), ...mine.map((r) => ({ ...structuredClone(r), id: ++id }))];
+    this.changed();
+    return mine.length;
+  }
+
   async listMatchSummaries(q: MatchResultQuery = {}): Promise<MatchResultSummary[]> {
     return (await this.matchRows(q, false)) as MatchResultSummary[];
   }
@@ -2836,6 +2877,9 @@ export class JsonPortalStore implements PortalStore {
         direccion: c?.direccion ?? null,
         unidades: c?.unidades ?? 0,
         lastActivityAt: c ? (lastAct.get(c.id) ?? null) : null,
+        centroLat: c?.centroLat ?? null,
+        centroLng: c?.centroLng ?? null,
+        tipoCliente: c?.tipoCliente ?? null,
         sunat: this.sunatOf(r.ruc),
       });
     }
