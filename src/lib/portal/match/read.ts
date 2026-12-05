@@ -30,7 +30,8 @@ import { sameDepartamento } from "../sunat/ubigeo";
 import { avanceDe, parseAvance, type Avance, type AvanceInfo } from "../centro/avance";
 import type { TipoClienteInfo } from "../centro/tipo-cliente";
 import { loadTipoContext, parseTipoFiltro, pasaTipo, tipoDe, type TipoContext } from "./tipo";
-import type { TipoCliente } from "../store/types";
+import type { SondeoPregunta, TipoCliente } from "../store/types";
+import { avisoCotizarTexto, faltanClavePorEmpresa } from "../sondeo/service";
 
 export type MatchViewer = Pick<PortalUser, "id" | "rol">;
 
@@ -64,6 +65,8 @@ export interface MatchFilters {
 export interface MatchListCtx {
   tipos: TipoContext;
   avance: Map<number, AvanceInfo>;
+  /** Preguntas clave sin responder de las empresas de la página (para el aviso al cotizar). */
+  faltanClave?: Map<number, Pick<SondeoPregunta, "texto">[]>;
 }
 
 // Las listas muestran desde match.minPctLista (30%); las que ya compraron la medida salen siempre.
@@ -96,6 +99,8 @@ export interface MatchCard extends MatchResultView {
   tipoInfo: TipoClienteInfo | null;
   /** Corrida P: avance del paso 1 (null sin empresa o si la vista no lo cargó). */
   avance: AvanceInfo | null;
+  /** Corrida P: "Ojo: vas a cotizar sin saber quién decide…" en el panel Cotizar (null: nada que avisar o no cargado). */
+  avisoCotizar: string | null;
 }
 
 export interface MatchProductCard {
@@ -244,6 +249,10 @@ export function toCard(r: MatchResultView, viewer: MatchViewer, cfg: Pick<MatchC
     confirmado: r.detalle.fuente === "confirmado",
     tipoInfo: ctx ? tipoDeFila(ctx.tipos, r) : null,
     avance: ctx && r.companyId !== null ? (ctx.avance.get(r.companyId) ?? avanceDe(null)) : null,
+    avisoCotizar:
+      ctx?.faltanClave && r.companyId !== null
+        ? avisoCotizarTexto({ tipoCliente: r.tipoCliente ?? null, decisor: (ctx.avance.get(r.companyId) ?? avanceDe(null)).decisorIdentificado, faltanClave: ctx.faltanClave.get(r.companyId) ?? [] })
+        : null,
   };
 }
 
@@ -258,13 +267,16 @@ export async function loadListCtx(store: PortalStore, companyIds?: (number | nul
 }
 
 /** Completa el avance de las empresas que faltan en el contexto (la página, cuando no se filtró por avance). */
-async function withAvance(store: PortalStore, ctx: MatchListCtx, companyIds: (number | null)[]): Promise<MatchListCtx> {
-  const missing = [...new Set(companyIds.filter((x): x is number => x !== null && !ctx.avance.has(x)))];
-  if (!missing.length) return ctx;
-  const resumen = await store.centroResumen(missing).catch(() => []);
+async function withAvance(store: PortalStore, ctx: MatchListCtx, companyIds: (number | null)[], rows: Pick<MatchResultSummary, "companyId" | "tipoCliente">[] = []): Promise<MatchListCtx> {
+  const ids = [...new Set(companyIds.filter((x): x is number => x !== null))];
+  const missing = ids.filter((x) => !ctx.avance.has(x));
+  const [resumen, faltanClave] = await Promise.all([
+    missing.length ? store.centroResumen(missing).catch(() => []) : Promise.resolve([]),
+    faltanClavePorEmpresa(store, ids.map((id) => ({ id, tipoCliente: rows.find((r) => r.companyId === id)?.tipoCliente ?? null }))).catch(() => new Map()),
+  ]);
   const avance = new Map(ctx.avance);
   for (const id of missing) avance.set(id, avanceDe(resumen.find((r) => r.companyId === id)));
-  return { ...ctx, avance };
+  return { ...ctx, avance, faltanClave };
 }
 
 function runData(run: MatchRun | null): MatchRunData | null {
@@ -375,7 +387,7 @@ export async function matchesForProduct(
   const offset = Math.max(0, opts.offset ?? 0);
   const page = companies.slice(offset, offset + Math.max(1, opts.limit ?? 50));
   const [pageFull, soloFull] = [await withDetail(store, page), await withDetail(store, rows.filter((r) => r.tipo === "solo_ventas"))];
-  ctx = await withAvance(store, ctx, [...pageFull, ...soloFull].map((r) => r.companyId));
+  ctx = await withAvance(store, ctx, [...pageFull, ...soloFull].map((r) => r.companyId), [...pageFull, ...soloFull]);
   const empresas = pageFull.map((r) => toCard(r, viewer, cfg, opts.now, sc, ctx));
   const soloVentas = soloFull.map((r) => toCard(r, viewer, cfg, opts.now, sc, ctx));
   const ocultas = base.length - rows.length;
@@ -435,7 +447,7 @@ export async function matchesByCompany(
   const offset = Math.max(0, opts.offset ?? 0);
   const page = groups.slice(offset, offset + Math.max(1, opts.limit ?? 50));
   const full = new Map((await withDetail(store, page.flatMap((g) => g.list))).map((r) => [r.id, r]));
-  ctx = await withAvance(store, ctx, page.map((g) => g.companyId));
+  ctx = await withAvance(store, ctx, page.map((g) => g.companyId), page.map((g) => g.list[0]));
   const out = page.map((g) => {
     const cards = g.list.map((r) => toCard(full.get(r.id)!, viewer, cfg, opts.now, sc, ctx));
     return { companyId: g.companyId, ruc: g.list[0].ruc, razonSocial: g.list[0].razonSocial, orden: g.orden, matches: cards, estado: cards[0].estado, avisoCredito: cards[0].avisoCredito };

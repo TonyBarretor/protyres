@@ -83,6 +83,20 @@ export async function guardarRespuestas(
   return { ok: true, guardadas, sinCambio, cambioMatch };
 }
 
+/** Texto del aviso (puro): sin decisor y/o con preguntas clave sin responder. null: nada que avisar (o no aplica al tipo). */
+export function avisoCotizarTexto(
+  x: { tipoCliente: Company["tipoCliente"]; decisor: boolean; faltanClave: Pick<SondeoPregunta, "texto">[] },
+  opts: { cfg?: SondeoConfig; accion?: "cotizar" | "registrar la orden" } = {},
+): string | null {
+  const cfg = opts.cfg ?? loadSondeoConfig();
+  if (x.tipoCliente && !cfg.tipoCliente.porDefecto.includes(x.tipoCliente)) return null;
+  const faltas: string[] = [];
+  if (cfg.avisos.cotizarSinDecisor && !x.decisor) faltas.push("sin saber quién decide");
+  const n = x.faltanClave.length;
+  if (cfg.avisos.cotizarSinClaves && n) faltas.push(n === 1 ? `sin «${x.faltanClave[0].texto}» del sondeo` : `sin ${n} preguntas clave del sondeo`);
+  return faltas.length ? `Ojo: vas a ${opts.accion ?? "cotizar"} ${faltas.join(" y ")}.` : null;
+}
+
 /**
  * Aviso de una línea al cotizar o registrar una orden (no bloquea): sin decisor identificado y/o sin las preguntas clave.
  * Solo para los tipos por defecto (flota, sin clasificar; el sondeo no aplica igual a los demás). null: nada que avisar.
@@ -92,16 +106,16 @@ export async function avisoCotizar(store: PortalStore, companyId: number, opts: 
   if (!cfg.avisos.cotizarSinDecisor && !cfg.avisos.cotizarSinClaves) return null;
   const company = await store.getCompany(companyId);
   if (!company) return null;
-  if (company.tipoCliente && !cfg.tipoCliente.porDefecto.includes(company.tipoCliente)) return null;
-  const accion = opts.accion ?? "cotizar";
-  const faltas: string[] = [];
-  if (cfg.avisos.cotizarSinDecisor && !avanceDe((await store.centroResumen([companyId]))[0]).decisorIdentificado) faltas.push("sin saber quién decide");
-  if (cfg.avisos.cotizarSinClaves) {
-    const preguntas = await ensureSondeoPreguntas(store);
-    const estado = sondeoEstado(preguntas, await store.listSondeoRespuestas(companyId), juegoDe(company.tipoCliente));
-    const n = estado.faltanClave.length;
-    if (estado.claves && n) faltas.push(n === 1 ? `sin «${estado.faltanClave[0].texto}» del sondeo` : `sin ${n} preguntas clave del sondeo`);
-  }
-  if (!faltas.length) return null;
-  return `Ojo: vas a ${accion} ${faltas.join(" y ")}.`;
+  const [resumen, preguntas, respuestas] = await Promise.all([store.centroResumen([companyId]), ensureSondeoPreguntas(store), store.listSondeoRespuestas(companyId)]);
+  const estado = sondeoEstado(preguntas, respuestas, juegoDe(company.tipoCliente));
+  return avisoCotizarTexto({ tipoCliente: company.tipoCliente ?? null, decisor: avanceDe(resumen[0]).decisorIdentificado, faltanClave: estado.faltanClave }, { ...opts, cfg });
+}
+
+/** Preguntas clave sin responder de varias empresas (una consulta de respuestas), para avisar en listas. */
+export async function faltanClavePorEmpresa(store: PortalStore, companies: Pick<Company, "id" | "tipoCliente">[]): Promise<Map<number, SondeoPregunta[]>> {
+  if (!companies.length) return new Map();
+  const [preguntas, respuestas] = await Promise.all([ensureSondeoPreguntas(store), store.listSondeoRespuestasFor(companies.map((c) => c.id))]);
+  const by = new Map<number, SondeoRespuesta[]>();
+  for (const r of respuestas) by.set(r.companyId, [...(by.get(r.companyId) ?? []), r]);
+  return new Map(companies.map((c) => [c.id, sondeoEstado(preguntas, by.get(c.id) ?? [], juegoDe(c.tipoCliente)).faltanClave]));
 }

@@ -2,20 +2,19 @@
 /**
  * Corrida P — responder el sondeo desde la ficha: una respuesta a mano (origen "portal") o confirmar lo que el sistema
  * propone (origen "sistema"; la propuesta se vuelve a calcular aquí, no se confía en lo que manda el navegador). El permiso
- * lo verifica guardarRespuestas (canEditCentro). Si cambian las medidas o el volumen, Match Venta se recalcula como en
- * las acciones de Match Venta (recalcMatchSafely con el stock propio).
+ * lo verifica guardarRespuestas (canEditCentro). Si cambian las medidas o el volumen, Match Venta se recalcula solo para
+ * esa empresa (recalcMatchTrasSondeo).
  */
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/portal/auth/session";
-import { recalcMatchSafely } from "@/lib/portal/match/recalc";
+import { recalcMatchTrasSondeo } from "@/lib/portal/match/recalc";
 import { propuestasSondeo } from "@/lib/portal/sondeo/propuestas";
 import { cargarSondeo, guardarRespuestas } from "@/lib/portal/sondeo/service";
 import { getPortalStore } from "@/lib/portal/store";
 import type { PortalStore, SondeoOrigen, SondeoValor } from "@/lib/portal/store/types";
 import { parseRespuestaForm } from "@/lib/portal/ui/centro";
 import { formId } from "@/lib/portal/ui/labels";
-import { ownStockSource } from "@/lib/store/own-stock";
 
 function volver(companyId: number, kind: "aviso" | "error", msg: string, ancla = "sondeo"): never {
   redirect(`/portal/empresas/${companyId}?${new URLSearchParams({ [kind]: msg })}#${ancla}`);
@@ -36,10 +35,7 @@ async function ctx(formData: FormData) {
 async function guardar(store: PortalStore, user: Awaited<ReturnType<typeof requireUser>>, companyId: number, preguntaId: number, valor: SondeoValor, origen: SondeoOrigen): Promise<never> {
   const r = await guardarRespuestas(store, user, companyId, [{ preguntaId, valor }], origen);
   if (!r.ok) volver(companyId, "error", r.error, `p-${preguntaId}`);
-  if (r.cambioMatch) {
-    const c = await store.getCompany(companyId);
-    await recalcMatchSafely({ store, prices: ownStockSource(), why: `sondeo de ${c?.razonSocial ?? `#${companyId}`}` });
-  }
+  await recalcMatchTrasSondeo(store, companyId, { cambioMatch: r.cambioMatch });
   await store.flush();
   revalidatePath("/portal", "layout");
   volver(companyId, "aviso", r.guardadas.length ? "Respuesta guardada." : "Esa respuesta ya estaba así.", `p-${preguntaId}`);

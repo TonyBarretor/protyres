@@ -78,6 +78,15 @@ describe("pantallas con centro de compra, sondeo y tipo de cliente", () => {
     expect(porEmpresa).toContain("query=-12.270000%2C-76.870000");
   });
 
+  it("Match Venta: el panel Cotizar avisa en una línea si falta el decisor o las preguntas clave (no bloquea)", async () => {
+    const { default: MatchPage } = await import("./page");
+    const el = (await MatchPage({ searchParams: Promise.resolve({ p: "T0949" }) })) as { type: (p: unknown) => Promise<React.ReactElement>; props: unknown };
+    const html = renderToStaticMarkup(await el.type(el.props));
+    // CARGA MIXTA confirmó medidas pero no tiene decisor ni proveedor ni volumen
+    expect(html).toContain("Ojo: vas a cotizar sin saber quién decide y sin 2 preguntas clave del sondeo.");
+    expect(html).toContain("Copiar texto");
+  });
+
   it("Prospectos: etiquetas, filtro por avance y medidas confirmadas", async () => {
     const { default: ProspectosPage } = await import("../page");
     const html = renderToStaticMarkup(await ProspectosPage({ searchParams: Promise.resolve({}) }));

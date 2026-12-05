@@ -190,10 +190,15 @@ export function ScheduleForm({ companyId, products, back, now }: { companyId: nu
   );
 }
 
-function QuotePanel({ text, bot }: { text: string; bot: string }) {
+function QuotePanel({ text, bot, aviso }: { text: string; bot: string; aviso?: string | null }) {
   const url = botTextUrl(bot, text);
   return (
     <div className="mv-panel">
+      {aviso && (
+        <p className="pt-small mv-aviso-cotizar" role="note" style={{ margin: 0 }}>
+          {aviso}
+        </p>
+      )}
       <p className="pt-small pt-muted" style={{ margin: 0 }}>
         Escríbele esto al bot para cotizar (el precio lo pone el cotizador):
       </p>
@@ -243,7 +248,7 @@ function Action({ id, ctx, menu }: { id: MatchActionId; ctx: ActionCtx; menu: bo
       return (
         <details className="mv-act">
           <summary className={btn()}>Cotizar</summary>
-          <QuotePanel text={quoteText(products[0], c)} bot={bot} />
+          <QuotePanel text={quoteText(products[0], c)} bot={bot} aviso={c.avisoCotizar} />
         </details>
       );
     case "ficha":

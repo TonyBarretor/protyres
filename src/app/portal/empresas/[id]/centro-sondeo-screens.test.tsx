@@ -27,7 +27,11 @@ vi.mock("next/navigation", () => ({
     throw new Error(`redirect:${url}`);
   },
 }));
-vi.mock("@/lib/portal/match/recalc", async (orig) => ({ ...(await orig<object>()), recalcMatchSafely: (...a: unknown[]) => recalc(...(a as [])) }));
+// el sondeo recalcula solo esa empresa (recalcMatchTrasSondeo, que no hace nada sin cambioMatch)
+vi.mock("@/lib/portal/match/recalc", async (orig) => ({
+  ...(await orig<object>()),
+  recalcMatchTrasSondeo: (_s: unknown, _id: unknown, o: { cambioMatch: boolean }) => (o.cambioMatch ? recalc() : null),
+}));
 const row = (code: string, size: string, n: number, model: string): PriceRow => ({
   id: `stock-${code}`,
   provider: "PROTYRES",
