@@ -759,6 +759,75 @@ export const STATEMENTS = [
     created_at timestamptz not null default now()
   )`,
   `create index if not exists data_loads_fuente_idx on data_loads (fuente, created_at desc)`,
+  // Corrida P: centro de compra y sondeo. Lugares de la empresa (oficina, patio, taller, base, otro); uno o varios son
+  // centro de compra y uno es el principal. companies.direccion y centro_lat/lng reflejan el centro principal (lo usan
+  // "Cómo llegar" y las listas sin otra consulta); la dirección de operación de antes queda como lugar (origen 'operacion').
+  `create table if not exists company_places (
+    id serial primary key,
+    company_id integer not null references companies(id),
+    tipo text not null default 'otro',
+    nombre text,
+    direccion text,
+    distrito text,
+    referencia text,
+    unidades integer,
+    lat double precision,
+    lng double precision,
+    origen text not null default 'escrito',
+    sunat_local_id integer,
+    es_centro boolean not null default false,
+    centro_principal boolean not null default false,
+    visitado_at timestamptz,
+    created_by integer,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  )`,
+  `create index if not exists company_places_company_idx on company_places (company_id)`,
+  // la dirección de operación escrita antes de esta corrida pasa a ser un lugar (solo se inserta en la tabla nueva; una vez)
+  `insert into company_places (company_id, tipo, direccion, origen, created_at, updated_at)
+    select c.id, 'otro', c.direccion, 'operacion', c.updated_at, c.updated_at from companies c
+    where c.direccion is not null and btrim(c.direccion) <> ''
+      and not exists (select 1 from company_places p where p.company_id = c.id and p.origen = 'operacion')`,
+  `alter table companies add column if not exists centro_lat double precision`,
+  `alter table companies add column if not exists centro_lng double precision`,
+  // Tipo de cliente confirmado (el sugerido se calcula; null = sin confirmar)
+  `alter table companies add column if not exists tipo_cliente text`,
+  `alter table companies add column if not exists tipo_cliente_by integer`,
+  `alter table companies add column if not exists tipo_cliente_at timestamptz`,
+  // Personas: lugar donde está, papeles en la compra y decisor principal
+  `alter table contacts add column if not exists lugar_id integer`,
+  `alter table contacts add column if not exists papeles text[] not null default '{}'`,
+  `alter table contacts add column if not exists decisor_principal boolean not null default false`,
+  // Sondeo: preguntas editables (juegos principal, revendedor y oficina = guion de recepción) y respuestas como historial
+  // (la vigente es la última de cada empresa y pregunta; nada se pisa)
+  `create table if not exists sondeo_preguntas (
+    id serial primary key,
+    juego text not null default 'principal',
+    clave text not null,
+    texto text not null,
+    ayuda text,
+    tipo text not null,
+    opciones jsonb not null default '[]'::jsonb,
+    unidad text,
+    detalle text,
+    es_clave boolean not null default false,
+    activa boolean not null default true,
+    orden integer not null default 0,
+    updated_by integer,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  )`,
+  `create unique index if not exists sondeo_preguntas_clave_idx on sondeo_preguntas (juego, clave)`,
+  `create table if not exists sondeo_respuestas (
+    id serial primary key,
+    company_id integer not null references companies(id),
+    pregunta_id integer not null references sondeo_preguntas(id),
+    valor jsonb not null,
+    origen text not null default 'portal',
+    user_id integer,
+    created_at timestamptz not null default now()
+  )`,
+  `create index if not exists sondeo_respuestas_company_idx on sondeo_respuestas (company_id, pregunta_id, id desc)`,
 ];
 
 /** Desde aquí empiezan las sentencias del portal: antes de ejecutarlas se pasa la guardia (migrate-guard.ts). */

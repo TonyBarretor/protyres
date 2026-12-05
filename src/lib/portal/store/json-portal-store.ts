@@ -118,6 +118,8 @@ import { resolveCreditSave } from "../credit/changes";
 import type { CompanyCredit, CreditHistoryEntry, CreditPdf, CreditSaveInput } from "./types";
 import type { DistritoCount, PortalRuc, SunatBrief, SunatLocal, SunatLocalInput, SunatRecord, SunatRecordInput } from "./types";
 import { byCodeNullsLast, distritoCounts, inDistrito, sunatAlertRank, sunatBrief } from "./shared";
+import { JUEGOS_SONDEO, PAPELES_COMPRA } from "./types";
+import type { CentroResumen, CompanyPlace, PapelCompra, PlaceInput, PlacePatch, SondeoJuego, SondeoPregunta, SondeoPreguntaInput, SondeoPreguntaPatch, SondeoRespuesta, SondeoRespuestaInput, TipoCliente } from "./types";
 import type { BestCompaniesQuery, BestCompany, RankingValidation, RankingValidationInput, ScoreInput, ScoreInputQuery, ScoreRun, ScoreRunInput, ScoreUpdate } from "./types";
 import type {
   MatchCompanyInput,
@@ -194,11 +196,15 @@ interface FileData {
   sunatLocales?: SunatLocal[];
   /** Corrida O: registro de cargas de datos (quién cargó qué). */
   dataLoads?: DataLoad[];
+  /** Corrida P: lugares de la empresa, preguntas y respuestas del sondeo. */
+  places?: CompanyPlace[];
+  sondeoPreguntas?: SondeoPregunta[];
+  sondeoRespuestas?: SondeoRespuesta[];
 }
 
 /** Campos Date por colección (JSON los guarda como texto ISO). */
 const DATE_FIELDS: Record<string, string[]> = {
-  companies: ["createdAt", "updatedAt", "scoreAt"],
+  companies: ["createdAt", "updatedAt", "scoreAt", "tipoClienteAt"],
   sales: ["createdAt"],
   users: ["createdAt"],
   loginTokens: ["expiresAt", "usedAt", "createdAt"],
@@ -231,6 +237,9 @@ const DATE_FIELDS: Record<string, string[]> = {
   matchVisits: ["reportedAt", "createdAt"],
   sunatPadron: ["updatedAt"],
   dataLoads: ["createdAt"],
+  places: ["visitadoAt", "createdAt", "updatedAt"],
+  sondeoPreguntas: ["createdAt", "updatedAt"],
+  sondeoRespuestas: ["createdAt"],
 };
 
 const DEBOUNCE_MS = 300;
@@ -295,6 +304,50 @@ function toDetail(d: SaleDetailInput): SaleDetail {
 }
 const time = (d: Date | null | undefined) => (d ? d.getTime() : 0);
 
+// ── corrida P ──
+const btrimOrNull = (v: string | null | undefined): string | null => (v ?? "").replace(/\s+/g, " ").trim() || null;
+const copyContact = (c: Contact): Contact => ({ ...c, papeles: [...(c.papeles ?? [])] });
+/** Papeles sin repetir, en el orden de PAPELES_COMPRA. */
+function normPapeles(p: readonly PapelCompra[] | null | undefined): PapelCompra[] {
+  const set = new Set(p ?? []);
+  return PAPELES_COMPRA.filter((x) => set.has(x));
+}
+function emptyPlace(id: number, companyId: number, at: Date): CompanyPlace {
+  return {
+    id,
+    companyId,
+    tipo: "otro",
+    nombre: null,
+    direccion: null,
+    distrito: null,
+    referencia: null,
+    unidades: null,
+    lat: null,
+    lng: null,
+    origen: "escrito",
+    sunatLocalId: null,
+    esCentro: false,
+    centroPrincipal: false,
+    visitadoAt: null,
+    createdBy: null,
+    createdAt: at,
+    updatedAt: at,
+  };
+}
+const sondeoOrder = (a: SondeoPregunta, b: SondeoPregunta) => JUEGOS_SONDEO.indexOf(a.juego) - JUEGOS_SONDEO.indexOf(b.juego) || a.orden - b.orden || a.id - b.id;
+const copyPregunta = (q: SondeoPregunta): SondeoPregunta => ({ ...q, opciones: [...q.opciones] });
+const copyRespuesta = (r: SondeoRespuesta): SondeoRespuesta => ({ ...r, valor: structuredClone(r.valor) });
+/** La última respuesta de cada (empresa, pregunta); `rows` de la más nueva a la más vieja. */
+function latestPerPregunta(rows: SondeoRespuesta[]): SondeoRespuesta[] {
+  const seen = new Set<string>();
+  return rows.filter((r) => {
+    const k = `${r.companyId}|${r.preguntaId}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
 export class JsonPortalStore implements PortalStore {
   private seq: Record<Table, number> = { companies: 0, fleet: 0, sales: 0, users: 0, contacts: 0, opportunities: 0, stageHistory: 0, activities: 0, appointments: 0, vocabulary: 0, purchaseOrders: 0 };
   private companies = new Map<number, Company>();
@@ -349,6 +402,10 @@ export class JsonPortalStore implements PortalStore {
   private sunatLocalSeq = 0;
   /** Corrida O: cargas de datos. */
   private dataLoads: DataLoad[] = [];
+  /** Corrida P: lugares, preguntas y respuestas del sondeo (historial). */
+  private places = new Map<number, CompanyPlace>();
+  private sondeoPreguntas = new Map<number, SondeoPregunta>();
+  private sondeoRespuestas: SondeoRespuesta[] = [];
   /**
    * Límite de intentos (corrida E, punto 5): solo en memoria, no va al archivo (el store JSON es de un proceso; en
    * producción manda la tabla rate_limit_hits de Postgres). Clave `bucket|ventana`.
@@ -419,7 +476,7 @@ export class JsonPortalStore implements PortalStore {
     for (const u of revive("users", raw.users)) this.putUser(u);
     for (const t of revive("loginTokens", raw.loginTokens)) this.loginTokens.set(t.tokenHash, t);
     for (const s of revive("sessions", raw.sessions)) this.sessions.set(s.id, s);
-    for (const c of revive("contacts", raw.contacts)) this.contacts.set(c.id, c);
+    for (const c of revive("contacts", raw.contacts)) this.contacts.set(c.id, { ...c, lugarId: c.lugarId ?? null, papeles: c.papeles ?? [], decisorPrincipal: c.decisorPrincipal ?? false });
     for (const o of revive("opportunities", raw.opportunities)) this.opportunities.set(o.id, o);
     this.stageHistoryRows = revive("stageHistory", raw.stageHistory);
     this.activities = revive("activities", raw.activities);
@@ -459,6 +516,20 @@ export class JsonPortalStore implements PortalStore {
       this.sunatLocalSeq = Math.max(this.sunatLocalSeq, l.id);
     }
     this.dataLoads = revive("dataLoads", raw.dataLoads);
+    for (const pl of revive("places", raw.places)) this.places.set(pl.id, pl);
+    for (const q of revive("sondeoPreguntas", raw.sondeoPreguntas)) this.sondeoPreguntas.set(q.id, q);
+    this.sondeoRespuestas = revive("sondeoRespuestas", raw.sondeoRespuestas);
+    this.migrateOperacionPlaces();
+  }
+
+  /** Como la migración de Postgres: la dirección de operación de antes de la corrida P pasa a ser un lugar (una vez). */
+  private migrateOperacionPlaces(): void {
+    const withPlace = new Set([...this.places.values()].filter((p) => p.origen === "operacion").map((p) => p.companyId));
+    for (const c of [...this.companies.values()].sort((a, b) => a.id - b.id)) {
+      if (!c.direccion?.trim() || withPlace.has(c.id)) continue;
+      const id = Math.max(0, ...this.places.keys()) + 1;
+      this.places.set(id, { ...emptyPlace(id, c.id, c.updatedAt), direccion: c.direccion, origen: "operacion" });
+    }
   }
 
   private snapshot(): FileData {
@@ -501,6 +572,9 @@ export class JsonPortalStore implements PortalStore {
       sunatPadron: [...this.sunat.values()],
       sunatLocales: [...this.sunatLocales.values()].flat(),
       dataLoads: this.dataLoads,
+      places: [...this.places.values()],
+      sondeoPreguntas: [...this.sondeoPreguntas.values()],
+      sondeoRespuestas: this.sondeoRespuestas,
     };
   }
 
@@ -549,6 +623,12 @@ export class JsonPortalStore implements PortalStore {
     c.provincia ??= null;
     c.distrito ??= null;
     c.direccion ??= null;
+    // corrida P
+    c.centroLat ??= null;
+    c.centroLng ??= null;
+    c.tipoCliente ??= null;
+    c.tipoClienteBy ??= null;
+    c.tipoClienteAt ??= null;
     this.companies.set(c.id, c);
     this.companyByRuc.set(c.ruc, c.id);
   }
@@ -733,6 +813,17 @@ export class JsonPortalStore implements PortalStore {
   async setOwner(companyId: number, userId: number | null, opts?: { onlyIfOwner: number | null }): Promise<Company | null> {
     if (opts && (this.companies.get(companyId)?.ownerUserId ?? null) !== opts.onlyIfOwner) return null;
     return this.updateCompany(companyId, { ownerUserId: userId });
+  }
+
+  async setTipoCliente(companyId: number, tipo: TipoCliente | null, userId: number | null, at: Date = new Date()): Promise<Company | null> {
+    const c = this.companies.get(companyId);
+    if (!c) return null;
+    c.tipoCliente = tipo;
+    c.tipoClienteBy = tipo ? userId : null;
+    c.tipoClienteAt = tipo ? at : null;
+    c.updatedAt = new Date();
+    this.changed();
+    return copy(c);
   }
 
   async searchCompanies(opts: CompanySearch = {}): Promise<CompanySearchResult> {
@@ -1389,6 +1480,240 @@ export class JsonPortalStore implements PortalStore {
     }
     return [...last.values()].sort((a, b) => a.fuente.localeCompare(b.fuente)).map((l) => ({ ...l }));
   }
+  // ── corrida P: lugares y centro de compra ──
+
+  async addPlace(input: PlaceInput): Promise<CompanyPlace> {
+    const now = new Date();
+    const id = Math.max(0, ...this.places.keys()) + 1;
+    const p: CompanyPlace = {
+      ...emptyPlace(id, input.companyId, now),
+      tipo: input.tipo,
+      nombre: btrimOrNull(input.nombre),
+      direccion: btrimOrNull(input.direccion),
+      distrito: btrimOrNull(input.distrito),
+      referencia: btrimOrNull(input.referencia),
+      unidades: input.unidades ?? null,
+      lat: input.lat ?? null,
+      lng: input.lng ?? null,
+      origen: input.origen,
+      sunatLocalId: input.sunatLocalId ?? null,
+      esCentro: !!input.esCentro,
+      createdBy: input.createdBy ?? null,
+    };
+    this.places.set(id, p);
+    // el primer centro de la empresa queda como principal
+    if (p.esCentro && ![...this.places.values()].some((x) => x.companyId === p.companyId && x.centroPrincipal)) return (await this.setCentroPrincipal(p.companyId, id))!;
+    this.changed();
+    return { ...p };
+  }
+
+  async getPlace(id: number): Promise<CompanyPlace | null> {
+    const p = this.places.get(id);
+    return p ? { ...p } : null;
+  }
+
+  async listPlaces(companyId: number): Promise<CompanyPlace[]> {
+    return [...this.places.values()]
+      .filter((p) => p.companyId === companyId)
+      .sort((a, b) => Number(b.centroPrincipal) - Number(a.centroPrincipal) || Number(b.esCentro) - Number(a.esCentro) || a.id - b.id)
+      .map((p) => ({ ...p }));
+  }
+
+  async listPlacesFor(companyIds?: number[]): Promise<CompanyPlace[]> {
+    const ids = companyIds ? new Set(companyIds) : null;
+    return [...this.places.values()]
+      .filter((p) => !ids || ids.has(p.companyId))
+      .sort((a, b) => a.companyId - b.companyId || a.id - b.id)
+      .map((p) => ({ ...p }));
+  }
+
+  async updatePlace(id: number, patch: PlacePatch): Promise<CompanyPlace | null> {
+    const p = this.places.get(id);
+    if (!p) return null;
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined) continue;
+      (p as unknown as Record<string, unknown>)[k] = ["nombre", "direccion", "distrito", "referencia"].includes(k) ? btrimOrNull(v as string | null) : v;
+    }
+    p.updatedAt = new Date();
+    if (patch.esCentro === false && p.centroPrincipal) {
+      p.centroPrincipal = false;
+      const next = [...this.places.values()].filter((x) => x.companyId === p.companyId && x.esCentro && x.id !== p.id).sort((a, b) => a.id - b.id)[0];
+      if (next) return (await this.setCentroPrincipal(p.companyId, next.id)) && { ...this.places.get(id)! };
+      this.mirrorCentro(p.companyId, null);
+    } else if (p.esCentro && !p.centroPrincipal && ![...this.places.values()].some((x) => x.companyId === p.companyId && x.centroPrincipal)) {
+      await this.setCentroPrincipal(p.companyId, p.id);
+    } else if (p.centroPrincipal) this.mirrorCentro(p.companyId, p);
+    this.changed();
+    return { ...p };
+  }
+
+  async setCentroPrincipal(companyId: number, placeId: number): Promise<CompanyPlace | null> {
+    const target = this.places.get(placeId);
+    if (!target || target.companyId !== companyId) return null;
+    const now = new Date();
+    for (const p of this.places.values()) {
+      if (p.companyId !== companyId) continue;
+      const on = p.id === placeId;
+      if (p.centroPrincipal === on && (!on || p.esCentro)) continue;
+      p.centroPrincipal = on;
+      if (on) p.esCentro = true;
+      p.updatedAt = now;
+    }
+    this.mirrorCentro(companyId, target);
+    this.changed();
+    return { ...target };
+  }
+
+  /** companies.direccion / centro_lat / centro_lng = el centro principal (sin dirección escrita, la anterior se conserva). */
+  private mirrorCentro(companyId: number, p: CompanyPlace | null): void {
+    const c = this.companies.get(companyId);
+    if (!c) return;
+    if (p?.direccion) c.direccion = p.direccion;
+    c.centroLat = p?.lat ?? null;
+    c.centroLng = p?.lng ?? null;
+    c.updatedAt = new Date();
+  }
+
+  async markPlaceVisited(placeId: number, at: Date): Promise<CompanyPlace | null> {
+    const p = this.places.get(placeId);
+    if (!p) return null;
+    p.visitadoAt = at;
+    p.updatedAt = new Date();
+    this.changed();
+    return { ...p };
+  }
+
+  async centroResumen(companyIds?: number[]): Promise<CentroResumen[]> {
+    const ids = companyIds ? new Set(companyIds) : null;
+    const out = new Map<number, CentroResumen>();
+    const get = (companyId: number): CentroResumen => {
+      let r = out.get(companyId);
+      if (!r) out.set(companyId, (r = { companyId, lugares: 0, centros: 0, centroPrincipalId: null, oficinaVisitada: false, ultimaVisitaLugarAt: null, personas: 0, decisor: false, decisorPrincipal: false }));
+      return r;
+    };
+    for (const p of this.places.values()) {
+      if (ids && !ids.has(p.companyId)) continue;
+      const r = get(p.companyId);
+      r.lugares++;
+      if (p.esCentro) r.centros++;
+      if (p.centroPrincipal) r.centroPrincipalId = p.id;
+      if (p.visitadoAt && !p.esCentro) r.oficinaVisitada = true;
+      if (p.visitadoAt && (!r.ultimaVisitaLugarAt || p.visitadoAt > r.ultimaVisitaLugarAt)) r.ultimaVisitaLugarAt = p.visitadoAt;
+    }
+    for (const c of this.contacts.values()) {
+      if (ids && !ids.has(c.companyId)) continue;
+      const r = get(c.companyId);
+      r.personas++;
+      if (c.decisorPrincipal || c.papeles?.includes("decide")) r.decisor = true;
+      if (c.decisorPrincipal) r.decisorPrincipal = true;
+    }
+    return [...out.values()].sort((a, b) => a.companyId - b.companyId);
+  }
+
+  // ── corrida P: sondeo ──
+
+  async listSondeoPreguntas(opts: { juego?: SondeoJuego; incluirInactivas?: boolean } = {}): Promise<SondeoPregunta[]> {
+    return [...this.sondeoPreguntas.values()]
+      .filter((q) => (!opts.juego || q.juego === opts.juego) && (opts.incluirInactivas || q.activa))
+      .sort(sondeoOrder)
+      .map(copyPregunta);
+  }
+
+  async getSondeoPregunta(id: number): Promise<SondeoPregunta | null> {
+    const q = this.sondeoPreguntas.get(id);
+    return q ? copyPregunta(q) : null;
+  }
+
+  async addSondeoPregunta(input: SondeoPreguntaInput): Promise<SondeoPregunta> {
+    const id = Math.max(0, ...this.sondeoPreguntas.keys()) + 1;
+    const clave = input.clave ?? `p${id}`;
+    if ([...this.sondeoPreguntas.values()].some((q) => q.juego === input.juego && q.clave === clave)) throw new Error(`addSondeoPregunta: clave repetida ${input.juego}/${clave}`);
+    const orden = input.orden ?? Math.max(0, ...[...this.sondeoPreguntas.values()].filter((q) => q.juego === input.juego).map((q) => q.orden)) + 1;
+    const now = new Date();
+    const q: SondeoPregunta = {
+      id,
+      juego: input.juego,
+      clave,
+      texto: input.texto.trim(),
+      ayuda: btrimOrNull(input.ayuda),
+      tipo: input.tipo,
+      opciones: [...(input.opciones ?? [])],
+      unidad: btrimOrNull(input.unidad),
+      detalle: btrimOrNull(input.detalle),
+      esClave: !!input.esClave,
+      activa: input.activa ?? true,
+      orden,
+      updatedBy: input.updatedBy ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.sondeoPreguntas.set(id, q);
+    this.changed();
+    return copyPregunta(q);
+  }
+
+  async updateSondeoPregunta(id: number, patch: SondeoPreguntaPatch): Promise<SondeoPregunta | null> {
+    const q = this.sondeoPreguntas.get(id);
+    if (!q) return null;
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined) continue;
+      (q as unknown as Record<string, unknown>)[k] = k === "opciones" ? [...(v as string[])] : ["ayuda", "unidad", "detalle"].includes(k) ? btrimOrNull(v as string | null) : k === "texto" ? (v as string).trim() : v;
+    }
+    q.updatedAt = new Date();
+    this.changed();
+    return copyPregunta(q);
+  }
+
+  async reorderSondeoPreguntas(juego: SondeoJuego, ids: number[], userId: number | null = null): Promise<void> {
+    const all = [...this.sondeoPreguntas.values()].filter((q) => q.juego === juego).sort(sondeoOrder);
+    const first = ids.map((id) => all.find((q) => q.id === id)).filter((q): q is SondeoPregunta => !!q);
+    const rest = all.filter((q) => !first.includes(q));
+    const now = new Date();
+    [...first, ...rest].forEach((q, i) => {
+      if (q.orden === i + 1) return;
+      q.orden = i + 1;
+      q.updatedAt = now;
+      q.updatedBy = userId;
+    });
+    this.changed();
+  }
+
+  async seedSondeoPreguntas(seeds: SondeoPreguntaInput[]): Promise<number> {
+    let n = 0;
+    for (const seed of seeds) {
+      if (!seed.clave) throw new Error("seedSondeoPreguntas: cada semilla necesita su clave");
+      if ([...this.sondeoPreguntas.values()].some((q) => q.juego === seed.juego && q.clave === seed.clave)) continue;
+      await this.addSondeoPregunta(seed);
+      n++;
+    }
+    return n;
+  }
+
+  async addSondeoRespuestas(rows: SondeoRespuestaInput[]): Promise<SondeoRespuesta[]> {
+    const out: SondeoRespuesta[] = [];
+    let id = this.sondeoRespuestas.reduce((m, r) => Math.max(m, r.id), 0);
+    for (const r of rows) {
+      if (!this.sondeoPreguntas.has(r.preguntaId)) throw new Error(`addSondeoRespuestas: no existe la pregunta ${r.preguntaId}`);
+      const row: SondeoRespuesta = { id: ++id, companyId: r.companyId, preguntaId: r.preguntaId, valor: structuredClone(r.valor), origen: r.origen, userId: r.userId ?? null, createdAt: r.createdAt ?? new Date() };
+      this.sondeoRespuestas.push(row);
+      out.push(copyRespuesta(row));
+    }
+    if (out.length) this.changed();
+    return out;
+  }
+
+  async listSondeoRespuestas(companyId: number, opts: { historial?: boolean } = {}): Promise<SondeoRespuesta[]> {
+    const rows = this.sondeoRespuestas.filter((r) => r.companyId === companyId).sort((a, b) => b.id - a.id);
+    if (opts.historial) return rows.map(copyRespuesta);
+    return latestPerPregunta(rows).sort((a, b) => a.preguntaId - b.preguntaId).map(copyRespuesta);
+  }
+
+  async listSondeoRespuestasFor(companyIds?: number[]): Promise<SondeoRespuesta[]> {
+    const ids = companyIds ? new Set(companyIds) : null;
+    const rows = this.sondeoRespuestas.filter((r) => !ids || ids.has(r.companyId)).sort((a, b) => b.id - a.id);
+    return latestPerPregunta(rows).sort((a, b) => a.companyId - b.companyId || a.preguntaId - b.preguntaId).map(copyRespuesta);
+  }
+
 
   // ── usuarios y sesiones ──
 
@@ -1524,6 +1849,9 @@ export class JsonPortalStore implements PortalStore {
       telefono: input.telefono ?? null,
       email: input.email ?? null,
       notas: input.notas ?? null,
+      lugarId: input.lugarId ?? null,
+      papeles: normPapeles(input.papeles),
+      decisorPrincipal: false,
       createdBy: input.createdBy ?? null,
       createdAt: now,
       updatedAt: now,
@@ -1535,23 +1863,47 @@ export class JsonPortalStore implements PortalStore {
 
   async getContact(id: number): Promise<Contact | null> {
     const c = this.contacts.get(id);
-    return c ? copy(c) : null;
+    return c ? copyContact(c) : null;
   }
 
   async listContacts(companyId: number): Promise<Contact[]> {
     return [...this.contacts.values()]
       .filter((c) => c.companyId === companyId)
-      .map(copy)
+      .map(copyContact)
       .sort((a, b) => a.id - b.id);
+  }
+
+  async listContactsFor(companyIds?: number[]): Promise<Contact[]> {
+    const ids = companyIds ? new Set(companyIds) : null;
+    return [...this.contacts.values()]
+      .filter((c) => !ids || ids.has(c.companyId))
+      .map(copyContact)
+      .sort((a, b) => a.companyId - b.companyId || a.id - b.id);
   }
 
   async updateContact(id: number, patch: ContactPatch): Promise<Contact | null> {
     const c = this.contacts.get(id);
     if (!c) return null;
-    for (const [k, v] of Object.entries(patch)) if (v !== undefined) (c as unknown as Record<string, unknown>)[k] = v;
+    for (const [k, v] of Object.entries(patch)) if (v !== undefined) (c as unknown as Record<string, unknown>)[k] = k === "papeles" ? normPapeles(v as PapelCompra[]) : v;
     c.updatedAt = new Date();
     this.changed();
-    return copy(c);
+    return copyContact(c);
+  }
+
+  async setDecisorPrincipal(companyId: number, contactId: number | null): Promise<Contact | null> {
+    const target = contactId === null ? null : this.contacts.get(contactId);
+    if (contactId !== null && (!target || target.companyId !== companyId)) return null;
+    const now = new Date();
+    for (const c of this.contacts.values()) {
+      if (c.companyId !== companyId) continue;
+      const on = c.id === contactId;
+      if (c.decisorPrincipal === on && !(on && !c.papeles?.includes("decide"))) continue;
+      c.decisorPrincipal = on;
+      if (on) c.papeles = normPapeles([...(c.papeles ?? []), "decide"]);
+      c.updatedAt = now;
+    }
+    this.changed();
+    return target ? copyContact(target) : null;
   }
 
   async deleteContact(id: number): Promise<boolean> {

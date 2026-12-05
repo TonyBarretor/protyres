@@ -62,9 +62,23 @@ export interface Company {
   provincia?: string | null;
   distrito?: string | null;
   direccion?: string | null;
+  /**
+   * Corrida P: coordenadas del centro de compra principal (si se capturaron). companies.direccion refleja la dirección de
+   * ese lugar al marcarlo; con coordenadas, "Cómo llegar" va al punto exacto. Opcionales en objetos armados a mano.
+   */
+  centroLat?: number | null;
+  centroLng?: number | null;
+  /** Corrida P: tipo de cliente confirmado por alguien (null = sin confirmar: se muestra el sugerido). */
+  tipoCliente?: TipoCliente | null;
+  tipoClienteBy?: number | null;
+  tipoClienteAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
+
+/** Corrida P: tipo de cliente (sin_clasificar = nadie lo confirmó y no hay sugerencia). */
+export const TIPOS_CLIENTE = ["flota", "revendedor", "leasing", "taller", "ocasional", "sin_clasificar"] as const;
+export type TipoCliente = (typeof TIPOS_CLIENTE)[number];
 
 /** Corrida J: empresa creada a mano (fuera del padrón). Queda asignada a `createdBy`. */
 export interface ManualCompanyInput {
@@ -108,7 +122,10 @@ export interface CompanyInput {
 }
 
 export type CompanyPatch = Partial<
-  Pick<Company, "razonSocial" | "sector" | "departamento" | "unidades" | "llantasPiso" | "antiguedadMedia" | "esCliente" | "ownerUserId" | "temperatura" | "score" | "creditTermsDays" | "provincia" | "distrito" | "direccion">
+  Pick<
+    Company,
+    "razonSocial" | "sector" | "departamento" | "unidades" | "llantasPiso" | "antiguedadMedia" | "esCliente" | "ownerUserId" | "temperatura" | "score" | "creditTermsDays" | "provincia" | "distrito" | "direccion" | "centroLat" | "centroLng"
+  >
 >;
 
 export interface UpsertCompaniesResult {
@@ -256,6 +273,8 @@ export interface CompanyRepo {
    * dueño), en una sola operación; si otro la tomó entretanto, no la toca y devuelve null.
    */
   setOwner(companyId: number, userId: number | null, opts?: { onlyIfOwner: number | null }): Promise<Company | null>;
+  /** Corrida P: confirma el tipo de cliente (null: vuelve a "sin confirmar"). */
+  setTipoCliente(companyId: number, tipo: TipoCliente | null, userId: number | null, at?: Date): Promise<Company | null>;
   searchCompanies(opts?: CompanySearch): Promise<CompanySearchResult>;
   /** Marcas de vehículo con conteo, de más a menos vehículos. */
   listMarcas(): Promise<MarcaCount[]>;
@@ -722,6 +741,10 @@ export interface UserRepo {
 
 // ── CRM ──
 
+/** Corrida P: papel de una persona en la compra. */
+export const PAPELES_COMPRA = ["decide", "influye", "usa", "compra", "paga"] as const;
+export type PapelCompra = (typeof PAPELES_COMPRA)[number];
+
 export interface Contact {
   id: number;
   companyId: number;
@@ -730,6 +753,12 @@ export interface Contact {
   telefono: string | null;
   email: string | null;
   notas: string | null;
+  /** Corrida P: lugar de la empresa donde está (company_places.id). Opcional en objetos armados a mano. */
+  lugarId?: number | null;
+  /** Corrida P: papeles en la compra (uno o varios). */
+  papeles?: PapelCompra[];
+  /** Corrida P: el decisor principal (uno por empresa; setDecisorPrincipal). */
+  decisorPrincipal?: boolean;
   createdBy: number | null;
   createdAt: Date;
   updatedAt: Date;
@@ -742,17 +771,218 @@ export interface ContactInput {
   telefono?: string | null;
   email?: string | null;
   notas?: string | null;
+  lugarId?: number | null;
+  papeles?: PapelCompra[];
   createdBy?: number | null;
 }
 
-export type ContactPatch = Partial<Pick<Contact, "nombre" | "cargo" | "telefono" | "email" | "notas">>;
+export type ContactPatch = Partial<Pick<Contact, "nombre" | "cargo" | "telefono" | "email" | "notas" | "lugarId" | "papeles">>;
 
 export interface ContactRepo {
   addContact(input: ContactInput): Promise<Contact>;
   getContact(id: number): Promise<Contact | null>;
   listContacts(companyId: number): Promise<Contact[]>;
+  /** Corrida P: contactos de varias empresas (listas, tablero, exportación). Sin `companyIds`: todos. */
+  listContactsFor(companyIds?: number[]): Promise<Contact[]>;
   updateContact(id: number, patch: ContactPatch): Promise<Contact | null>;
+  /** Corrida P: marca a una persona como decisor principal (y le añade el papel "decide"); quita la marca a las demás de su empresa. null: ninguna. */
+  setDecisorPrincipal(companyId: number, contactId: number | null): Promise<Contact | null>;
   deleteContact(id: number): Promise<boolean>;
+}
+
+// ── Corrida P: lugares de la empresa y centro de compra ──
+
+export const TIPOS_LUGAR = ["oficina", "patio", "taller", "base", "otro"] as const;
+export type PlaceTipo = (typeof TIPOS_LUGAR)[number];
+/** De dónde salió: domicilio fiscal o local anexo de SUNAT, escrito, "Estoy aquí", ubicación de WhatsApp, o la dirección de operación de antes. */
+export type PlaceOrigen = "fiscal" | "anexo" | "escrito" | "ubicacion" | "whatsapp" | "operacion" | "voz";
+
+export interface CompanyPlace {
+  id: number;
+  companyId: number;
+  tipo: PlaceTipo;
+  /** Nombre corto opcional ("Base Lurín"). */
+  nombre: string | null;
+  direccion: string | null;
+  distrito: string | null;
+  /** Nota de referencia ("portón azul frente al grifo"). */
+  referencia: string | null;
+  /** Unidades que hay ahí (opcional). */
+  unidades: number | null;
+  lat: number | null;
+  lng: number | null;
+  origen: PlaceOrigen;
+  sunatLocalId: number | null;
+  esCentro: boolean;
+  /** Uno por empresa: el que usan "Cómo llegar", la planificación por zona y la ficha. */
+  centroPrincipal: boolean;
+  /** Última visita registrada en este lugar (una visita a un lugar que no es centro marca "Oficina visitada"). */
+  visitadoAt: Date | null;
+  createdBy: number | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface PlaceInput {
+  companyId: number;
+  tipo: PlaceTipo;
+  nombre?: string | null;
+  direccion?: string | null;
+  distrito?: string | null;
+  referencia?: string | null;
+  unidades?: number | null;
+  lat?: number | null;
+  lng?: number | null;
+  origen: PlaceOrigen;
+  sunatLocalId?: number | null;
+  /** Marcarlo como centro de compra al crearlo (si es el primero de la empresa, queda como principal). */
+  esCentro?: boolean;
+  createdBy?: number | null;
+}
+
+export type PlacePatch = Partial<Pick<CompanyPlace, "tipo" | "nombre" | "direccion" | "distrito" | "referencia" | "unidades" | "lat" | "lng" | "esCentro">>;
+
+/** Resumen por empresa para el avance del paso 1 (solo empresas con algún lugar o persona). */
+export interface CentroResumen {
+  companyId: number;
+  lugares: number;
+  centros: number;
+  /** El lugar principal (id) o null. */
+  centroPrincipalId: number | null;
+  /** Hay una visita registrada en un lugar que no es centro de compra. */
+  oficinaVisitada: boolean;
+  /** Fecha de la última visita registrada en un lugar (cualquiera). */
+  ultimaVisitaLugarAt: Date | null;
+  personas: number;
+  /** Hay una persona con papel "decide" o marcada como decisor principal. */
+  decisor: boolean;
+  /** Hay un decisor principal marcado. */
+  decisorPrincipal: boolean;
+}
+
+export interface PlaceRepo {
+  addPlace(input: PlaceInput): Promise<CompanyPlace>;
+  getPlace(id: number): Promise<CompanyPlace | null>;
+  /** Lugares de una empresa: el centro principal primero, luego los centros, luego por id. */
+  listPlaces(companyId: number): Promise<CompanyPlace[]>;
+  /** Lugares de varias empresas (sin `companyIds`: todos), por empresa e id. */
+  listPlacesFor(companyIds?: number[]): Promise<CompanyPlace[]>;
+  /**
+   * Edita un lugar. Quitar esCentro al principal le quita también la marca de principal (y la pasa al centro más antiguo
+   * que quede, si hay). Si es el principal, companies.direccion / centro_lat / centro_lng se actualizan.
+   */
+  updatePlace(id: number, patch: PlacePatch): Promise<CompanyPlace | null>;
+  /**
+   * Marca el lugar como centro de compra principal de su empresa (y centro); los demás dejan de ser principal (siguen como
+   * centro). Copia su dirección (si tiene) y coordenadas a companies.direccion / centro_lat / centro_lng.
+   */
+  setCentroPrincipal(companyId: number, placeId: number): Promise<CompanyPlace | null>;
+  /** Registra una visita en el lugar (visitadoAt = at). */
+  markPlaceVisited(placeId: number, at: Date): Promise<CompanyPlace | null>;
+  /** Resumen del paso 1 de esas empresas (sin `companyIds`: todas las que tienen lugares o personas). */
+  centroResumen(companyIds?: number[]): Promise<CentroResumen[]>;
+}
+
+// ── Corrida P: sondeo (paso 2) ──
+
+/** principal: el sondeo de flotas; revendedor: el juego corto de revendedores; oficina: el guion para recepción. */
+export const JUEGOS_SONDEO = ["principal", "revendedor", "oficina"] as const;
+export type SondeoJuego = (typeof JUEGOS_SONDEO)[number];
+export const TIPOS_PREGUNTA = ["texto", "numero", "si_no", "opcion", "opciones", "medida", "marca"] as const;
+export type SondeoTipo = (typeof TIPOS_PREGUNTA)[number];
+
+export interface SondeoPregunta {
+  id: number;
+  juego: SondeoJuego;
+  /**
+   * Clave estable. Las sembradas tienen una conocida ("medidas", "marcas", "proveedor", "costo_km", "volumen", "operacion",
+   * "servicio", "reencauche", "como_compran", "pago", "proxima_compra"); de ellas dependen Match Venta, la oportunidad y el
+   * tablero. Las nuevas: "p<n>".
+   */
+  clave: string;
+  texto: string;
+  ayuda: string | null;
+  tipo: SondeoTipo;
+  /** Opciones (opcion / opciones). */
+  opciones: string[];
+  /** Unidad del número ("llantas al año"). */
+  unidad: string | null;
+  /** Pregunta de seguimiento en texto (si sí: "¿cuánto?"; "¿cada cuánto?"). null: no hay. */
+  detalle: string | null;
+  esClave: boolean;
+  activa: boolean;
+  orden: number;
+  updatedBy: number | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface SondeoPreguntaInput {
+  juego: SondeoJuego;
+  clave?: string;
+  texto: string;
+  ayuda?: string | null;
+  tipo: SondeoTipo;
+  opciones?: string[];
+  unidad?: string | null;
+  detalle?: string | null;
+  esClave?: boolean;
+  activa?: boolean;
+  /** Sin orden: al final de su juego. */
+  orden?: number;
+  updatedBy?: number | null;
+}
+
+export type SondeoPreguntaPatch = Partial<Pick<SondeoPregunta, "texto" | "ayuda" | "tipo" | "opciones" | "unidad" | "detalle" | "esClave" | "activa" | "orden">> & { updatedBy?: number | null };
+
+/** Valor de una respuesta según el tipo de su pregunta. `detalle`: la respuesta a la pregunta de seguimiento. */
+export type SondeoValor =
+  | { tipo: "texto"; texto: string }
+  | { tipo: "numero"; numero: number; periodo?: "mes" | "anio" | null; detalle?: string | null }
+  | { tipo: "si_no"; si: boolean; detalle?: string | null }
+  | { tipo: "opcion"; opcion: string; detalle?: string | null }
+  | { tipo: "opciones"; opciones: string[]; detalle?: string | null }
+  | { tipo: "medida"; medidas: { medida: string; unidades: number | null }[] }
+  | { tipo: "marca"; marcas: string[] };
+
+/** portal (a mano), voz (nota de voz), bot (WhatsApp escrito), sistema (lo propuesto por el sistema y confirmado). */
+export type SondeoOrigen = "portal" | "voz" | "bot" | "sistema";
+
+export interface SondeoRespuesta {
+  id: number;
+  companyId: number;
+  preguntaId: number;
+  valor: SondeoValor;
+  origen: SondeoOrigen;
+  userId: number | null;
+  createdAt: Date;
+}
+
+export interface SondeoRespuestaInput {
+  companyId: number;
+  preguntaId: number;
+  valor: SondeoValor;
+  origen: SondeoOrigen;
+  userId?: number | null;
+  createdAt?: Date;
+}
+
+export interface SondeoRepo {
+  /** Preguntas en orden (juego, orden, id). Por defecto solo las activas. */
+  listSondeoPreguntas(opts?: { juego?: SondeoJuego; incluirInactivas?: boolean }): Promise<SondeoPregunta[]>;
+  getSondeoPregunta(id: number): Promise<SondeoPregunta | null>;
+  addSondeoPregunta(input: SondeoPreguntaInput): Promise<SondeoPregunta>;
+  updateSondeoPregunta(id: number, patch: SondeoPreguntaPatch): Promise<SondeoPregunta | null>;
+  /** Reordena un juego: `ids` en el orden nuevo (orden = 1..n); las que no vienen quedan después, en su orden. */
+  reorderSondeoPreguntas(juego: SondeoJuego, ids: number[], userId?: number | null): Promise<void>;
+  /** Siembra las preguntas cuya (juego, clave) no existe; nunca toca las que ya están. Devuelve cuántas creó. */
+  seedSondeoPreguntas(seeds: SondeoPreguntaInput[]): Promise<number>;
+  /** Agrega respuestas (historial: nunca pisa; la vigente es la última de cada empresa y pregunta). */
+  addSondeoRespuestas(rows: SondeoRespuestaInput[]): Promise<SondeoRespuesta[]>;
+  /** Respuestas vigentes (la última por pregunta) de una empresa; con `historial`, todas (de la más nueva a la más vieja). */
+  listSondeoRespuestas(companyId: number, opts?: { historial?: boolean }): Promise<SondeoRespuesta[]>;
+  /** Respuestas vigentes de varias empresas (sin `companyIds`: todas). */
+  listSondeoRespuestasFor(companyIds?: number[]): Promise<SondeoRespuesta[]>;
 }
 
 export interface Opportunity {
@@ -2024,7 +2254,7 @@ export interface DataInventoryRepo {
   lastDataLoads(): Promise<DataLoad[]>;
 }
 
-export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo, DataInventoryRepo {
+export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo, DataInventoryRepo, PlaceRepo, SondeoRepo {
   /** Escribe lo pendiente (JSON); no-op en Postgres. Los CLI la llaman antes de salir. */
   flush(): Promise<void>;
   close(): Promise<void>;

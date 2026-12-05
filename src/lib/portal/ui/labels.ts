@@ -55,7 +55,7 @@ export function formId(f: FormLike, name: string): number | null {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
-export type ContactForm = { ok: true; data: Required<ContactPatch> } | { ok: false; error: string };
+export type ContactForm = { ok: true; data: Required<Pick<ContactPatch, "nombre" | "cargo" | "telefono" | "email" | "notas">> } | { ok: false; error: string };
 
 /** Contacto desde el formulario: nombre obligatorio; teléfono solo dígitos y "+"; email con forma básica. */
 export function parseContactForm(f: FormLike): ContactForm {

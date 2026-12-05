@@ -33,6 +33,8 @@ import type { SaleClientDoc, SaleDetail, SaleDocType, SaleLineType, SalesClientR
 import type { DataLoad, DataLoadCanal, DataLoadInput, PortalDataCounts } from "./types";
 import type { DistritoCount, PortalRuc, SunatAlertMatch, SunatBrief, SunatLocal, SunatLocalInput, SunatPiezasRecord, SunatRecord, SunatRecordInput } from "./types";
 import { distritoCounts } from "./shared";
+import { JUEGOS_SONDEO, PAPELES_COMPRA } from "./types";
+import type { CentroResumen, CompanyPlace, PapelCompra, PlaceInput, PlaceOrigen, PlacePatch, PlaceTipo, SondeoJuego, SondeoOrigen, SondeoPregunta, SondeoPreguntaInput, SondeoPreguntaPatch, SondeoRespuesta, SondeoRespuestaInput, SondeoTipo, SondeoValor, TipoCliente } from "./types";
 import { foldPlace, lookupUbigeo } from "../sunat/ubigeo";
 import type { BestCompaniesQuery, BestCompany, Nivel, RankingValidation, RankingValidationInput, ScoreDetail, ScoreInput, ScoreInputQuery, ScoreRun, ScoreRunInput, ScoreUpdate, ValidationAnswer } from "./types";
 import type {
@@ -207,6 +209,11 @@ function toCompany(r: Row): Company {
     provincia: str(r.provincia),
     distrito: str(r.distrito),
     direccion: str(r.direccion),
+    centroLat: num(r.centro_lat),
+    centroLng: num(r.centro_lng),
+    tipoCliente: (r.tipo_cliente as TipoCliente | null) ?? null,
+    tipoClienteBy: num(r.tipo_cliente_by),
+    tipoClienteAt: date(r.tipo_cliente_at),
     createdAt: date(r.created_at)!,
     updatedAt: date(r.updated_at)!,
   };
@@ -471,11 +478,80 @@ function toContact(r: Row): Contact {
     telefono: str(r.telefono),
     email: str(r.email),
     notas: str(r.notas),
+    lugarId: num(r.lugar_id),
+    papeles: normPapeles((r.papeles as PapelCompra[] | null) ?? []),
+    decisorPrincipal: Boolean(r.decisor_principal),
     createdBy: num(r.created_by),
     createdAt: date(r.created_at)!,
     updatedAt: date(r.updated_at)!,
   };
 }
+
+/** Papeles sin repetir, en el orden de PAPELES_COMPRA. */
+function normPapeles(p: readonly PapelCompra[] | null | undefined): PapelCompra[] {
+  const set = new Set(p ?? []);
+  return PAPELES_COMPRA.filter((x) => set.has(x));
+}
+
+/** Corrida P: fila de company_places. */
+function toPlace(r: Row): CompanyPlace {
+  return {
+    id: Number(r.id),
+    companyId: Number(r.company_id),
+    tipo: String(r.tipo) as PlaceTipo,
+    nombre: str(r.nombre),
+    direccion: str(r.direccion),
+    distrito: str(r.distrito),
+    referencia: str(r.referencia),
+    unidades: num(r.unidades),
+    lat: num(r.lat),
+    lng: num(r.lng),
+    origen: String(r.origen) as PlaceOrigen,
+    sunatLocalId: num(r.sunat_local_id),
+    esCentro: Boolean(r.es_centro),
+    centroPrincipal: Boolean(r.centro_principal),
+    visitadoAt: date(r.visitado_at),
+    createdBy: num(r.created_by),
+    createdAt: date(r.created_at)!,
+    updatedAt: date(r.updated_at)!,
+  };
+}
+
+function toPregunta(r: Row): SondeoPregunta {
+  return {
+    id: Number(r.id),
+    juego: String(r.juego) as SondeoJuego,
+    clave: String(r.clave),
+    texto: String(r.texto),
+    ayuda: str(r.ayuda),
+    tipo: String(r.tipo) as SondeoTipo,
+    opciones: jsonOf<string[]>(r.opciones) ?? [],
+    unidad: str(r.unidad),
+    detalle: str(r.detalle),
+    esClave: Boolean(r.es_clave),
+    activa: Boolean(r.activa),
+    orden: Number(r.orden),
+    updatedBy: num(r.updated_by),
+    createdAt: date(r.created_at)!,
+    updatedAt: date(r.updated_at)!,
+  };
+}
+
+function toRespuesta(r: Row): SondeoRespuesta {
+  return {
+    id: Number(r.id),
+    companyId: Number(r.company_id),
+    preguntaId: Number(r.pregunta_id),
+    valor: jsonOf<SondeoValor>(r.valor)!,
+    origen: String(r.origen) as SondeoOrigen,
+    userId: num(r.user_id),
+    createdAt: date(r.created_at)!,
+  };
+}
+
+const trimOrNull = (v: string | null | undefined): string | null => (v ?? "").replace(/\s+/g, " ").trim() || null;
+/** Tabla aún sin migrar (lecturas de la corrida P antes de `npm run db:migrate`): vacío en vez de error. */
+const isMissingTable = (err: unknown) => (err as { code?: string }).code === "42P01";
 
 function toOpportunity(r: Row): Opportunity {
   return {
@@ -546,7 +622,11 @@ const COMPANY_COLS: Record<string, string> = {
   distrito: "distrito",
   direccion: "direccion",
 };
-const CONTACT_COLS: Record<string, string> = { nombre: "nombre", cargo: "cargo", telefono: "telefono", email: "email", notas: "notas" };
+const CONTACT_COLS: Record<string, string> = { nombre: "nombre", cargo: "cargo", telefono: "telefono", email: "email", notas: "notas", lugarId: "lugar_id" };
+const PLACE_COLS: Record<string, string> = { tipo: "tipo", unidades: "unidades", lat: "lat", lng: "lng", esCentro: "es_centro" };
+const PLACE_TEXT_COLS: Record<string, string> = { nombre: "nombre", direccion: "direccion", distrito: "distrito", referencia: "referencia" };
+const PREGUNTA_COLS: Record<string, string> = { texto: "texto", tipo: "tipo", esClave: "es_clave", activa: "activa", orden: "orden", updatedBy: "updated_by" };
+const PREGUNTA_TEXT_COLS: Record<string, string> = { ayuda: "ayuda", unidad: "unidad", detalle: "detalle" };
 const OPPORTUNITY_COLS: Record<string, string> = {
   ownerUserId: "owner_user_id",
   montoEstimado: "monto_estimado",
@@ -951,6 +1031,13 @@ export class PgPortalStore implements PortalStore {
     const [r] = await this.sql`
       update companies set owner_user_id = ${userId}, updated_at = now()
       where id = ${companyId} and owner_user_id is not distinct from ${opts.onlyIfOwner} returning *`;
+    return r ? toCompany(r) : null;
+  }
+
+  async setTipoCliente(companyId: number, tipo: TipoCliente | null, userId: number | null, at: Date = new Date()): Promise<Company | null> {
+    const [r] = await this.sql`
+      update companies set tipo_cliente = ${tipo}, tipo_cliente_by = ${tipo ? userId : null}, tipo_cliente_at = ${tipo ? at : null}, updated_at = now()
+      where id = ${companyId} returning *`;
     return r ? toCompany(r) : null;
   }
 
@@ -1507,6 +1594,265 @@ export class PgPortalStore implements PortalStore {
       return [];
     }
   }
+  // ── corrida P: lugares y centro de compra ──
+
+  async addPlace(input: PlaceInput): Promise<CompanyPlace> {
+    return this.sql.begin(async (tx) => {
+      const [r] = await tx`
+        insert into company_places (company_id, tipo, nombre, direccion, distrito, referencia, unidades, lat, lng, origen, sunat_local_id, es_centro, created_by)
+        values (${input.companyId}, ${input.tipo}, ${trimOrNull(input.nombre)}, ${trimOrNull(input.direccion)}, ${trimOrNull(input.distrito)}, ${trimOrNull(input.referencia)},
+          ${input.unidades ?? null}, ${input.lat ?? null}, ${input.lng ?? null}, ${input.origen}, ${input.sunatLocalId ?? null}, ${!!input.esCentro}, ${input.createdBy ?? null})
+        returning *`;
+      const p = toPlace(r);
+      if (!p.esCentro) return p;
+      const [principal] = await tx`select id from company_places where company_id = ${p.companyId} and centro_principal limit 1`;
+      return principal ? p : ((await this.setCentroPrincipalTx(tx, p.companyId, p.id)) ?? p);
+    }) as Promise<CompanyPlace>;
+  }
+
+  async getPlace(id: number): Promise<CompanyPlace | null> {
+    try {
+      const [r] = await this.sql`select * from company_places where id = ${id}`;
+      return r ? toPlace(r) : null;
+    } catch (err) {
+      if (isMissingTable(err)) return null;
+      throw err;
+    }
+  }
+
+  async listPlaces(companyId: number): Promise<CompanyPlace[]> {
+    try {
+      const rows = await this.sql`select * from company_places where company_id = ${companyId} order by centro_principal desc, es_centro desc, id`;
+      return rows.map(toPlace);
+    } catch (err) {
+      if (isMissingTable(err)) return [];
+      throw err;
+    }
+  }
+
+  async listPlacesFor(companyIds?: number[]): Promise<CompanyPlace[]> {
+    if (companyIds && !companyIds.length) return [];
+    try {
+      const rows = companyIds
+        ? await this.sql`select * from company_places where company_id = any(${this.sql.array(companyIds)}::int[]) order by company_id, id`
+        : await this.sql`select * from company_places order by company_id, id`;
+      return rows.map(toPlace);
+    } catch (err) {
+      if (isMissingTable(err)) return [];
+      throw err;
+    }
+  }
+
+  async updatePlace(id: number, patch: PlacePatch): Promise<CompanyPlace | null> {
+    return this.sql.begin(async (tx) => {
+      const cols: Record<string, postgres.ParameterOrJSON<never>> = patchColumns(patch, PLACE_COLS);
+      for (const [k, col] of Object.entries(PLACE_TEXT_COLS)) {
+        const v = (patch as Record<string, string | null | undefined>)[k];
+        if (v !== undefined) cols[col] = trimOrNull(v);
+      }
+      const [r] = Object.keys(cols).length
+        ? await tx`update company_places set ${tx(cols)}, updated_at = now() where id = ${id} returning *`
+        : await tx`update company_places set updated_at = now() where id = ${id} returning *`;
+      if (!r) return null;
+      let p = toPlace(r);
+      if (patch.esCentro === false && p.centroPrincipal) {
+        const [u] = await tx`update company_places set centro_principal = false where id = ${id} returning *`;
+        p = toPlace(u);
+        const [next] = await tx`select id from company_places where company_id = ${p.companyId} and es_centro and id <> ${id} order by id limit 1`;
+        if (next) await this.setCentroPrincipalTx(tx, p.companyId, Number(next.id));
+        else await this.mirrorCentroTx(tx, p.companyId, null);
+      } else if (p.esCentro && !p.centroPrincipal) {
+        const [principal] = await tx`select id from company_places where company_id = ${p.companyId} and centro_principal limit 1`;
+        if (!principal) p = (await this.setCentroPrincipalTx(tx, p.companyId, p.id)) ?? p;
+      } else if (p.centroPrincipal) await this.mirrorCentroTx(tx, p.companyId, p);
+      return p;
+    }) as Promise<CompanyPlace | null>;
+  }
+
+  async setCentroPrincipal(companyId: number, placeId: number): Promise<CompanyPlace | null> {
+    return this.sql.begin((tx) => this.setCentroPrincipalTx(tx, companyId, placeId)) as Promise<CompanyPlace | null>;
+  }
+
+  private async setCentroPrincipalTx(tx: postgres.TransactionSql, companyId: number, placeId: number): Promise<CompanyPlace | null> {
+    const [t] = await tx`select id from company_places where id = ${placeId} and company_id = ${companyId} for update`;
+    if (!t) return null;
+    await tx`update company_places set centro_principal = false, updated_at = now() where company_id = ${companyId} and centro_principal and id <> ${placeId}`;
+    const [r] = await tx`
+      update company_places set centro_principal = true, es_centro = true, updated_at = case when centro_principal and es_centro then updated_at else now() end
+      where id = ${placeId} returning *`;
+    const p = toPlace(r);
+    await this.mirrorCentroTx(tx, companyId, p);
+    return p;
+  }
+
+  /** companies.direccion / centro_lat / centro_lng = el centro principal (sin dirección escrita, la anterior se conserva). */
+  private async mirrorCentroTx(tx: postgres.TransactionSql, companyId: number, p: CompanyPlace | null): Promise<void> {
+    await tx`
+      update companies set direccion = coalesce(${p?.direccion ?? null}, direccion), centro_lat = ${p?.lat ?? null}, centro_lng = ${p?.lng ?? null}, updated_at = now()
+      where id = ${companyId}`;
+  }
+
+  async markPlaceVisited(placeId: number, at: Date): Promise<CompanyPlace | null> {
+    const [r] = await this.sql`update company_places set visitado_at = ${at}, updated_at = now() where id = ${placeId} returning *`;
+    return r ? toPlace(r) : null;
+  }
+
+  async centroResumen(companyIds?: number[]): Promise<CentroResumen[]> {
+    if (companyIds && !companyIds.length) return [];
+    const sql = this.sql;
+    const pf = companyIds ? sql`where company_id = any(${sql.array(companyIds)}::int[])` : sql``;
+    try {
+      const rows = await sql`
+        with p as (
+          select company_id, count(*)::int as lugares, count(*) filter (where es_centro)::int as centros,
+            max(id) filter (where centro_principal) as principal,
+            bool_or(visitado_at is not null and not es_centro) as oficina, max(visitado_at) as ultima
+          from company_places ${pf} group by company_id
+        ), c as (
+          select company_id, count(*)::int as personas, bool_or(decisor_principal or 'decide' = any(papeles)) as decisor, bool_or(decisor_principal) as principal
+          from contacts ${pf} group by company_id
+        )
+        select coalesce(p.company_id, c.company_id) as company_id, coalesce(p.lugares, 0) as lugares, coalesce(p.centros, 0) as centros, p.principal,
+          coalesce(p.oficina, false) as oficina, p.ultima, coalesce(c.personas, 0) as personas, coalesce(c.decisor, false) as decisor, coalesce(c.principal, false) as decisor_principal
+        from p full join c on c.company_id = p.company_id
+        order by 1`;
+      return rows.map((r) => ({
+        companyId: Number(r.company_id),
+        lugares: Number(r.lugares),
+        centros: Number(r.centros),
+        centroPrincipalId: num(r.principal),
+        oficinaVisitada: Boolean(r.oficina),
+        ultimaVisitaLugarAt: date(r.ultima),
+        personas: Number(r.personas),
+        decisor: Boolean(r.decisor),
+        decisorPrincipal: Boolean(r.decisor_principal),
+      }));
+    } catch (err) {
+      if (isMissingTable(err)) return [];
+      throw err;
+    }
+  }
+
+  // ── corrida P: sondeo ──
+
+  async listSondeoPreguntas(opts: { juego?: SondeoJuego; incluirInactivas?: boolean } = {}): Promise<SondeoPregunta[]> {
+    const sql = this.sql;
+    try {
+      const rows = await sql`
+        select * from sondeo_preguntas
+        where (${opts.juego ?? null}::text is null or juego = ${opts.juego ?? null}) and (${!!opts.incluirInactivas} or activa)
+        order by array_position(${sql.array([...JUEGOS_SONDEO])}::text[], juego), orden, id`;
+      return rows.map(toPregunta);
+    } catch (err) {
+      if (isMissingTable(err)) return [];
+      throw err;
+    }
+  }
+
+  async getSondeoPregunta(id: number): Promise<SondeoPregunta | null> {
+    const [r] = await this.sql`select * from sondeo_preguntas where id = ${id}`;
+    return r ? toPregunta(r) : null;
+  }
+
+  async addSondeoPregunta(input: SondeoPreguntaInput): Promise<SondeoPregunta> {
+    return this.sql.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtext('sondeo_preguntas'))`;
+      const [{ next }] = await tx`select coalesce(max(orden), 0) + 1 as next from sondeo_preguntas where juego = ${input.juego}`;
+      const [{ id }] = await tx`select nextval(pg_get_serial_sequence('sondeo_preguntas', 'id'))::int as id`;
+      const [r] = await tx`
+        insert into sondeo_preguntas (id, juego, clave, texto, ayuda, tipo, opciones, unidad, detalle, es_clave, activa, orden, updated_by)
+        values (${id}, ${input.juego}, ${input.clave ?? `p${id}`}, ${input.texto.trim()}, ${trimOrNull(input.ayuda)}, ${input.tipo}, ${tx.json(input.opciones ?? [])},
+          ${trimOrNull(input.unidad)}, ${trimOrNull(input.detalle)}, ${!!input.esClave}, ${input.activa ?? true}, ${input.orden ?? Number(next)}, ${input.updatedBy ?? null})
+        returning *`;
+      return toPregunta(r);
+    }) as Promise<SondeoPregunta>;
+  }
+
+  async updateSondeoPregunta(id: number, patch: SondeoPreguntaPatch): Promise<SondeoPregunta | null> {
+    const cols: Record<string, postgres.ParameterOrJSON<never>> = patchColumns(patch, PREGUNTA_COLS);
+    if (typeof cols.texto === "string") cols.texto = (cols.texto as string).trim();
+    for (const [k, col] of Object.entries(PREGUNTA_TEXT_COLS)) {
+      const v = (patch as Record<string, string | null | undefined>)[k];
+      if (v !== undefined) cols[col] = trimOrNull(v);
+    }
+    if (patch.opciones !== undefined) cols.opciones = this.sql.json(patch.opciones) as unknown as postgres.ParameterOrJSON<never>;
+    const [r] = Object.keys(cols).length
+      ? await this.sql`update sondeo_preguntas set ${this.sql(cols)}, updated_at = now() where id = ${id} returning *`
+      : await this.sql`update sondeo_preguntas set updated_at = now() where id = ${id} returning *`;
+    return r ? toPregunta(r) : null;
+  }
+
+  async reorderSondeoPreguntas(juego: SondeoJuego, ids: number[], userId: number | null = null): Promise<void> {
+    await this.sql.begin(async (tx) => {
+      const rows = await tx`select id, orden from sondeo_preguntas where juego = ${juego} order by orden, id for update`;
+      const all = rows.map((r) => ({ id: Number(r.id), orden: Number(r.orden) }));
+      const first = ids.map((id) => all.find((q) => q.id === id)).filter((q): q is { id: number; orden: number } => !!q);
+      const rest = all.filter((q) => !first.includes(q));
+      const order = [...first, ...rest];
+      for (let i = 0; i < order.length; i++) {
+        if (order[i].orden === i + 1) continue;
+        await tx`update sondeo_preguntas set orden = ${i + 1}, updated_by = ${userId}, updated_at = now() where id = ${order[i].id}`;
+      }
+    });
+  }
+
+  async seedSondeoPreguntas(seeds: SondeoPreguntaInput[]): Promise<number> {
+    let n = 0;
+    for (const seed of seeds) {
+      if (!seed.clave) throw new Error("seedSondeoPreguntas: cada semilla necesita su clave");
+      const [exists] = await this.sql`select 1 from sondeo_preguntas where juego = ${seed.juego} and clave = ${seed.clave}`;
+      if (exists) continue;
+      try {
+        await this.addSondeoPregunta(seed);
+        n++;
+      } catch (err) {
+        if ((err as { code?: string }).code !== "23505") throw err; // otro proceso la sembró entretanto
+      }
+    }
+    return n;
+  }
+
+  async addSondeoRespuestas(rows: SondeoRespuestaInput[]): Promise<SondeoRespuesta[]> {
+    if (!rows.length) return [];
+    return this.sql.begin(async (tx) => {
+      const out: SondeoRespuesta[] = [];
+      for (const r of rows) {
+        const [x] = await tx`
+          insert into sondeo_respuestas (company_id, pregunta_id, valor, origen, user_id, created_at)
+          values (${r.companyId}, ${r.preguntaId}, ${tx.json(r.valor as unknown as postgres.JSONValue)}, ${r.origen}, ${r.userId ?? null}, ${r.createdAt ?? new Date()})
+          returning *`;
+        out.push(toRespuesta(x));
+      }
+      return out;
+    }) as Promise<SondeoRespuesta[]>;
+  }
+
+  async listSondeoRespuestas(companyId: number, opts: { historial?: boolean } = {}): Promise<SondeoRespuesta[]> {
+    try {
+      const rows = opts.historial
+        ? await this.sql`select * from sondeo_respuestas where company_id = ${companyId} order by id desc`
+        : await this.sql`select distinct on (pregunta_id) * from sondeo_respuestas where company_id = ${companyId} order by pregunta_id, id desc`;
+      return rows.map(toRespuesta);
+    } catch (err) {
+      if (isMissingTable(err)) return [];
+      throw err;
+    }
+  }
+
+  async listSondeoRespuestasFor(companyIds?: number[]): Promise<SondeoRespuesta[]> {
+    if (companyIds && !companyIds.length) return [];
+    const sql = this.sql;
+    try {
+      const rows = companyIds
+        ? await sql`select distinct on (company_id, pregunta_id) * from sondeo_respuestas where company_id = any(${sql.array(companyIds)}::int[]) order by company_id, pregunta_id, id desc`
+        : await sql`select distinct on (company_id, pregunta_id) * from sondeo_respuestas order by company_id, pregunta_id, id desc`;
+      return rows.map(toRespuesta);
+    } catch (err) {
+      if (isMissingTable(err)) return [];
+      throw err;
+    }
+  }
+
 
   async deleteDemoSales(): Promise<number> {
     const r = await this.sql`delete from sales where is_demo = true`;
@@ -1675,8 +2021,9 @@ export class PgPortalStore implements PortalStore {
 
   async addContact(input: ContactInput): Promise<Contact> {
     const [r] = await this.sql`
-      insert into contacts (company_id, nombre, cargo, telefono, email, notas, created_by)
-      values (${input.companyId}, ${input.nombre}, ${input.cargo ?? null}, ${input.telefono ?? null}, ${input.email ?? null}, ${input.notas ?? null}, ${input.createdBy ?? null})
+      insert into contacts (company_id, nombre, cargo, telefono, email, notas, lugar_id, papeles, created_by)
+      values (${input.companyId}, ${input.nombre}, ${input.cargo ?? null}, ${input.telefono ?? null}, ${input.email ?? null}, ${input.notas ?? null}, ${input.lugarId ?? null},
+        ${this.sql.array(normPapeles(input.papeles))}::text[], ${input.createdBy ?? null})
       returning *`;
     return toContact(r);
   }
@@ -1691,8 +2038,33 @@ export class PgPortalStore implements PortalStore {
     return rows.map(toContact);
   }
 
+  async listContactsFor(companyIds?: number[]): Promise<Contact[]> {
+    if (companyIds && !companyIds.length) return [];
+    const rows = companyIds
+      ? await this.sql`select * from contacts where company_id = any(${this.sql.array(companyIds)}::int[]) order by company_id, id`
+      : await this.sql`select * from contacts order by company_id, id`;
+    return rows.map(toContact);
+  }
+
+  async setDecisorPrincipal(companyId: number, contactId: number | null): Promise<Contact | null> {
+    return this.sql.begin(async (tx) => {
+      if (contactId !== null) {
+        const [t] = await tx`select id from contacts where id = ${contactId} and company_id = ${companyId} for update`;
+        if (!t) return null;
+      }
+      await tx`update contacts set decisor_principal = false, updated_at = now() where company_id = ${companyId} and decisor_principal and id is distinct from ${contactId}`;
+      if (contactId === null) return null;
+      const [r] = await tx`
+        update contacts set decisor_principal = true,
+          papeles = case when 'decide' = any(papeles) then papeles else array_append(papeles, 'decide') end, updated_at = now()
+        where id = ${contactId} returning *`;
+      return toContact(r);
+    }) as Promise<Contact | null>;
+  }
+
   async updateContact(id: number, patch: ContactPatch): Promise<Contact | null> {
-    const cols = patchColumns(patch, CONTACT_COLS);
+    const cols: Record<string, postgres.ParameterOrJSON<never>> = patchColumns(patch, CONTACT_COLS);
+    if (patch.papeles !== undefined) cols.papeles = this.sql.array(normPapeles(patch.papeles)) as unknown as postgres.ParameterOrJSON<never>;
     const [r] = Object.keys(cols).length
       ? await this.sql`update contacts set ${this.sql(cols)}, updated_at = now() where id = ${id} returning *`
       : await this.sql`update contacts set updated_at = now() where id = ${id} returning *`;

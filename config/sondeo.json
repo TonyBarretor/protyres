@@ -1,0 +1,41 @@
+{
+  "_comment": "Corrida P — centro de compra (paso 1) y sondeo (paso 2). Las preguntas de aquí solo SIEMBRAN la base la primera vez (por juego y clave): después se editan en /portal/sondeo/preguntas (supervisor y administrador) y este archivo no las pisa. Las claves conocidas (medidas, marcas, proveedor, costo_km, volumen, operacion, servicio, reencauche, como_compran, pago, proxima_compra; revendedor: marcas_mueve, volumen_mes, zona) las usan Match Venta, la oportunidad sugerida y el tablero. juego oficina = guion para recepción (empresa sin ubicar con visita agendada).",
+  "preguntas": [
+    { "juego": "principal", "clave": "medidas", "texto": "Medidas que usan", "ayuda": "Varias; con cuántas unidades por medida si lo saben.", "tipo": "medida", "esClave": true },
+    { "juego": "principal", "clave": "marcas", "texto": "Marcas que usan hoy", "tipo": "marca" },
+    { "juego": "principal", "clave": "proveedor", "texto": "¿A quién le compran hoy?", "tipo": "texto", "esClave": true },
+    { "juego": "principal", "clave": "costo_km", "texto": "¿Miden su costo por kilómetro?", "tipo": "si_no", "detalle": "¿Cuánto les sale?" },
+    { "juego": "principal", "clave": "volumen", "texto": "Llantas que compran", "ayuda": "Al mes o al año.", "tipo": "numero", "unidad": "llantas al año", "esClave": true },
+    { "juego": "principal", "clave": "operacion", "texto": "Tipo de operación", "tipo": "opcion", "opciones": ["Local", "A provincias", "Ambas"] },
+    { "juego": "principal", "clave": "servicio", "texto": "Tipo de servicio", "tipo": "opcion", "opciones": ["Pasajeros", "Carga", "Construcción", "Mina", "Puerto", "Otro"] },
+    { "juego": "principal", "clave": "reencauche", "texto": "¿Reencauchan?", "tipo": "si_no", "detalle": "¿Con quién y cuántas veces por casco?" },
+    { "juego": "principal", "clave": "como_compran", "texto": "¿Cómo compran?", "tipo": "opciones", "opciones": ["Orden de compra", "Correo", "WhatsApp", "Licitación"], "detalle": "¿Cada cuánto?" },
+    { "juego": "principal", "clave": "pago", "texto": "Condición de pago que esperan", "tipo": "texto" },
+    { "juego": "principal", "clave": "proxima_compra", "texto": "¿Cuándo calculan su próxima compra?", "ayuda": "Fecha aproximada.", "tipo": "texto" },
+
+    { "juego": "revendedor", "clave": "marcas_mueve", "texto": "¿Qué marcas mueve?", "tipo": "marca", "esClave": true },
+    { "juego": "revendedor", "clave": "volumen_mes", "texto": "Volumen mensual", "tipo": "numero", "unidad": "llantas al mes", "esClave": true },
+    { "juego": "revendedor", "clave": "zona", "texto": "¿Qué zona atiende?", "tipo": "texto" },
+
+    { "juego": "oficina", "clave": "donde_unidades", "texto": "¿Dónde guardan las unidades?", "tipo": "texto" },
+    { "juego": "oficina", "clave": "quien_llantas", "texto": "¿Quién ve las llantas?", "tipo": "texto" },
+    { "juego": "oficina", "clave": "quien_aprueba", "texto": "¿Quién aprueba la compra?", "tipo": "texto" },
+    { "juego": "oficina", "clave": "a_que_hora", "texto": "¿A qué hora se le encuentra?", "tipo": "texto" }
+  ],
+  "_commentTipo": "Tipo de cliente sugerido (no se impone: queda 'sugerido' hasta que alguien lo confirma). Orden: leasing (RUC en sales.leasingRucs) > revendedor (alguna palabra de la razón social contiene una de la lista; sin tildes) > taller (solo compró productos que no son neumáticos) > ocasional (1 o 2 líneas de venta y sin flota en el padrón) > flota (vehículos en el padrón) > sin_clasificar. porDefecto: tipos que ven Match Venta, 'mejores', el avance del paso 1 y el sondeo sin filtrar.",
+  "tipoCliente": {
+    "revendedorPalabras": ["llanta", "llantas", "neumatico", "neumaticos", "radial", "tire", "tires", "reencauch", "llantera", "llanteria", "rencauch"],
+    "ocasionalMaxLineas": 2,
+    "porDefecto": ["flota", "sin_clasificar"]
+  },
+  "_commentArgumentos": "Argumento sugerido de la oportunidad: cada regla con su condición sobre una clave del sondeo y el texto. si: la respuesta sí/no; opcion: alguna de las opciones elegidas; proveedorGanado: compra a un proveedor que otro cliente nuestro también nombró.",
+  "argumentos": [
+    { "id": "costo_km", "clave": "costo_km", "si": false, "texto": "No miden su costo por kilómetro: ofrece una *inspección con informe* de su flota." },
+    { "id": "reencauche", "clave": "reencauche", "si": true, "texto": "Reencauchan: resalta el *casco* (cuántas vidas aguanta) y el costo por kilómetro con reencauche." },
+    { "id": "provincias", "clave": "operacion", "opcion": ["A provincias", "Ambas"], "texto": "Van a provincias: ofrece la llanta de *carretera / larga distancia* (la aplicación adecuada)." },
+    { "id": "mina", "clave": "servicio", "opcion": ["Mina", "Construcción"], "texto": "Trabajan en mina u obra: ofrece la llanta *mixta / de tracción* para ese uso." },
+    { "id": "proveedor", "clave": "proveedor", "proveedorGanado": true, "texto": "Le compran a {proveedor}: ya le ganamos clientes a ese proveedor ({clientes}); menciónalo." }
+  ],
+  "_commentAvisos": "Aviso de una línea al cotizar o registrar una orden sin decisor identificado o sin las preguntas clave (no bloquea).",
+  "avisos": { "cotizarSinDecisor": true, "cotizarSinClaves": true }
+}
