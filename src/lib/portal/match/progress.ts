@@ -49,19 +49,25 @@ export function quotedUnits(quotes: Quote[], products: (Pick<MatchStockProduct, 
 }
 
 export async function matchProgress(store: PortalStore, opts: { stock: MatchStockProduct[]; quotes?: Quote[] }): Promise<MatchProgressRow[]> {
-  const products = await store.listMatchProducts();
+  // corrida R: productos y visitas a la vez; después, actividades, pedidos y citas
+  // de todas las empresas visitadas, una consulta cada uno y a la vez (antes, tres vueltas en serie por empresa visitada)
+  const [products, visits] = await Promise.all([store.listMatchProducts(), store.listMatchVisits({})]);
   const on = products.filter((p) => p.prioridad || p.sinStockAt);
   const byCode = new Map(opts.stock.map((s) => [s.code, s]));
   const items = on.filter((p) => byCode.has(p.code)).map((p) => ({ ...byCode.get(p.code)!, since: p.prioridadAt }));
   const quoted = quotedUnits(opts.quotes ?? [], items);
-  const visits = await store.listMatchVisits({});
   const companies = [...new Set(visits.map((v) => v.companyId))];
+  const [actList, orderList, apptList] = await Promise.all([
+    store.listActivities({ companyIds: companies }),
+    store.listPurchaseOrders({ companyIds: companies }),
+    store.listAppointments({ companyIds: companies }),
+  ]);
   const acts = new Map<number, { tipo: string; at: Date }[]>();
-  for (const id of companies) acts.set(id, (await store.listActivities({ companyId: id })).map((a) => ({ tipo: String(a.tipo), at: a.occurredAt })));
+  for (const a of actList) acts.set(a.companyId, [...(acts.get(a.companyId) ?? []), { tipo: String(a.tipo), at: a.occurredAt }]);
   const orders = new Map<number, Date[]>();
-  for (const id of companies) orders.set(id, (await store.listPurchaseOrders({ companyId: id })).map((o) => o.createdAt));
+  for (const o of orderList) orders.set(o.companyId, [...(orders.get(o.companyId) ?? []), o.createdAt]);
   const appts = new Map<number, string>();
-  for (const id of companies) for (const a of await store.listAppointments({ companyId: id })) appts.set(a.id, String(a.estado));
+  for (const a of apptList) appts.set(a.id, String(a.estado));
 
   return items.map((p) => {
     const vs = visits.filter((v) => v.productCode === p.code);

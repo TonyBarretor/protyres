@@ -2164,11 +2164,13 @@ export class JsonPortalStore implements PortalStore {
   }
 
   async listAppointments(filter: AppointmentFilter = {}): Promise<Appointment[]> {
+    const ids = filter.companyIds ? new Set(filter.companyIds) : null;
     return [...this.appointments.values()]
       .filter(
         (a) =>
           (filter.userId === undefined || a.userId === filter.userId) &&
           (filter.companyId === undefined || a.companyId === filter.companyId) &&
+          (!ids || ids.has(a.companyId)) &&
           (filter.estado === undefined || a.estado === filter.estado) &&
           (!filter.from || a.startsAt.getTime() >= filter.from.getTime()) &&
           (!filter.to || a.startsAt.getTime() < filter.to.getTime()),
@@ -2555,10 +2557,12 @@ export class JsonPortalStore implements PortalStore {
   }
 
   async listPurchaseOrders(filter: PurchaseOrderFilter = {}): Promise<PurchaseOrderSummary[]> {
+    const ids = filter.companyIds ? new Set(filter.companyIds) : null;
     return [...this.purchaseOrders.values()]
       .filter(
         (o) =>
           (filter.companyId === undefined || o.companyId === filter.companyId) &&
+          (!ids || ids.has(o.companyId)) &&
           (filter.userId === undefined || o.userId === filter.userId) &&
           (filter.status === undefined || o.status === filter.status),
       )

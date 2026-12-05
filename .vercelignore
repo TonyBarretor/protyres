@@ -12,3 +12,4 @@ _to_delete/
 scratch/
 .env
 .env.*
+.claude/

@@ -94,6 +94,11 @@ export async function seedPresupuesto(store: PgPortalStore): Promise<SeedPresupu
   );
   const data = { stock, aplicaciones: { P9001: "buses", P9002: "buses" }, notas: {}, equivalencias: {}, apagados: [], stockVivo: false };
   await store.saveMatchRun({ motivo: "presupuesto", productos: stock.length, empresas: list.length, filas: filas.length, duracionMs: 1, data }, filas);
+  // visitas agendadas por Match en 3 empresas (el avance de Match lee citas, actividades y pedidos de cada una)
+  for (const companyId of list.slice(0, 3)) {
+    const cita = await store.addAppointment({ companyId, userId: vendedor.id, startsAt: new Date(Date.now() + 86_400_000), lugar: "Oficina" });
+    await store.addMatchVisit({ appointmentId: cita.id, companyId, userId: vendedor.id, productCode: "P9001", motivo: "presupuesto" });
+  }
   // como en producción: las preguntas del sondeo ya sembradas (la primera vista no es la que se mide)
   await ensureSondeoPreguntas(store);
   await seedGestion(store, { vendedor, admin, ids: list });

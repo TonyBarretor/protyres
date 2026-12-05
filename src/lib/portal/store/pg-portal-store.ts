@@ -2428,8 +2428,10 @@ export class PgPortalStore implements PortalStore {
   async listAppointments(filter: AppointmentFilter = {}): Promise<Appointment[]> {
     const sql = this.sql;
     const conds: Fragment[] = [];
+    if (filter.companyIds && !filter.companyIds.length) return [];
     if (filter.userId !== undefined) conds.push(sql`user_id = ${filter.userId}`);
     if (filter.companyId !== undefined) conds.push(sql`company_id = ${filter.companyId}`);
+    if (filter.companyIds) conds.push(sql`company_id = any(${sql.array(filter.companyIds)}::int[])`);
     if (filter.estado !== undefined) conds.push(sql`estado = ${filter.estado}`);
     if (filter.from) conds.push(sql`starts_at >= ${filter.from}`);
     if (filter.to) conds.push(sql`starts_at < ${filter.to}`);
@@ -2749,7 +2751,9 @@ export class PgPortalStore implements PortalStore {
   async listPurchaseOrders(filter: PurchaseOrderFilter = {}): Promise<PurchaseOrderSummary[]> {
     const sql = this.sql;
     const conds: Fragment[] = [];
+    if (filter.companyIds && !filter.companyIds.length) return [];
     if (filter.companyId !== undefined) conds.push(sql`company_id = ${filter.companyId}`);
+    if (filter.companyIds) conds.push(sql`company_id = any(${sql.array(filter.companyIds)}::int[])`);
     if (filter.userId !== undefined) conds.push(sql`user_id = ${filter.userId}`);
     if (filter.status !== undefined) conds.push(sql`status = ${filter.status}`);
     // sin `data` (el PDF en base64): los listados no lo necesitan

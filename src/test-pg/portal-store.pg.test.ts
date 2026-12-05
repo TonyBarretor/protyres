@@ -188,6 +188,8 @@ async function scenario(s: PortalStore, trace: (label: string, v: unknown) => vo
   await s.addAppointment({ companyId: B, userId: juan.id, startsAt: day(1), estado: "realizada" });
   trace("appt.list", await s.listAppointments({ from: day(0), to: day(5) }));
   trace("appt.listUser", (await s.listAppointments({ userId: frank.id, estado: "programada" })).map((a) => a.id));
+  trace("appt.listCompanies", (await s.listAppointments({ companyIds: [A, B] })).map((a) => [a.companyId, a.estado]));
+  trace("appt.listCompaniesNone", await s.listAppointments({ companyIds: [] }));
 
   // ── conversación del bot del portal ──
   await s.setPortalConversation("+51 900 000 001", { pending: { kind: "report", draft: { texto: "hola", n: 1 } } });
@@ -207,6 +209,8 @@ async function scenario(s: PortalStore, trace: (label: string, v: unknown) => vo
   trace("po.add", po);
   trace("po.update", await s.updatePurchaseOrder(po.id, { status: "pedido_enviado", quoteNumber: "COT-0002" }));
   trace("po.list", await s.listPurchaseOrders({ companyId: A }));
+  trace("po.listCompanies", (await s.listPurchaseOrders({ companyIds: [A, B] })).map((o) => [o.companyId, o.numero]));
+  trace("po.listCompaniesNone", await s.listPurchaseOrders({ companyIds: [] }));
   trace("po.get", await s.getPurchaseOrder(po.id));
   trace("profile.none", await s.getOrderProfile(A));
   trace("profile.set", (await s.setOrderProfile(A, { direccionFiscal: "Av. 1", last: { flete: "cliente", enllante: false } })).data);

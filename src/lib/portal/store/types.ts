@@ -1178,6 +1178,8 @@ export type AppointmentPatch = Partial<Pick<Appointment, "startsAt" | "lugar" | 
 export interface AppointmentFilter {
   userId?: number;
   companyId?: number;
+  /** Corrida R: las de varias empresas en una consulta (vacío: ninguna). */
+  companyIds?: number[];
   /** starts_at >= from */
   from?: Date;
   /** starts_at < to */
@@ -1337,6 +1339,8 @@ export type PurchaseOrderPatch = Partial<Pick<PurchaseOrder, "opportunityId" | "
 
 export interface PurchaseOrderFilter {
   companyId?: number;
+  /** Corrida R: los de varias empresas en una consulta (vacío: ninguno). */
+  companyIds?: number[];
   userId?: number;
   status?: string;
 }

@@ -100,7 +100,8 @@ export async function guionOficina(
   const av = avance ?? new Map((await store.centroResumen(ids).catch(() => [])).map((r) => [r.companyId, avanceDe(r)]));
   const sinUbicar = ids.filter((id) => (av.get(id) ?? avanceDe(null)).avance === "sin_ubicar");
   if (!sinUbicar.length) return { porEmpresa: new Set(), preguntas: [] };
-  await ensureSondeoPreguntas(store);
-  const preguntas = await store.listSondeoPreguntas({ juego: "oficina" });
+  // corrida R: las preguntas de oficina salen de la misma lectura que las siembra (antes, una segunda consulta en serie);
+  // ensureSondeoPreguntas las trae todas en el orden del store (juego, orden, id)
+  const preguntas = (await ensureSondeoPreguntas(store)).filter((p) => p.juego === "oficina" && p.activa);
   return { porEmpresa: preguntas.length ? new Set(sinUbicar) : new Set(), preguntas };
 }
