@@ -13,7 +13,7 @@ import { fold } from "../../tyre/brands";
 import { fmtInt, sectorLabel } from "../ui/labels";
 import { LIST_ROWS_MAX } from "../../whatsapp/interactive";
 import { freeQuoter, getCompanyAction, registerPausable, registerPendingHandler, replyButtons, replyList, type PortalContext } from "./registry";
-import { clearPending, setPending, type ChooseCompanyStep, type CompanyNotFoundStep, type PendingStep } from "./state";
+import { clearPending, rememberCompany, setPending, type ChooseCompanyStep, type CompanyNotFoundStep, type PendingStep } from "./state";
 
 export const MAX_OPTIONS = 5;
 
@@ -244,6 +244,7 @@ export async function resolveCompany(ctx: PortalContext, query: string, action: 
     const own = rows.filter((c) => c.ownerUserId === ctx.user.id);
     if (own.length === 1 && (total <= rows.length || total <= LIST_ROWS_MAX)) {
       await clearPending(ctx.store, ctx.from);
+      await rememberCompany(ctx.store, ctx.from, own[0].id, ctx.now);
       return own[0];
     }
   }
@@ -259,6 +260,8 @@ export async function resolveCompany(ctx: PortalContext, query: string, action: 
   }
   if (rows.length === 1 && total === 1) {
     await clearPending(ctx.store, ctx.from);
+    // corrida P: la ubicación de WhatsApp que llegue después es de esta empresa
+    await rememberCompany(ctx.store, ctx.from, rows[0].id, ctx.now);
     return rows[0];
   }
   const asList = total <= LIST_ROWS_MAX;
@@ -294,6 +297,7 @@ registerPendingHandler("choose_company", async (ctx, step, text) => {
     await ctx.reply("Esa empresa ya no está en el padrón.");
     return true;
   }
+  await rememberCompany(ctx.store, ctx.from, company.id, ctx.now);
   const handler = getCompanyAction(s.action);
   if (!handler) {
     await ctx.reply(`*${s.action}* estará disponible pronto.`);

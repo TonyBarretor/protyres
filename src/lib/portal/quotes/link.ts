@@ -27,6 +27,7 @@
 import { withDeadline, withTimeout } from "../deadline";
 import { companyKey, findCompanies, shortName } from "../bot/companies";
 import { creditWarning } from "../credit/warning";
+import { avisoCotizar } from "../sondeo/service";
 import { companyProgressLine } from "../bot/progress";
 import type { PortalContext } from "../bot/registry";
 import { isExpired, type PendingStep } from "../bot/state";
@@ -208,6 +209,15 @@ function withCredit(msg: string, warning: string | null): string {
   return warning ? `${msg}\n${warning}` : msg;
 }
 
+/**
+ * Corrida P: "Ojo: vas a cotizar sin saber quién decide…" (sin decisor o sin las preguntas clave del sondeo) en una línea
+ * más del mismo mensaje del portal. No bloquea y se apaga en config/sondeo.json (`avisos`); nunca toca los mensajes del
+ * cotizador. Si falla, no se dice nada.
+ */
+async function sondeoAviso(store: PortalStore, companyId: number): Promise<string | null> {
+  return avisoCotizar(store, companyId, { accion: "cotizar" }).catch(() => null);
+}
+
 interface LinkInput {
   quoteNumber: string;
   total: number;
@@ -286,7 +296,7 @@ export async function linkQuoteToPortal(input: LinkQuoteInput): Promise<LinkOutc
     const direct = byRuc ?? before;
     if (direct) {
       const { opp, assigned } = await performLink(store, user, direct, { ...base, via: byRuc ? "ruc" : "cliente" }, now);
-      await reply(withCredit(`🔗 Cotización *${short}* enlazada a *${direct.razonSocial}* en el portal (${stageLabel(opp.etapa)}).${assignedNote(assigned)}`, await creditWarning(store, direct)));
+      await reply(withCredit(withCredit(`🔗 Cotización *${short}* enlazada a *${direct.razonSocial}* en el portal (${stageLabel(opp.etapa)}).${assignedNote(assigned)}`, await creditWarning(store, direct)), await sondeoAviso(store, direct.id)));
       return "linked" as const;
     }
 
@@ -343,7 +353,7 @@ export async function linkStepTo(ctx: Ctx, step: LinkQuoteStep, company: Company
   await setLinkStep(ctx.store, ctx.from, null);
   const { opp, assigned } = await performLink(ctx.store, ctx.user, company, { ...step, via: step.companyId === null ? "nueva" : "nombre" }, ctx.now);
   const progress = await companyProgressLine(ctx.store, company, 5); // línea de avance (corrida D): paso 5
-  await ctx.reply(withCredit(`🔗 Listo: cotización *${shortQuoteNumber(step.quoteNumber)}* enlazada a *${company.razonSocial}* (${stageLabel(opp.etapa)}).${assignedNote(assigned)}`, await creditWarning(ctx.store, company)) + (progress ? `\n${progress}` : ""));
+  await ctx.reply(withCredit(withCredit(`🔗 Listo: cotización *${shortQuoteNumber(step.quoteNumber)}* enlazada a *${company.razonSocial}* (${stageLabel(opp.etapa)}).${assignedNote(assigned)}`, await creditWarning(ctx.store, company)), await sondeoAviso(ctx.store, company.id)) + (progress ? `\n${progress}` : ""));
 }
 
 // ── enviada ──

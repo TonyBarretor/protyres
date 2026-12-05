@@ -38,6 +38,7 @@ import { capturesCommand, mentionsKnownCompany, offersNewCompany } from "./compa
 import "./report";
 import { comingSoon } from "./commands";
 import { quoterBlocksResume } from "./commands/oc";
+import { handleLocation } from "./commands/centro";
 import { askAgain, expirePaused, findPaused, parseResume, pauseStep, resumePaused, sendPauseReminders } from "./pause";
 import { getPausable, getPendingDrop, getPendingHandler, getPortalCommand, handleReport, registerPausable, registerPendingDrop, registerPendingHandler, replyButtons, type DropContext, type DropReason, type PortalContext } from "./registry";
 import { OFF_TOPIC_REPLY } from "../../guard/off-topic";
@@ -303,10 +304,12 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
   // botón / fila de un mensaje interactivo del portal (id `pt:…`): es del portal aunque el cotizador esté a mitad de un
   // flujo (un "sí" de un botón viejo nunca debe confirmar una cotización); si ya no responde a nada, se dice
   const portalButton = msg.type === "interactive" && isPortalId(msg.interactiveId) && !!text;
+  // corrida P: ubicación compartida (con el cotizador en idle) -> un lugar de la empresa; a mitad de un flujo, como siempre
+  const isLocation = msg.type === "location" && !!msg.location && quoteStep === "idle" && !msg.forwarded;
 
   // nada de esto puede ser del portal: va al cotizador (antes, los avisos pendientes si los hay). Una nota de voz siempre
   // se mira (corrida F, punto 4): el cotizador no lee audios, así que un usuario del portal nunca debe caer allí.
-  if (msg.forwarded || (!cmd && !cancel && !portalButton && !isAudio && (hasMedia || quoteStep !== "idle" || !text))) {
+  if (msg.forwarded || (!cmd && !cancel && !portalButton && !isAudio && !isLocation && (hasMedia || quoteStep !== "idle" || !text))) {
     // excepción: un adjunto sin leyenda justo después de `oc` (paso pendiente con acceptsMedia) es del portal
     if (!(await mediaForPendingStep(input, { forwarded: !!msg.forwarded, hasMedia: hasMedia && !isAudio, quoteStep, text }))) {
       await deliverNoticesOnly(input);
@@ -470,6 +473,14 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
     }
     return handled;
   };
+
+  // corrida P: ubicación de WhatsApp -> lugar de la empresa nombrada (o la del paso en curso). Lo que estaba pendiente y no
+  // es de lugares ni el reporte (que se queda con la ubicación) pasa a pausa, como con otro comando.
+  if (isLocation) {
+    if (live && !["report_draft", "lugar_nuevo", "lugar_centro", "ubicacion_empresa"].includes(live.kind)) await leave(live, "command");
+    await handleLocation(ctx, msg.location!);
+    return finish(true, "ubicacion", "ubicación");
+  }
 
   // nota de voz con el cotizador a mitad de un flujo (corrida F, punto 4; antes iba al cotizador y recibía "no leo audios"):
   // se transcribe y es una corrección de la cotización a la vista, la respuesta a la pregunta del cotizador o, si suena a

@@ -293,3 +293,51 @@ avance match
 @espera-texto 1 agendadas
 ayuda portal
 @espera-texto *avance match*
+# 13. Corrida P, paso 1 (centro de compra): lugares y personas de ZBUSS; un lugar en una línea; la ubicación de WhatsApp
+#     compartida justo después de nombrar la empresa (lugar con coordenadas, *Sí, es el centro*: Cómo llegar al punto
+#     exacto); el decisor; y el reporte que trae el centro de compra ("fui a la oficina…; las unidades están en…; las
+#     llantas las ve…"): propone el lugar como centro, la persona con su papel y la visita a la oficina, y se confirma
+centro zbuss
+@espera-texto 🏭 *ZBUSS*
+lugar zbuss: taller, Av. Nicolás Ayllón 2480, Ate, portón azul
+@espera-texto ✔ Lugar guardado: Taller — Av. Nicolás Ayllón 2480, Ate
+@btn No || no
+@espera-texto sin ser centro de compra
+@ubicacion -12.0453,-76.9330 Patio ZBUSS | Carretera Central km 4.5, Ate
+@espera-texto 📍 Guardé tu ubicación como lugar de *ZBUSS*
+@btn Sí, es el centro || sí
+@espera-texto Cómo llegar: https://www.google.com/maps/dir/?api=1&destination=-12.0453,-76.933
+decisor zbuss
+@espera-texto *decisor principal*
+@btn Otra persona || otra
+Luis Ramos, gerente general, 987 111 222
+@espera-texto queda como decisor principal
+Fui a la oficina de ZBUSS; las unidades están en Lurín, en la antigua Panamericana Sur kilómetro 38, y las llantas las ve el llantero, Pedro, su celular es 987 222 333
+@espera-texto propuesto como *centro de compra*
+@espera-texto Visita a la oficina
+@btn Sí, guardar || sí
+@espera-texto • Lugar: Patio — Antigua Panamericana Sur km 38, Lurín
+@espera-texto • Oficina visitada
+centro zbuss
+@espera-texto Decisor identificado
+# 14. Corrida P, paso 2 (sondeo): el estado y *Completar sondeo* (una por una), el sondeo dicho todo junto con un dato que
+#     no encaja (queda como nota) y una corrección antes de guardar, el mismo por voz, y el tipo de cliente
+sondeo zbuss
+@espera-texto 📋 *Sondeo de ZBUSS*
+@btn Completar sondeo || falta
+@espera-texto *Medidas que usan*
+295/80R22.5 x 60
+@espera-texto ✔ 295/80R22.5 (60 unid.)
+listo
+sondeo de zbuss: le compran a Llantas del Sur, compran unas 40 al mes, van a provincia, reencauchan una vez, el dueño viaja los lunes
+@espera-texto ¿A quién le compran hoy?: Llantas del Sur
+@espera-texto Queda como nota
+no, son 50 al mes
+@espera-texto 50 al mes
+@btn Sí, guardar || sí
+@espera-texto ✔ Sondeo de *ZBUSS* guardado
+@voz Sondeo de ZBUSS: usan doce R veintidós punto cinco marca Aeolus
+@espera-texto Medidas que usan: 12R22.5
+@btn Sí, guardar || sí
+tipo zbuss flota
+@espera-texto queda como *Flota*

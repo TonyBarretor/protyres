@@ -5,7 +5,8 @@
  *  1. Mensaje reenviado -> passthrough (pedido o lista de un tercero: lo maneja el cotizador).
  *  2. Comando explícito del portal al inicio (`portal`, `empresa …`, `asignarme …`, `contacto …`, `hoy`, `ayuda portal`,
  *     `cita …`, `oc …`, `avance`, `prepropuesta …`, `aprende X = Y`, `mejores`, `ultima venta …`, `cliente final …`,
- *     `nueva empresa …`, `encuesta …`, `encuestas`, `datos`) -> portal_command, en
+ *     `nueva empresa …`, `encuesta …`, `encuestas`, `datos`; corrida P: `centro …`, `lugar …`, `decisor …`, `sondeo …`,
+ *     `tipo … revendedor`) -> portal_command, en
  *     cualquier paso del cotizador.
  *     Un número que no está en `users` solo entra con `portal` (que le dice que no está registrado).
  *  3. `cancelar` (y sinónimos) -> passthrough: el cotizador cancela; quien llama limpia además el paso del portal.
@@ -95,6 +96,7 @@ export type RouteRule =
   | "reporte"
   | "ambiguo"
   | "fuera_de_tema"
+  | "ubicacion"
   | "cotizador";
 
 /** Paso del cotizador (ConversationState.step) o "profile": perfil elegido esperando el pedido (prosegur…). */
@@ -119,7 +121,7 @@ export interface ClassifyInput {
 
 // ── comandos explícitos del portal ──
 
-export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion" | "encuesta" | "encuestas" | "datos";
+export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion" | "encuesta" | "encuestas" | "datos" | "centro" | "lugar" | "decisor" | "sondeo" | "tipo_cliente";
 
 interface CommandSpec {
   name: PortalCommandName;
@@ -169,6 +171,21 @@ const DIRECCION_RE =
 /** `datos`, "datos del sistema", "estado de los datos", "¿qué datos hay (cargados)?" (escrito o dictado). */
 const DATOS_RE = /^(?:datos(?:\s+del\s+sistema)?|estado\s+de\s+(?:los\s+)?datos|(?:que|cuales)\s+datos\s+(?:hay|tenemos|estan)(?:\s+cargados)?)$/;
 
+/**
+ * Corrida P (paso 1, centro de compra): `centro ZBUSS` (lugares y personas), `lugar ZBUSS …` (agregar un lugar),
+ * `decisor ZBUSS …` (el decisor principal). Siempre al inicio: un reporte ("visité el centro de…") no empieza así.
+ */
+const CENTRO_RE = /^(?:centro(?:\s+de\s+compras?)?|ver\s+centro|lugares(?:\s+y\s+personas)?)\s+\S.*$/;
+const LUGAR_RE = /^(?:(?:agregar|agrega|anadir|anade|nuevo|registrar|registra)\s+(?:un\s+)?lugar|lugar(?:\s+nuevo)?)\s+\S.*$/;
+const DECISOR_RE = /^(?:decisor|quien\s+decide\s+en)\s+\S.*$/;
+/**
+ * Corrida P (paso 2): `sondeo ZBUSS` (estado y lo que falta) o `sondeo de ZBUSS: usan 12R22.5…` (respuestas; la medida es
+ * parte de los datos). Corrida P, 2b: `tipo vizacon revendedor` (el tipo al final, para no robarle un texto al cotizador)
+ * o `tipo de cliente vizacon` (muestra el tipo y ofrece cambiarlo).
+ */
+const SONDEO_RE = /^sondeo\s+\S.*$/;
+const TIPO_CLIENTE_RE = /^tipo(?:\s+de\s+cliente)?\s+\S.*\s(?:flota|revendedor|reventa|leasing|banco|taller|insumos|ocasional|clasificar)$|^tipo\s+de\s+cliente\s+\S.*$/;
+
 const COMMANDS: CommandSpec[] = [
   { name: "portal", re: /^portal$/ },
   // hotfix login 2: cierra las sesiones del portal en todos los teléfonos y anula los enlaces (teléfono perdido, enlace
@@ -212,6 +229,12 @@ const COMMANDS: CommandSpec[] = [
   { name: "prioridad", re: PRIORIDAD_RE, allowsSize: true, noQty: true },
   // corrida L: dirección fiscal (SUNAT) / de operación y locales anexos
   { name: "direccion", re: DIRECCION_RE },
+  // corrida P: centro de compra, lugares, decisor, sondeo y tipo de cliente
+  { name: "centro", re: CENTRO_RE },
+  { name: "lugar", re: LUGAR_RE },
+  { name: "decisor", re: DECISOR_RE },
+  { name: "sondeo", re: SONDEO_RE, allowsSize: true },
+  { name: "tipo_cliente", re: TIPO_CLIENTE_RE },
 ];
 
 /** La palabra del comando en el texto original ("Empresa", "asignarme", "pre-propuesta"...). */
@@ -248,6 +271,11 @@ const RAW_HEAD: Record<PortalCommandName, RegExp> = {
   encuestas: /^[\s\S]*$/,
   datos: /^[\s\S]*$/,
   encuesta: /^encuesta(?:\s+de\s+valor)?(?:\s+(?:para|a|al)(?![\p{L}\d]))?/iu,
+  centro: /^[¿¡\s]*(?:centro(?:\s+de\s+compras?)?|ver\s+centro|lugares(?:\s+y\s+personas)?)(?![\p{L}\d])/iu,
+  lugar: /^[¿¡\s]*(?:(?:agregar|agrega|a[ñn]adir|a[ñn]ade|nuevo|registrar|registra)\s+(?:un\s+)?lugar|lugar(?:\s+nuevo)?)(?![\p{L}\d])/iu,
+  decisor: /^[¿¡\s]*(?:decisor|qui[eé]n\s+decide\s+en)(?![\p{L}\d])/iu,
+  sondeo: /^[¿¡\s]*sondeo(?![\p{L}\d])/iu,
+  tipo_cliente: /^[¿¡\s]*tipo(?:\s+de\s+cliente)?(?![\p{L}\d])/iu,
   direccion:
     /^[¿¡\s]*(?:(?:la\s+)?direcci[oó]n(?:es)?(?:\s+(?:de|del))?(?:\s+(?:la\s+)?empresa)?|(?:d[oó]nde|ad[oó]nde)\s+(?:queda|quedan|se\s+ubica|est[aá]\s+ubicad[ao])|c[oó]mo\s+llego\s+(?:a|al|donde)|ubicaci[oó]n\s+del?)(?![\p{L}\d])/iu,
 };

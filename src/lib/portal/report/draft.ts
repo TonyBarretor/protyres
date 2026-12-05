@@ -9,6 +9,10 @@ import type { ActivityCanal, ActivityInput, Contact, ContactInput, Opportunity, 
 import { formatLimaDateTime } from "../ui/time";
 import { correctReport, detectCargo, detectContactName, detectDates, detectTipo, extractByRules, type ExtractContext, type ExtractDeps, type ExtractedReport } from "./extract";
 import { displayName, matchCompanies, resolveCompanyRef, type CompanyRef } from "./match";
+import { LUGAR_LABEL, PAPEL_LABEL } from "../centro/avance";
+import { detectLugar, detectNombreTrasCargo, detectPapeles, detectTelefono, validarLugar, validPapeles, type LugarReporte } from "./centro";
+import { valorTexto } from "../sondeo/estado";
+import type { SondeoPropuesta } from "./sondeo-extract";
 
 export const CONFIRM_LINE = "¿Está bien? Responde *sí* o corrige";
 
@@ -29,6 +33,10 @@ export interface ReportDraft extends ExtractedReport {
   answered: DraftField[];
   /** "llm" o "rules": de dónde salió la interpretación. */
   via?: "llm" | "rules";
+  /** Corrida P: respuestas del sondeo que trae el reporte (validadas contra el texto); se guardan al confirmar. */
+  sondeoPropuesto?: SondeoPropuesta[];
+  /** Corrida P: ubicación de WhatsApp compartida con el resumen a la vista (va con el lugar al confirmar). */
+  ubicacion?: { lat: number; lng: number; nombre: string | null; direccion: string | null };
 }
 
 /** Arma el borrador a partir de lo extraído. */
@@ -54,10 +62,16 @@ export function formatDraftSummary(draft: ReportDraft, company?: { razonSocial: 
   const empresa = emp ? `${displayName(emp.razonSocial)} (RUC ${emp.ruc})` : draft.empresa ? `${draft.empresa.nombre} _(sin identificar)_` : "_(sin identificar)_";
   lines.push(`*Reporte de ${TIPO_LABEL[draft.tipo]}* — ${empresa}`);
   lines.push(`• Cuándo: ${fmtWhen(draft.ocurrioEn) ?? `${fmtWhen(draft.messageAt) ?? "ahora"} (hora del mensaje)`}`);
-  if (draft.contacto && (draft.contacto.nombre || draft.contacto.cargo)) {
+  if (draft.contacto && (draft.contacto.nombre || draft.contacto.cargo || draft.contacto.telefono)) {
     const n = draft.contacto.nombre ?? "(sin nombre)";
-    lines.push(`• Contacto: ${n}${draft.contacto.cargo ? ` — ${draft.contacto.cargo}` : ""}`);
+    // corrida P: su papel en la compra y su celular
+    const extra = [...validPapeles(draft.contacto.papeles).map((p) => PAPEL_LABEL[p]), draft.contacto.telefono ?? null].filter(Boolean);
+    lines.push(`• Contacto: ${n}${draft.contacto.cargo ? ` — ${draft.contacto.cargo}` : ""}${extra.length ? ` · ${extra.join(" · ")}` : ""}`);
   }
+  // corrida P: el lugar de las unidades (propuesto como centro de compra) y la visita a la oficina
+  if (draft.lugar) lines.push(`• Lugar nuevo: ${lugarLine(draft.lugar)}${draft.lugar.esCentro ? " · propuesto como *centro de compra*" : ""}`);
+  if (draft.ubicacion) lines.push(`• Ubicación 📍 ${draft.lugar ? "del lugar" : `como lugar nuevo${draft.ubicacion.nombre ? `: ${draft.ubicacion.nombre}` : ""}`}`);
+  if (draft.visitaOficina) lines.push("• Visita a la oficina (queda como *Oficina visitada*)");
   const i = draft.interes;
   const interes = interesParts(i);
   if (interes.length) lines.push(`• Interés: ${interes.join(" · ")}`);
@@ -67,8 +81,15 @@ export function formatDraftSummary(draft: ReportDraft, company?: { razonSocial: 
     lines.push(`• Próxima acción: ${draft.proximaAccion.texto}${f ? ` — ${f}` : " _(sin fecha)_"}`);
   }
   if (draft.etapaSugerida) lines.push(`• Etapa: ${stageLabel(draft.etapaSugerida)}`);
+  if (draft.sondeoPropuesto?.length) lines.push(`• Sondeo: ${draft.sondeoPropuesto.map((r) => `${r.pregunta}: ${valorTexto(r.valor)}`).join(" · ")}`);
   lines.push("", CONFIRM_LINE);
   return lines.join("\n");
+}
+
+/** "Patio — Antigua Panamericana Sur km 38, Lurín (portón azul)". */
+export function lugarLine(l: Pick<LugarReporte, "tipo" | "direccion" | "distrito"> & { referencia?: string | null }): string {
+  const where = [l.direccion, l.distrito].filter(Boolean).join(", ");
+  return `${LUGAR_LABEL[l.tipo] ?? "Lugar"}${where ? ` — ${where}` : ""}${l.referencia ? ` (${l.referencia})` : ""}`;
 }
 
 // ── preguntas ──
@@ -184,16 +205,28 @@ function answerByRules(draft: ReportDraft, field: DraftField, text: string, ctx:
   return null;
 }
 
-/** Correcciones libres sin modelo: cargo, nombre del contacto, tipo y fechas. */
+/** Correcciones libres sin modelo: cargo, nombre del contacto, tipo y fechas; corrida P: celular, papel y lugar. */
 function correctByRules(draft: ReportDraft, text: string, ctx: ExtractContext): ReportDraft {
   let d = { ...draft };
   const cargo = detectCargo(text);
-  const nombre = detectContactName(text);
+  const nombre = detectContactName(text) ?? detectNombreTrasCargo(text);
   if (cargo || nombre) {
     // "fue con el gerente" cambia de persona: el nombre anterior ya no vale si solo se da el cargo
-    d.contacto = { nombre: nombre ?? (cargo && d.contacto?.cargo && foldText(d.contacto.cargo) !== foldText(cargo) ? null : (d.contacto?.nombre ?? null)), cargo: cargo ?? d.contacto?.cargo ?? null };
+    const changed = !!cargo && !!d.contacto?.cargo && foldText(d.contacto.cargo) !== foldText(cargo);
+    d.contacto = { ...(changed ? {} : (d.contacto ?? {})), nombre: nombre ?? (changed ? null : (d.contacto?.nombre ?? null)), cargo: cargo ?? d.contacto?.cargo ?? null };
   }
+  const tel = detectTelefono(text);
+  if (tel) d.contacto = { nombre: d.contacto?.nombre ?? null, cargo: d.contacto?.cargo ?? null, ...(d.contacto ?? {}), telefono: tel };
+  const papeles = detectPapeles(cargo, text);
+  if (papeles.length && d.contacto) d.contacto = { ...d.contacto, papeles: validPapeles([...(cargo ? [] : (d.contacto.papeles ?? [])), ...papeles]) };
+  const lugar = detectLugar(text);
+  if (lugar) d.lugar = lugar;
   const t = foldText(text);
+  // "no es el centro (de compra)" / "no, ese no es el centro": el lugar queda, sin la propuesta
+  if (d.lugar && /\bno\s+(?:es|era)\s+(?:el\s+)?centro\b|\bno\s+es\s+(?:el\s+)?centro\s+de\s+compra/.test(t)) d.lugar = { ...d.lugar, esCentro: false };
+  else if (d.lugar && !lugar && /\bsi\s+es\s+(?:el\s+)?centro\b|\bes\s+el\s+centro\s+de\s+compra\b/.test(t)) d.lugar = { ...d.lugar, esCentro: true };
+  if (/\b(?:quita|borra|sin)\s+(?:el\s+)?lugar\b/.test(t)) delete d.lugar;
+  if (/\bno\s+(?:fui|fue|estuve)\s+(?:a|en)\s+(?:la\s+)?oficina\b/.test(t)) delete d.visitaOficina;
   const tipo = /\b(fue|era)\s+(una\s+)?llamada\b|\bpor\s+telefono\b/.test(t) ? "llamada" : /\b(fue|era)\s+(una\s+)?visita\b|\ben\s+persona\b/.test(t) ? "visita" : null;
   if (tipo) d.tipo = tipo;
   const dates = detectDates(text, ctx.now);
@@ -238,7 +271,8 @@ export async function applyCorrection(draft: ReportDraft, text: string, opts: Co
   }
   let next: ReportDraft;
   if (updated) {
-    next = { ...draft, ...updated };
+    // corrida P: el lugar y el celular que propone la corrección, solo si se dijeron (en el reporte o en la corrección)
+    next = { ...draft, ...centroCorregido(updated, `${draft.texto}\n${text}`) };
     const sameCompany = draft.companyId !== null && draft.empresa && updated.empresa && foldText(updated.empresa.nombre) === foldText(draft.empresa.nombre);
     if (!sameCompany) {
       const r = resolveCompanyRef(updated.empresa, opts.ctx.companies);
@@ -250,6 +284,24 @@ export async function applyCorrection(draft: ReportDraft, text: string, opts: Co
   }
   // la pregunta pendiente queda respondida solo si la corrección tocó ese dato (si no, se vuelve a preguntar)
   return field && fieldValue(next, field) !== fieldValue(draft, field) ? markAnswered(next) : next;
+}
+
+/** Lo del centro de compra que trae una corrección del modelo, validado contra lo dicho (sin rellenar con reglas). */
+function centroCorregido(r: ExtractedReport, said: string): ExtractedReport {
+  const out: ExtractedReport = { ...r };
+  const lugar = validarLugar(r.lugar ?? null, said);
+  delete out.lugar;
+  if (lugar) out.lugar = lugar;
+  if (out.contacto) {
+    const tel = (out.contacto.telefono ?? "").replace(/\D/g, "").slice(-9);
+    const dichos = [...said.matchAll(/9(?:[\s.-]?\d){8}/g)].map((m) => m[0].replace(/\D/g, ""));
+    const { telefono: _t, papeles: _p, ...base } = out.contacto;
+    const papeles = validPapeles(out.contacto.papeles);
+    const ok = tel && (dichos.includes(tel) || detectTelefono(said) === tel);
+    out.contacto = { ...base, ...(ok ? { telefono: tel } : {}), ...(papeles.length ? { papeles } : {}) };
+  }
+  if (!out.visitaOficina) delete out.visitaOficina;
+  return out;
 }
 
 function fieldValue(d: ReportDraft, field: DraftField): string {
@@ -361,7 +413,12 @@ export function draftToRecords(draft: ReportDraft, ctx: RecordsContext): DraftRe
   const nombre = draft.contacto?.nombre?.trim();
   if (nombre) {
     const exists = ctx.contacts.some((c) => foldText(c.nombre) === foldText(nombre));
-    if (!exists) newContact = { companyId, nombre, cargo: draft.contacto?.cargo ?? null, createdBy: ctx.userId };
+    if (!exists) {
+      // corrida P: con su celular y su papel en la compra si se dijeron
+      const telefono = draft.contacto?.telefono ?? null;
+      const papeles = validPapeles(draft.contacto?.papeles);
+      newContact = { companyId, nombre, cargo: draft.contacto?.cargo ?? null, ...(telefono ? { telefono } : {}), ...(papeles.length ? { papeles } : {}), createdBy: ctx.userId };
+    }
   }
   return { activity, newOpportunity, stageChange, opportunityPatch, newContact };
 }

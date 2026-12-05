@@ -17,6 +17,7 @@
  *                                cotización por voz). Ver scripts/guion-voz.txt
  *   @doc <archivo> [leyenda]     documento o imagen (por extensión) con leyenda opcional
  *   @fwd <texto>                 mensaje reenviado
+ *   @ubicacion <lat>,<lng> [nombre] [| dirección]   ubicación compartida de WhatsApp (corrida P: lugar de la empresa)
  *   @btn <título, id o número>   pulsa un botón / fila del último mensaje interactivo del bot ("@btn Sí, guardar",
  *                                "@btn Asignarme", "@btn 2" en una lista). Entra como un `interactive` real
  *                                (button_reply / list_reply) por parseWebhook, con su id `pt:…`; si no existe, es un error
@@ -533,6 +534,13 @@ async function main() {
       };
       return parseWebhook(payload).messages[0] ?? null;
     }
+    // corrida P: ubicación compartida (como la manda WhatsApp: type "location"): "@ubicacion -12.27,-76.87 Patio Lurín | Panamericana Sur km 38"
+    const ubic = line.match(/^@ubicacion\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s+([^|]+?))?(?:\s*\|\s*(.+))?$/);
+    if (ubic) {
+      const location = { latitude: Number(ubic[1]), longitude: Number(ubic[2]), ...(ubic[3]?.trim() ? { name: ubic[3].trim() } : {}), ...(ubic[4]?.trim() ? { address: ubic[4].trim() } : {}) };
+      const payload = { object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { messaging_product: "whatsapp", messages: [{ id: msg.id, from: msg.from, timestamp: msg.timestamp, type: "location", location }] } }] }] };
+      return parseWebhook(payload).messages[0] ?? null;
+    }
     const fwd = line.match(/^@fwd\s+([\s\S]+)$/);
     if (fwd) {
       msg.text = fwd[1].replace(/\\n/g, "\n");
@@ -606,7 +614,7 @@ async function main() {
     if (!opts.quiet) burstNow = Math.max(burstNow + 3000, Date.now());
     const msg = toMessage(line);
     if (!msg) return;
-    const shown = msg.type === "audio" && /^@voz\s/.test(line) ? `[voz] «${line.replace(/^@voz\s+/, "")}»` : msg.media ? `[${msg.type}] ${msg.media.fileName ?? ""} ${msg.text ?? ""}`.trim() : msg.forwarded ? `[reenviado] ${msg.text}` : msg.type === "interactive" ? `[botón] ${msg.interactiveTitle ?? ""} (id: ${msg.interactiveId ?? ""} → «${msg.text ?? ""}»)` : msg.text;
+    const shown = msg.type === "audio" && /^@voz\s/.test(line) ? `[voz] «${line.replace(/^@voz\s+/, "")}»` : msg.media ? `[${msg.type}] ${msg.media.fileName ?? ""} ${msg.text ?? ""}`.trim() : msg.forwarded ? `[reenviado] ${msg.text}` : msg.type === "interactive" ? `[botón] ${msg.interactiveTitle ?? ""} (id: ${msg.interactiveId ?? ""} → «${msg.text ?? ""}»)` : msg.location ? `[ubicación] ${msg.location.latitude},${msg.location.longitude} ${[msg.location.name, msg.location.address].filter(Boolean).join(" — ")}`.trim() : msg.text;
     if (!opts.quiet) console.log(`👤 ${opts.shown ?? shown}`);
     sent++;
     counts.llm = counts.deepgram = counts.blocked = counts.tokens = 0;

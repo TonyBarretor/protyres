@@ -258,3 +258,30 @@ export async function clearLegacyParked(store: PortalStore, phone: string, kind:
   if (!Object.keys(parked).length) delete next.parked;
   await store.setPortalConversation(phone, Object.keys(next).length ? next : null);
 }
+
+// ── corrida P: la última empresa nombrada (para la ubicación de WhatsApp) ──
+
+/** La ubicación compartida vale para la empresa nombrada hace menos de esto ("en la conversación reciente"). */
+export const RECENT_COMPANY_TTL_MS = 2 * 60 * 60 * 1000;
+
+/** Recuerda la empresa de la que se está hablando (un comando o un reporte la nombró). Nunca lanza. */
+export async function rememberCompany(store: PortalStore, phone: string, companyId: number, now: Date): Promise<void> {
+  try {
+    const conv = await store.getPortalConversation(phone);
+    const state = (conv?.state as PortalConvState | undefined) ?? {};
+    const prev = state.lastCompany as { id?: number; at?: string } | undefined;
+    // misma empresa hace menos de un minuto: no se vuelve a escribir
+    if (prev?.id === companyId && prev.at && now.getTime() - Date.parse(prev.at) < 60_000) return;
+    await store.setPortalConversation(phone, { ...state, lastCompany: { id: companyId, at: now.toISOString() } });
+  } catch {
+    // solo es una ayuda para la ubicación: si falla, se pregunta la empresa
+  }
+}
+
+/** La empresa nombrada en la conversación reciente (null si no hay o pasó RECENT_COMPANY_TTL_MS). */
+export function recentCompanyOf(conv: PortalConversation | null | undefined, now: Date): number | null {
+  const last = (conv?.state as PortalConvState | undefined)?.lastCompany as { id?: unknown; at?: unknown } | undefined;
+  if (!last || typeof last.id !== "number" || typeof last.at !== "string") return null;
+  const t = Date.parse(last.at);
+  return Number.isFinite(t) && now.getTime() - t <= RECENT_COMPANY_TTL_MS ? last.id : null;
+}
