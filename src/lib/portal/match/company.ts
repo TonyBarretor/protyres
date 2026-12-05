@@ -23,7 +23,14 @@ export async function setCompanyDireccion(store: PortalStore, user: Pick<PortalU
   if (!canEditDireccion(user, company)) return { ok: false, error: "Solo el dueño de la empresa (o el supervisor) puede cambiar su dirección." };
   const value = (direccion ?? "").replace(/\s+/g, " ").trim() || null;
   if (value && value.length > MAX_DIRECCION) return { ok: false, error: `La dirección es muy larga (máximo ${MAX_DIRECCION} caracteres).` };
-  const updated = await store.updateCompany(companyId, { direccion: value });
+  // Corrida P: la dirección de operación es un lugar (origen "operacion"); companies.direccion la refleja mientras no haya
+  // un centro de compra principal (con él, companies.direccion es la del centro)
+  const lugares = await store.listPlaces(companyId);
+  const op = lugares.find((p) => p.origen === "operacion");
+  if (op) await store.updatePlace(op.id, { direccion: value });
+  else if (value) await store.addPlace({ companyId, tipo: "otro", direccion: value, origen: "operacion", createdBy: user.id });
+  const centro = lugares.find((p) => p.centroPrincipal);
+  const updated = centro && centro.id !== op?.id ? await store.getCompany(companyId) : await store.updateCompany(companyId, { direccion: value });
   if (!updated) return { ok: false, error: "No encuentro esa empresa." };
   await store.addActivity({ companyId, userId: user.id, tipo: "nota", texto: value ? `Dirección: ${value}` : "Dirección borrada.", canal: "portal", occurredAt: now, data: { evento: "direccion" } });
   return { ok: true, company: updated };
