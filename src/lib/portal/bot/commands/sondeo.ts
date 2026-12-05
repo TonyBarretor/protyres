@@ -11,7 +11,7 @@
  * Permisos: los de sondeo/service.ts (empresa de otro vendedor: ni se muestra ni se responde).
  */
 import { canEditCentro } from "../../centro/permisos";
-import { recalcMatchSafely } from "../../match/recalc";
+import { recalcMatchTrasSondeo } from "../../match/recalc";
 import { isConfirmation, isRejection } from "../../report/draft";
 import { extractSondeo, mezclarPropuestas, propuestasLines, sondeoText, type PreguntaRef, type SondeoPropuesta } from "../../report/sondeo-extract";
 import { valorTexto } from "../../sondeo/estado";
@@ -233,7 +233,7 @@ export function parseRespuesta(p: Pick<SondeoPregunta, "tipo" | "opciones">, tex
 async function saveOne(ctx: PortalContext, s: FaltaData, preguntaId: number, valor: SondeoValor): Promise<{ ok: true; cambioMatch: boolean } | { ok: false; error: string }> {
   const g = await guardarRespuestas(ctx.store, ctx.user, s.companyId, [{ preguntaId, valor }], voz(ctx) ? "voz" : "bot", { juego: s.juego, at: ctx.now });
   if (!g.ok) return g;
-  if (g.cambioMatch) await recalcMatchSafely({ store: ctx.store, now: ctx.now, why: `sondeo de la empresa ${s.companyId}`, log: ctx.log });
+  await recalcMatchTrasSondeo(ctx.store, s.companyId, { cambioMatch: g.cambioMatch, now: ctx.now, log: ctx.log });
   return { ok: true, cambioMatch: g.cambioMatch };
 }
 
@@ -371,7 +371,7 @@ async function saveConfirm(ctx: PortalContext, s: ConfirmData): Promise<void> {
   }
   const lines = [`✔ Sondeo de *${shortName(company.razonSocial)}* guardado: ${g.guardadas.length} ${g.guardadas.length === 1 ? "respuesta" : "respuestas"}${g.sinCambio ? ` (${g.sinCambio} ya estaba${g.sinCambio === 1 ? "" : "n"} igual)` : ""}${s.notas.length ? ` y ${s.notas.length} ${s.notas.length === 1 ? "nota" : "notas"}` : ""}.`];
   if (g.cambioMatch) {
-    const r = await recalcMatchSafely({ store: ctx.store, now: ctx.now, why: `sondeo de ${company.ruc}`, log: ctx.log });
+    const r = await recalcMatchTrasSondeo(ctx.store, company.id, { cambioMatch: true, now: ctx.now, log: ctx.log });
     if (r) lines.push("📈 Match Venta recalculado con lo confirmado.");
   }
   const v = await cargarSondeo(ctx.store, ctx.user, s.companyId);

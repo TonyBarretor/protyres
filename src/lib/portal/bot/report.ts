@@ -33,7 +33,7 @@ import { agregarLugar, lugarDesdeSunat } from "../centro/service";
 import { foldText } from "../store/shared";
 import { ensureSondeoPreguntas, juegoDe } from "../sondeo/estado";
 import { guardarRespuestas } from "../sondeo/service";
-import { recalcMatchSafely } from "../match/recalc";
+import { recalcMatchTrasSondeo } from "../match/recalc";
 import type { CompanyPlace, PlaceOrigen, SondeoPregunta } from "../store/types";
 import { extractReport, type ExtractContext, type LlmClient } from "../report/extract";
 import { displayName, matchCompanies, type CompanyRef } from "../report/match";
@@ -581,7 +581,7 @@ async function saveSondeoPropuesto(ctx: PortalContext, draft: ReportDraft, compa
   if (!g.ok) return [`⚠️ No guardé el sondeo: ${g.error}`];
   const out = g.guardadas.length ? [`• Sondeo: ${g.guardadas.length} ${g.guardadas.length === 1 ? "respuesta" : "respuestas"}`] : [];
   if (g.cambioMatch) {
-    const r = await recalcMatchSafely({ store: ctx.store, now: ctx.now, why: `sondeo de ${company.ruc}`, log: ctx.log });
+    const r = await recalcMatchTrasSondeo(ctx.store, company.id, { cambioMatch: true, now: ctx.now, log: ctx.log });
     if (r) out.push("• Match Venta recalculado con lo confirmado");
   }
   return out;
