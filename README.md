@@ -173,6 +173,19 @@ npm run portal:limpiar-stock -- --aplicar --filas-stock 23 --filas-basura 3 --pr
 - Para ensayar un comando sin tocar ninguna base: `--base-temporal <carpeta>` (cualquier comando) usa un store JSON en
   esa carpeta y no usa `DATABASE_URL`, aunque esté en `.env`. Nunca hace falta vaciar variables de entorno.
 
+### Clientes con ventas que no están en el portal (`portal:import-ruc --desde-ventas`)
+
+```
+npm run portal:import-ruc -- --desde-ventas --crear-manuales --dry-run       vista previa (solo lee)
+npm run portal:import-ruc -- --desde-ventas --crear-manuales --como "Nombre" --produccion
+npm run portal:import-sunat -- --produccion                                   después: domicilio, estado y locales
+```
+
+Toma los RUC de cliente de las ventas reales (sin demo ni anuladas; las boletas con DNI no), deja fuera los que ya están
+en el portal, importa del padrón MTC (`data/mtc/`) los que estén ahí con su flota, y con `--crear-manuales` crea a mano
+los demás: RUC y razón social (la más usada en sus ventas), sin flota, sin sector ni departamento y sin dueño. Con
+`--ventas <reporte.xlsx>` los RUC salen del reporte de Odoo en vez de la base. Se puede repetir: no duplica.
+
 Cuando el cliente mande una lista nueva: copiarla a `clientdata/` y `npm run ingest -- "clientdata/<archivo>"`. Si el
 nombre no coincide con ninguna regla: `--provider "Nombre" --kind provider|own|stock`.
 

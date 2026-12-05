@@ -46,6 +46,7 @@ const WRITERS: [string, string[]][] = [
   ["portal-import-contactos.ts", [EXISTING]],
   ["portal-import-mtc.ts", []],
   ["portal-import-ruc.ts", ["20100000001"]],
+  ["portal-import-ruc.ts", ["--desde-ventas", "--crear-manuales"]],
   ["portal-import-sunat.ts", []],
   ["portal-import-suppliers.ts", []],
   ["portal-import-ventas.ts", [EXISTING]],
