@@ -8,16 +8,18 @@
  *   dpto     -> departamento de la empresa, "sin_dato" o "sin_empresa"
  *   vendedor -> id del vendedor dueño, "sin_dueno" o "sin_empresa"
  *   parte    -> parte de la compra (pregunta 7) o "sin_dato"
+ *   tipo     -> tipo de cliente (corrida P: el confirmado o el sugerido, calculado una vez en loadValorDataset) o "sin_empresa"
  * Las respuestas del enlace general sin empresa cuentan en el total y salen como "sin empresa" en las dimensiones de empresa.
  * Muestra mínima: con menos de `resultados.minSegmento` respuestas completas no se muestran porcentajes ni puntajes.
  */
 import { sectorLabel } from "../../ui/labels";
-import type { PortalUser, Sector } from "../../store/types";
+import { TIPOS_CLIENTE, type PortalUser, type Sector, type TipoCliente } from "../../store/types";
+import { TIPO_CLIENTE_LABEL } from "../../centro/tipo-cliente";
 import { opcionLabel, type ValorConfig } from "./config";
 import type { ValorItem } from "./dataset";
 
-export type SegmentDim = "cargo" | "flota" | "sector" | "dpto" | "vendedor" | "parte";
-export const SEGMENT_DIMS: SegmentDim[] = ["cargo", "flota", "sector", "dpto", "vendedor", "parte"];
+export type SegmentDim = "cargo" | "flota" | "sector" | "dpto" | "vendedor" | "parte" | "tipo";
+export const SEGMENT_DIMS: SegmentDim[] = ["cargo", "flota", "sector", "dpto", "vendedor", "parte", "tipo"];
 export const SEGMENT_DIM_LABEL: Record<SegmentDim, string> = {
   cargo: "Cargo",
   flota: "Tamaño de flota",
@@ -25,6 +27,7 @@ export const SEGMENT_DIM_LABEL: Record<SegmentDim, string> = {
   dpto: "Departamento",
   vendedor: "Vendedor",
   parte: "Parte de la compra",
+  tipo: "Tipo de cliente",
 };
 
 export type Segment = Partial<Record<SegmentDim, string>>;
@@ -55,6 +58,8 @@ export function segmentValue(item: ValorItem, dim: SegmentDim): string {
       return company ? (company.departamento?.trim().toUpperCase() || SIN_DATO) : SIN_EMPRESA;
     case "vendedor":
       return company ? (company.ownerUserId === null ? "sin_dueno" : String(company.ownerUserId)) : SIN_EMPRESA;
+    case "tipo":
+      return company ? (item.tipo ?? company.tipoCliente ?? "sin_clasificar") : SIN_EMPRESA;
   }
 }
 
@@ -74,6 +79,8 @@ export function segmentValueLabel(dim: SegmentDim, value: string, ctx: { cfg: Va
       return value.charAt(0) + value.slice(1).toLowerCase();
     case "vendedor":
       return value === "sin_dueno" ? "Sin vendedor" : (ctx.users.find((u) => String(u.id) === value)?.nombre ?? `#${value}`);
+    case "tipo":
+      return TIPO_CLIENTE_LABEL[value as TipoCliente] ?? value;
   }
 }
 
@@ -124,7 +131,15 @@ export function segmentOptions(items: ValorItem[], dim: SegmentDim, ctx: { cfg: 
     counts.set(v, (counts.get(v) ?? 0) + (it.r.estado === "completa" ? 1 : 0));
   }
   const configOrder =
-    dim === "cargo" ? ctx.cfg.preguntas.cargo.opciones.map((o) => o.id) : dim === "parte" ? ctx.cfg.preguntas.participacion.opciones.map((o) => o.id) : dim === "flota" ? FLOTA_ORDER : null;
+    dim === "cargo"
+      ? ctx.cfg.preguntas.cargo.opciones.map((o) => o.id)
+      : dim === "parte"
+        ? ctx.cfg.preguntas.participacion.opciones.map((o) => o.id)
+        : dim === "flota"
+          ? FLOTA_ORDER
+          : dim === "tipo"
+            ? [...TIPOS_CLIENTE]
+            : null;
   const rank = (v: string) => {
     if (v === SIN_DATO) return 1e6;
     if (v === SIN_EMPRESA) return 1e6 + 1;

@@ -30,6 +30,8 @@ import {
 import { generalSurveyUrl } from "@/lib/portal/survey/valor/tokens";
 import { formatLimaShort } from "@/lib/portal/ui/time";
 import { canSeeAll } from "@/lib/portal/auth/permissions";
+import { TIPO_CLIENTE_LABEL } from "@/lib/portal/centro/tipo-cliente";
+import { TIPOS_CLIENTE } from "@/lib/portal/store/types";
 import { ImportContacts } from "./ImportContacts";
 import { InvitacionesClient, type ClientRow } from "./InvitacionesClient";
 
@@ -96,7 +98,7 @@ export async function InvitacionesTab({ user, searchParams }: { user: PortalUser
   const signer = inviteSigner(user, cfg);
   const tipo = recordatorio ? "recordatorio" : "invitacion";
   const subject = recordatorio ? cfg.invitaciones.asuntoRecordatorio : cfg.invitaciones.asunto;
-  const hasFilter = !!(f.vendedor || f.flota || f.compra || f.departamento || f.estado || f.q);
+  const hasFilter = !!(f.vendedor || f.flota || f.compra || f.departamento || f.estado || f.q || f.tipo);
 
   return (
     <div className="pt-stack">
@@ -201,6 +203,17 @@ export async function InvitacionesTab({ user, searchParams }: { user: PortalUser
             {INVITE_ESTADOS.map((e) => (
               <option key={e} value={e}>
                 {ESTADO_LABEL[e]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="pt-field">
+          Tipo de cliente
+          <select name="tipo" defaultValue={f.tipo ?? ""}>
+            <option value="">Todos</option>
+            {TIPOS_CLIENTE.map((t) => (
+              <option key={t} value={t}>
+                {TIPO_CLIENTE_LABEL[t]}
               </option>
             ))}
           </select>

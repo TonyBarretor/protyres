@@ -1610,6 +1610,13 @@ export class JsonPortalStore implements PortalStore {
     return [...out.values()].sort((a, b) => a.companyId - b.companyId);
   }
 
+  async listOwnedCompanies(ownerUserId?: number): Promise<Company[]> {
+    return [...this.companies.values()]
+      .filter((c) => c.ownerUserId !== null && (ownerUserId === undefined || c.ownerUserId === ownerUserId))
+      .sort((a, b) => a.id - b.id)
+      .map(copy);
+  }
+
   // ── corrida P: sondeo ──
 
   async listSondeoPreguntas(opts: { juego?: SondeoJuego; incluirInactivas?: boolean } = {}): Promise<SondeoPregunta[]> {

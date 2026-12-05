@@ -8,6 +8,7 @@ import { canSeeAll, requireUser } from "@/lib/portal/auth/session";
 import type { ComplianceFigure } from "@/lib/portal/dashboard/compliance";
 import { formatInt, formatMoney, formatPct, monthName } from "@/lib/portal/dashboard/format";
 import { loadDashboard, type DashboardScope } from "@/lib/portal/dashboard/load";
+import { parseTipoFiltro, tipoFiltroOpciones } from "@/lib/portal/dashboard/tipo-filtro";
 import { loadRankingForDashboard } from "@/lib/portal/dashboard/ranking";
 import { loadUsageForDashboard } from "@/lib/portal/dashboard/usage";
 import { getPortalStore } from "@/lib/portal/store";
@@ -91,7 +92,9 @@ export default async function TableroPage({ searchParams }: { searchParams: Prom
   const wanted = Number(str(sp.vendedor));
   const picked = all && Number.isInteger(wanted) ? ((await store.getUser(wanted)) ?? null) : null;
   const scope: DashboardScope = !all ? { kind: "usuario", userId: user.id } : picked ? { kind: "usuario", userId: picked.id } : { kind: "equipo" };
-  const d = await loadDashboard(store, { scope, now: new Date() });
+  // corrida P: filtro por tipo de cliente de la participación (por defecto todos, como antes)
+  const tipoFiltro = parseTipoFiltro(sp, "todos");
+  const d = await loadDashboard(store, { scope, now: new Date(), tipoFiltro });
   // encuestas: vendedor -> sus empresas; supervisor -> todas, o las del vendedor elegido
   const surveys = await loadSurveySummary(store, { ownerUserId: scope.kind === "usuario" ? scope.userId : undefined });
   if (picked && !users.some((u) => u.id === picked.id)) users.push(picked);
@@ -117,8 +120,15 @@ export default async function TableroPage({ searchParams }: { searchParams: Prom
         </span>
       </div>
 
+      {/* Corrida P: tablero de los pasos 1 y 2 (centro de compra y sondeo). */}
+      <Link className="pt-card tb-centro-link" href={`/portal/tablero/centro${picked ? `?vendedor=${picked.id}` : ""}`}>
+        <strong>Centro de compra y sondeo</strong>
+        <span className="pt-small pt-muted">Oficina visitada, centro ubicado, decisor y sondeo: por vendedor y por semana, y proveedores de la competencia.</span>
+      </Link>
+
       {all && (
         <form className="tb-picker pt-row" method="get">
+          {tipoFiltro.valor !== "todos" && <input type="hidden" name="tipo" value={tipoFiltro.valor} />}
           <label className="pt-small" htmlFor="tb-vendedor">
             Ver
           </label>
@@ -332,9 +342,26 @@ export default async function TableroPage({ searchParams }: { searchParams: Prom
         <h2 id="participacion-title">Participación: top 10 por neumáticos vendidos</h2>
         <p className="pt-small pt-muted">
           Del {shortDate(d.participacionVentana.start)} al {shortDate(d.participacionVentana.end)}. Llantas en piso: padrón MTC.
+          {tipoFiltro.tipos && ` Solo clientes de tipo ${tipoFiltro.label.toLowerCase()}.`}
         </p>
+        <form className="tb-picker pt-row" method="get" action="/portal/tablero#participacion-title">
+          {picked && <input type="hidden" name="vendedor" value={String(picked.id)} />}
+          <label className="pt-small" htmlFor="tb-tipo">
+            Tipo de cliente
+          </label>
+          <select id="tb-tipo" name="tipo" defaultValue={tipoFiltro.valor}>
+            {tipoFiltroOpciones("todos").map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <button className="pt-btn pt-btn-sm" type="submit">
+            Ver
+          </button>
+        </form>
         {d.participacion.length === 0 ? (
-          <p className="pt-muted">Sin ventas en los últimos 12 meses.</p>
+          <p className="pt-muted">{tipoFiltro.tipos ? "Sin ventas a clientes de este tipo en los últimos 12 meses." : "Sin ventas en los últimos 12 meses."}</p>
         ) : (
           <ol className="tb-part">
             <li className="tb-part-row tb-part-head pt-small pt-muted" aria-hidden="true">

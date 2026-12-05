@@ -17,6 +17,8 @@
 import ExcelJS from "exceljs";
 import { canSeeAll } from "../../auth/permissions";
 import { loadSalesSettings } from "../../sales/config";
+import { tipoCliente } from "../../centro/tipo-cliente";
+import { TIPOS_CLIENTE, type TipoCliente } from "../../store/types";
 import type { Company, Contact, IsoDate, PortalStore, PortalUser, SalesClientRow, ValueInvite, ValueInviteCanal, ValueInviteTipo, ValueSurveyLink, ValueSurveyResponse } from "../../store/types";
 import { limaDateKey } from "../../ui/time";
 import { isEmail, sendSurveyEmail, surveyEmailReady, type SurveyEmailSender } from "../email";
@@ -94,6 +96,8 @@ export interface InviteRow {
   parciales: number;
   completas: number;
   contacts: InviteContact[];
+  /** Corrida P: tipo de cliente (confirmado o sugerido con sus ventas). Opcional en filas armadas a mano. */
+  tipo?: TipoCliente;
   /** Enlace personal (si se pidió armarlos). */
   url: string | null;
 }
@@ -207,9 +211,11 @@ export async function loadInviteData(store: PortalStore, user: PortalUser, opts:
   const sinEmpresa = "all" in scope ? conRuc.filter((r) => !byRuc.has(r.ruc)).sort((a, b) => b.ultimaFecha.localeCompare(a.ultimaFecha) || a.ruc.localeCompare(b.ruc)) : [];
   const ultima = new Map<number, IsoDate>();
   const mine: Company[] = [];
+  const tipoDe = new Map<number, TipoCliente>();
   for (const r of conRuc) {
     const c = byRuc.get(r.ruc);
     if (!c || !("all" in scope || c.ownerUserId === scope.ownerUserId)) continue;
+    if (!tipoDe.has(c.id)) tipoDe.set(c.id, tipoCliente(c, r, { leasingRucs: [...leasing] }).tipo);
     if (!ultima.has(c.id)) mine.push(c);
     if (!ultima.has(c.id) || r.ultimaFecha > ultima.get(c.id)!) ultima.set(c.id, r.ultimaFecha);
   }
@@ -258,6 +264,7 @@ export async function loadInviteData(store: PortalStore, user: PortalUser, opts:
       parciales: real.filter((r) => r.estado === "parcial").length,
       completas: real.filter((r) => r.estado === "completa").length,
       contacts: sortContacts(contacts[i].map(toContact)),
+      tipo: tipoDe.get(c.id),
       url: urls?.get(c.id)?.url ?? null,
     };
   });
@@ -295,6 +302,8 @@ export interface InviteFilter {
   estado?: InviteEstado;
   /** Razón social o RUC. */
   q?: string;
+  /** Corrida P: tipo de cliente. */
+  tipo?: TipoCliente;
 }
 
 const pick = <T extends string>(v: unknown, allowed: readonly T[]): T | undefined => (typeof v === "string" && (allowed as readonly string[]).includes(v) ? (v as T) : undefined);
@@ -311,6 +320,7 @@ export function parseInviteFilter(sp: Record<string, string | string[] | undefin
     departamento: departamento ? departamento.slice(0, 60) : undefined,
     estado: pick(one(sp.estado), INVITE_ESTADOS),
     q: q ? q.slice(0, 80) : undefined,
+    tipo: pick(one(sp.tipo), TIPOS_CLIENTE),
   };
 }
 
@@ -337,6 +347,7 @@ export function filterInviteRows(rows: InviteRow[], f: InviteFilter, now: Date =
     }
     if (f.departamento && (r.departamento ?? "").toUpperCase() !== f.departamento.toUpperCase()) return false;
     if (f.estado && r.estado !== f.estado) return false;
+    if (f.tipo && (r.tipo ?? "sin_clasificar") !== f.tipo) return false;
     if (q && !foldText(r.razonSocial).includes(q) && !r.ruc.includes(q.replace(/\D/g, "") || "\u0000")) return false;
     return true;
   });

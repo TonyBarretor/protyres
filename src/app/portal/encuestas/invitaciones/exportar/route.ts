@@ -3,6 +3,8 @@
  * clientes marcados, con razón social, contacto, correo, celular, enlace personal (el mismo de ensureValueLink) y saludo.
  * Formulario: ids (separados por coma) y formato (xlsx | csv). Solo clientes del alcance del usuario (el vendedor, los
  * suyos); sin sesión -> /portal/login. Lleva correos de clientes: no se guarda en caché.
+ * Corrida P: los datos de personas no salen en las exportaciones del vendedor: para él, una fila por cliente con su enlace
+ * personal y el saludo general, con Contacto, Correo y Celular vacíos. En pantalla sigue invitando por contacto igual.
  */
 import { NextResponse } from "next/server";
 import { LOGIN_PATH } from "@/lib/portal/auth/constants";
@@ -10,6 +12,7 @@ import { getCurrentUser } from "@/lib/portal/auth/session";
 import { PortalAuthConfigError } from "@/lib/portal/auth/tokens";
 import { getPortalStore } from "@/lib/portal/store";
 import { canUseValueInvites, loadInviteData, mergeCsv, mergeRows, mergeXlsx } from "@/lib/portal/survey/valor/invites";
+import { canExportCentro } from "@/lib/portal/centro/permisos";
 import { limaDateKey } from "@/lib/portal/ui/time";
 
 export const runtime = "nodejs";
@@ -35,7 +38,7 @@ export async function POST(req: Request): Promise<Response> {
     if (err instanceof PortalAuthConfigError) return new Response(err.message, { status: 500 });
     throw err;
   }
-  const merge = mergeRows(rows);
+  const merge = mergeRows(canExportCentro(user) ? rows : rows.map((r) => ({ ...r, contacts: [] })));
   const name = `encuesta-valor-invitaciones-${limaDateKey(new Date())}.${csv ? "csv" : "xlsx"}`;
   const body = csv ? new TextEncoder().encode(mergeCsv(merge)) : new Uint8Array(await mergeXlsx(merge));
   return new Response(body, {

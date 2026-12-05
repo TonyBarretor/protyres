@@ -2,6 +2,8 @@
  * GET /portal/encuestas/exportar -> Excel con las respuestas de la encuesta de valor (una fila por persona). Sin sesión ->
  * /portal/login. Alcance por rol (supervisor y administrador: todo; vendedor: sus clientes), los mismos filtros de segmento
  * que la pestaña Resultados (parámetros de la URL) y nunca las respuestas de prueba.
+ * Corrida P: los datos de personas no salen en las exportaciones del vendedor: para él, las columnas "Nombre (inspección)" y
+ * "Celular (inspección)" van vacías (en pantalla los sigue viendo para coordinar la inspección).
  */
 import { NextResponse } from "next/server";
 import { LOGIN_PATH } from "@/lib/portal/auth/constants";
@@ -10,6 +12,8 @@ import { getPortalStore } from "@/lib/portal/store";
 import { loadValorConfig } from "@/lib/portal/survey/valor/config";
 import { loadValorDataset } from "@/lib/portal/survey/valor/dataset";
 import { canUseValueInvites } from "@/lib/portal/survey/valor/invites";
+import { canExportCentro } from "@/lib/portal/centro/permisos";
+import type { ValorItem } from "@/lib/portal/survey/valor/dataset";
 import { buildValorWorkbook, valorExportFileName } from "@/lib/portal/survey/valor/export";
 import { applySegment, parseSegment } from "@/lib/portal/survey/valor/segments";
 
@@ -25,7 +29,8 @@ export async function GET(req: Request): Promise<Response> {
   const ds = await loadValorDataset(store, user);
   const seg = parseSegment(Object.fromEntries(new URL(req.url).searchParams));
   if (ds.scope === "propio") delete seg.vendedor;
-  const buf = await buildValorWorkbook(applySegment(ds.items, seg), cfg, ds.users);
+  const items = applySegment(ds.items, seg);
+  const buf = await buildValorWorkbook(canExportCentro(user) ? items : items.map(sinPersonas), cfg, ds.users);
   return new Response(new Uint8Array(buf), {
     status: 200,
     headers: {
@@ -36,4 +41,10 @@ export async function GET(req: Request): Promise<Response> {
       "x-content-type-options": "nosniff",
     },
   });
+}
+
+/** La respuesta sin el nombre ni el celular que dejó para la inspección (exportación del vendedor). */
+function sinPersonas(it: ValorItem): ValorItem {
+  const { inspeccionNombre: _n, inspeccionCelular: _c, ...answers } = it.r.answers;
+  return { ...it, r: { ...it.r, answers } };
 }

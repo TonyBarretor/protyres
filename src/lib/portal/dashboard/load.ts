@@ -18,6 +18,9 @@ import { lastWeeks, limaToday, monthOf, twelveMonthsBefore, yearOf, type Period 
 import { computeProjection, type Projection } from "./projection";
 import { topByTyres, withFleet, type TopCompany } from "./participation";
 import { matchUser, vendorMatcher } from "./vendors";
+import { tipoCliente } from "../centro/tipo-cliente";
+import { loadSalesSettings } from "../sales/config";
+import { pasaTipo, type TipoFiltro } from "./tipo-filtro";
 
 export type DashboardScope = { kind: "equipo" } | { kind: "usuario"; userId: number };
 
@@ -104,6 +107,11 @@ export interface LoadDashboardOptions {
   config?: PortalConfig;
   /** false = solo cumplimiento y proyección (comando `avance`): no lee actividades ni participación. */
   details?: boolean;
+  /**
+   * Corrida P: filtro por tipo de cliente de la participación (top 10). Sin filtro o "todos": como antes. El cumplimiento
+   * y la proyección no se filtran (la meta es de toda la venta).
+   */
+  tipoFiltro?: TipoFiltro;
 }
 
 export async function loadDashboard(store: PortalStore, opts: LoadDashboardOptions): Promise<Dashboard> {
@@ -171,7 +179,8 @@ export async function loadDashboard(store: PortalStore, opts: LoadDashboardOptio
   const recentOpps = allOpps.filter((o) => o.createdAt.getTime() >= yearAgo.getTime());
   const unanswered = unansweredQuotes({ opportunities: allOpps, activities, stageHistory: history, now, businessDays: cfg.quotes.followUpBusinessDays, holidays: cfg.holidays });
 
-  const top = topByTyres(scopeRows, partWindow, 10);
+  const partRows = opts.tipoFiltro?.tipos ? await filterRowsByTipo(store, scopeRows, partWindow, opts.tipoFiltro) : scopeRows;
+  const top = topByTyres(partRows, partWindow, 10);
   const companies = await store.getCompaniesByRucs(top.map((t) => t.ruc));
   const names = new Map<number, string>();
   for (const id of new Set(unanswered.map((q) => q.companyId))) names.set(id, (await store.getCompany(id))?.razonSocial ?? `Empresa #${id}`);
@@ -184,4 +193,27 @@ export async function loadDashboard(store: PortalStore, opts: LoadDashboardOptio
     sinRespuesta: unanswered.map((q) => ({ ...q, razonSocial: names.get(q.companyId) ?? `Empresa #${q.companyId}` })),
     participacion: withFleet(top, companies),
   };
+}
+
+/**
+ * Corrida P: ventas de la ventana cuyos clientes pasan el filtro de tipo. El tipo se calcula una vez por RUC: el de la
+ * empresa del portal (confirmado o sugerido) o, si el RUC no está en el portal, el sugerido con la razón social de la venta.
+ */
+async function filterRowsByTipo(store: PortalStore, rows: readonly SalesAggRow[], window: Period, filtro: TipoFiltro): Promise<SalesAggRow[]> {
+  const inWindow = rows.filter((r) => r.fecha >= window.start && r.fecha <= window.end);
+  const rucs = [...new Set(inWindow.map((r) => r.ruc))];
+  if (!rucs.length) return [];
+  const [companies, ventas] = await Promise.all([store.getCompaniesByRucs(rucs), store.salesByClient()]);
+  const byRuc = new Map(companies.map((c) => [c.ruc, c]));
+  const ventasBy = new Map(ventas.map((v) => [v.ruc, v]));
+  const leasingRucs = loadSalesSettings().leasingRucs;
+  const names = new Map<string, string>();
+  for (const r of inWindow) if (r.razonSocial && !names.has(r.ruc)) names.set(r.ruc, r.razonSocial);
+  const pasa = new Map<string, boolean>();
+  for (const ruc of rucs) {
+    const name = names.get(ruc) ?? "";
+    const c = byRuc.get(ruc) ?? { ruc, razonSocial: name, unidades: 0, tipoCliente: null };
+    pasa.set(ruc, pasaTipo(tipoCliente(c, ventasBy.get(ruc), { leasingRucs }).tipo, filtro));
+  }
+  return inWindow.filter((r) => pasa.get(r.ruc));
 }

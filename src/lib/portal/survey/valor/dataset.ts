@@ -5,12 +5,15 @@
  * Las respuestas de prueba nunca entran (listValueResponses las excluye por defecto).
  */
 import { canSeeAll } from "../../auth/permissions";
-import type { Company, PortalStore, PortalUser, ValueInvite, ValueSurveyLink, ValueSurveyResponse } from "../../store/types";
+import type { Company, PortalStore, PortalUser, TipoCliente, ValueInvite, ValueSurveyLink, ValueSurveyResponse } from "../../store/types";
+import { loadTipos } from "../../dashboard/tipo-filtro";
 
 /** Una respuesta con su empresa (null = enlace general sin empresa reconocida). */
 export interface ValorItem {
   r: ValueSurveyResponse;
   company: Company | null;
+  /** Corrida P: tipo de cliente de la empresa (confirmado o sugerido), calculado una vez al cargar. */
+  tipo?: TipoCliente;
 }
 
 export interface ValorDataset {
@@ -63,5 +66,8 @@ export async function loadValorDataset(store: PortalStore, user: ScopeUser): Pro
   for (const i of invites) ids.add(i.companyId);
   for (const l of links) ids.add(l.companyId);
   const companies = (await Promise.all([...ids].map((id) => store.getCompany(id)))).filter((c): c is Company => !!c);
-  return buildValorDataset(user, { responses, invites, links, companies, users });
+  const ds = buildValorDataset(user, { responses, invites, links, companies, users });
+  const tipos = await loadTipos(store, companies);
+  for (const it of ds.items) if (it.company) it.tipo = tipos.get(it.company.id);
+  return ds;
 }

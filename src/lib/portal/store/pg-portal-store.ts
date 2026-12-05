@@ -1733,6 +1733,12 @@ export class PgPortalStore implements PortalStore {
     }
   }
 
+  async listOwnedCompanies(ownerUserId?: number): Promise<Company[]> {
+    const sql = this.sql;
+    const rows = await sql`select * from companies where owner_user_id is not null ${ownerUserId === undefined ? sql`` : sql`and owner_user_id = ${ownerUserId}`} order by id`;
+    return rows.map(toCompany);
+  }
+
   // ── corrida P: sondeo ──
 
   async listSondeoPreguntas(opts: { juego?: SondeoJuego; incluirInactivas?: boolean } = {}): Promise<SondeoPregunta[]> {

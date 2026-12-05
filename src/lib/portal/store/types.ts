@@ -881,6 +881,11 @@ export interface PlaceRepo {
   markPlaceVisited(placeId: number, at: Date): Promise<CompanyPlace | null>;
   /** Resumen del paso 1 de esas empresas (sin `companyIds`: todas las que tienen lugares o personas). */
   centroResumen(companyIds?: number[]): Promise<CentroResumen[]>;
+  /**
+   * Corrida P (gestión): empresas con dueño en una consulta (tablero de los pasos 1 y 2, exportación). Con `ownerUserId`,
+   * solo las de ese usuario. Por id.
+   */
+  listOwnedCompanies(ownerUserId?: number): Promise<Company[]>;
 }
 
 // ── Corrida P: sondeo (paso 2) ──

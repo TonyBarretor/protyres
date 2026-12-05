@@ -82,6 +82,15 @@ async function scenario(s: PortalStore, trace: (label: string, v: unknown) => vo
   trace("tipo.missing", await s.setTipoCliente(999_999, "flota", null));
   trace("tipo.B", await s.getCompany(B));
 
+  // ── empresas con dueño (tablero de gestión) ──
+  trace("owned.ninguna", await s.listOwnedCompanies());
+  const mia = await s.upsertUser({ nombre: "Mia Centro", whatsapp: "51900000202", rol: "vendedor" });
+  await s.setOwner(A, frank.id);
+  await s.setOwner(B, mia.id);
+  trace("owned.todas", await s.listOwnedCompanies());
+  trace("owned.frank", await s.listOwnedCompanies(frank.id));
+  trace("owned.nadie", await s.listOwnedCompanies(999_999));
+
   // ── sondeo ──
   const preguntas = await ensureSondeoPreguntas(s);
   trace("preguntas", preguntas);

@@ -1,0 +1,22 @@
+/* Corrida P: tablero de los pasos 1 y 2 (cuelga de .tb, tablero.css). Sin scroll horizontal a 390 px. */
+.cs-filters { display: flex; flex-wrap: wrap; gap: 0.5rem 0.8rem; align-items: flex-end; }
+.cs-filters .pt-field { min-width: 0; }
+.cs-filters select { max-width: 100%; }
+.cs-kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.cs-table { table-layout: auto; }
+.cs-table th,
+.cs-table td { padding: 0.45rem 0.4rem; }
+.cs-table td:first-child { overflow-wrap: anywhere; }
+.cs-insuf { font-size: 0.85rem; }
+.cs-comp h3 { margin: 0 0 0.3rem; }
+.cs-comp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.1rem; }
+.cs-comp-list li { padding: 0.4rem 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.cs-comp-name { overflow-wrap: anywhere; }
+.cs-comp-nums { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; }
+
+@media (max-width: 480px) {
+  .cs-table { font-size: 0.8rem; }
+  .cs-table th { font-size: 0.65rem; letter-spacing: 0; }
+  .cs-table th,
+  .cs-table td { padding: 0.4rem 0.2rem; }
+}
