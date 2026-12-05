@@ -13,7 +13,7 @@
  * ("reserva: 5"; reservedOf la lee), sin columnas nuevas en la tabla de precios. Lo que no es neumático (aros, cámaras,
  * servicios) se guarda igual, como en el diseño anterior; Match Venta lo deja fuera.
  */
-import { getDocumentProxy } from "unpdf";
+import { loadUnpdf } from "../lazy-modules";
 import { findTyreSizes } from "../tyre/spec";
 import { knownBrand } from "../tyre/brands";
 import type { IngestOptions, IngestResult, PriceRow } from "./types";
@@ -30,6 +30,7 @@ export interface PdfTextItem {
 
 /** Textos del PDF con su posición (sin los vacíos), página por página, de arriba abajo y de izquierda a derecha. */
 export async function pdfTextItems(buffer: Buffer): Promise<PdfTextItem[]> {
+  const { getDocumentProxy } = await loadUnpdf();
   const pdf = await getDocumentProxy(new Uint8Array(buffer));
   const out: PdfTextItem[] = [];
   for (let p = 1; p <= pdf.numPages; p++) {

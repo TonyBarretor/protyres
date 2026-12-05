@@ -544,6 +544,33 @@ vendedor las de mayor puntaje sin dueño y las suyas sin actividad en 30 días; 
 lista de nadie más, y el primero que se asigna una empresa se la queda. Con más de un vendedor activo, el supervisor debe
 decidir si se reparte por departamento, por sector o por cartera antes de que compitan por las mismas empresas A.
 
+## Rendimiento del portal
+
+- **Región**: `vercel.json` fija `"regions": ["pdx1"]` (Oregón), junto a la base de Supabase (`us-west-2`). En la región
+  por defecto (`iad1`) cada consulta cruzaba el país (~120 ms). La región real sale en la cabecera `x-vercel-id`.
+- **Medir en el servidor**: `PORTAL_PERF=1` escribe una línea `[perf]` por petición (ruta, total, consultas, cuántas en
+  serie, tiempo en la base; sin datos personales) y añade `Server-Timing: proxy;dur=…` (lo que cuesta `src/proxy.ts`).
+  `PORTAL_PERF=2` además lista cada consulta (el comienzo del SQL, nunca los parámetros). Ver `src/lib/perf/request-perf.ts`.
+- **Solo lectura**: `PORTAL_SOLO_LECTURA=1` rechaza toda escritura a la base antes de enviarla (`src/lib/store/pg-options.ts`).
+- **Sesión de medición** (solo fuera de la producción de Vercel y con `PORTAL_SOLO_LECTURA=1`): `PORTAL_PERF_TOKEN` (32+
+  caracteres; la cookie `portal_session` con ese valor vale como sesión) y `PORTAL_PERF_USER` (id de un usuario activo).
+  Se ponen solo en una vista previa (`vercel deploy --env …`) o en un servidor local, nunca en las variables del proyecto
+  (`src/lib/portal/auth/perf-session.ts`).
+- **Tabla por sección**: `npm run perf:portal -- --url https://… [--vueltas N] [--empresa ID] [--secciones /portal,/portal/hoy]
+  [--salida f.json]`: carga completa y navegación (RSC), primera vuelta en frío y mediana / p95 en caliente, KB y región.
+  La sesión sale de `PERF_COOKIE` o `PORTAL_PERF_TOKEN`; para una vista previa protegida, `VERCEL_OIDC_TOKEN` (de
+  `vercel env pull --environment development`) o `PERF_BYPASS`. Solo hace GET.
+- **Presupuesto de consultas**: `src/test-pg/presupuesto.pg.test.ts` (en `npm run test:pg`) falla si pintar el contenido
+  principal de una sección hace más consultas, o más en serie, que su presupuesto.
+- **Caché de datos que cambian poco**: `src/lib/portal/cache/versioned.ts` (padrón, puntajes, Match, catálogos), invalidada
+  por versión en la base. `PORTAL_CACHE=0` la apaga (cada petición vuelve a leer).
+- **Arranque en frío**: las pantallas no importan al cargar exceljs, unpdf, @react-pdf/renderer, google-auth-library,
+  el SDK de Anthropic ni sharp: se cargan en el punto de uso (`src/lib/lazy-modules.ts` o `import()`). Lo vigila
+  `src/lib/perf/import-graph.test.ts`; si falla, muestra la cadena de imports que lo trajo.
+- **Menú**: la sección tocada se marca en el mismo toque y una barrita indica que está cargando (`Nav.tsx`). Los enlaces
+  usan la precarga por defecto de Next: en páginas dinámicas solo trae la estructura hasta el `loading.tsx` de la sección,
+  sin las consultas de la página (no usar `prefetch={true}` en páginas pesadas).
+
 ## Límites conocidos del piloto
 
 - Sin LLM: las fotos de llantas y las capturas de pantalla no se leen (se usa solo el texto del mensaje), y los

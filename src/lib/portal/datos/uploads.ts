@@ -14,7 +14,6 @@
  * Cada carga confirmada queda en el registro de cargas (data_loads) con quién la subió.
  */
 import { createHash } from "node:crypto";
-import { ingestPdf, pdfToText } from "../../ingest/pdf";
 import { detectPdfLayout } from "../../ingest/protyres-pdf";
 import { resolveSourceOptions } from "../../ingest/sources";
 import type { PriceRow } from "../../ingest/types";
@@ -130,6 +129,8 @@ const zeroNames = (rows: StockLoadPlan["enCeroTodo"], max = 5) =>
 
 async function parseStock(prices: PriceStore, file: UploadFile): Promise<StockParse | { error: string }> {
   // antes del lector: solo el reporte de stock de Odoo (otro PDF iría al modelo de lenguaje o a la heurística de listas)
+  // corrida R: el lector de PDF (unpdf y el modelo de lenguaje) se carga aquí, no al abrir la pantalla de Datos
+  const { ingestPdf, pdfToText } = await import("../../ingest/pdf");
   let layout: string;
   try {
     layout = detectPdfLayout((await pdfToText(file.bytes)).text);

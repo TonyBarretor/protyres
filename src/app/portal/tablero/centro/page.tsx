@@ -13,6 +13,7 @@ import { formatInt } from "@/lib/portal/dashboard/format";
 import type { DashboardScope } from "@/lib/portal/dashboard/load";
 import { parseTipoFiltro, tipoFiltroOpciones } from "@/lib/portal/dashboard/tipo-filtro";
 import { getPortalStore } from "@/lib/portal/store";
+import { listUsersOnce } from "@/lib/portal/ui/request-users";
 import "../tablero.css";
 import "./centro.css";
 
@@ -71,13 +72,16 @@ export default async function CentroTableroPage({ searchParams }: { searchParams
   const store = await getPortalStore();
   const sp = await searchParams;
   const all = canSeeAll(user);
-  const users = all ? (await store.listUsers()).filter((u) => u.activo && u.rol === "vendedor") : [];
+  // corrida R: los usuarios una vez por petición; el vendedor no los espera (no elige a nadie)
+  const usersP = listUsersOnce();
+  const allUsers = all ? await usersP : [];
+  const users = allUsers.filter((u) => u.activo && u.rol === "vendedor");
   const wanted = Number(str(sp.vendedor));
-  const picked = all && Number.isInteger(wanted) && wanted > 0 ? ((await store.getUser(wanted)) ?? null) : null;
+  const picked = all && Number.isInteger(wanted) && wanted > 0 ? (allUsers.find((u) => u.id === wanted) ?? null) : null;
   if (picked && !users.some((u) => u.id === picked.id)) users.push(picked);
   const scope: DashboardScope = !all ? { kind: "usuario", userId: user.id } : picked ? { kind: "usuario", userId: picked.id } : { kind: "equipo" };
   const filtro = parseTipoFiltro(sp, "defecto");
-  const d = await loadCentroDashboard(store, { scope, filtro, now: new Date() });
+  const d = await loadCentroDashboard(store, { scope, filtro, now: new Date(), users: usersP });
   const scopeName = !all ? "tus empresas" : picked ? picked.nombre : "Equipo";
   const exportQs = new URLSearchParams({ tipo: filtro.valor, ...(picked ? { vendedor: String(picked.id) } : {}) }).toString();
 

@@ -4,7 +4,12 @@
  * "DEMO" donde intervienen ventas demo; "Meta de ejemplo" mientras config/portal.json tenga goals._ejemplo = true.
  */
 import Link from "next/link";
+import { Suspense } from "react";
 import { canSeeAll, requireUser } from "@/lib/portal/auth/session";
+import { canSeeUsage } from "@/lib/portal/auth/permissions";
+import type { PortalUser } from "@/lib/portal/store/types";
+import { canSeeRankingReport } from "@/lib/portal/ui/permissions";
+import { listUsersOnce } from "@/lib/portal/ui/request-users";
 import type { ComplianceFigure } from "@/lib/portal/dashboard/compliance";
 import { formatInt, formatMoney, formatPct, monthName } from "@/lib/portal/dashboard/format";
 import { loadDashboard, type DashboardScope } from "@/lib/portal/dashboard/load";
@@ -88,20 +93,18 @@ export default async function TableroPage({ searchParams }: { searchParams: Prom
   const sp = await searchParams;
   const all = canSeeAll(user);
 
-  const users = all ? (await store.listUsers()).filter((u) => u.activo && u.rol === "vendedor") : [];
+  // corrida R: los usuarios una vez por petición (la lista, el vendedor elegido, las cifras y el consumo los comparten)
+  // (el vendedor no elige a nadie: sus cifras no esperan a la lista)
+  const usersP = listUsersOnce();
+  const allUsers = all ? await usersP : [];
+  const users = allUsers.filter((u) => u.activo && u.rol === "vendedor");
   const wanted = Number(str(sp.vendedor));
-  const picked = all && Number.isInteger(wanted) ? ((await store.getUser(wanted)) ?? null) : null;
+  const picked = all && Number.isInteger(wanted) ? (allUsers.find((u) => u.id === wanted) ?? null) : null;
   const scope: DashboardScope = !all ? { kind: "usuario", userId: user.id } : picked ? { kind: "usuario", userId: picked.id } : { kind: "equipo" };
   // corrida P: filtro por tipo de cliente de la participación (por defecto todos, como antes)
   const tipoFiltro = parseTipoFiltro(sp, "todos");
-  const d = await loadDashboard(store, { scope, now: new Date(), tipoFiltro });
-  // encuestas: vendedor -> sus empresas; supervisor -> todas, o las del vendedor elegido
-  const surveys = await loadSurveySummary(store, { ownerUserId: scope.kind === "usuario" ? scope.userId : undefined });
+  const d = await loadDashboard(store, { scope, now: new Date(), tipoFiltro, users: usersP });
   if (picked && !users.some((u) => u.id === picked.id)) users.push(picked);
-  // corrida E: consumo del modelo y de la voz, solo para el admin (null para los demás)
-  // corrida G: validación del ranking, solo para el admin (null para los demás)
-  // corrida K: avance de Match Venta, para supervisor y admin
-  const [usage, ranking, matchRows] = await Promise.all([loadUsageForDashboard(user, store), loadRankingForDashboard(user, store), all ? loadMatchProgress(store).catch(() => null) : null]);
 
   const { compliance, projection, goal } = d.figures;
   const cur = d.currency;
@@ -396,17 +399,63 @@ export default async function TableroPage({ searchParams }: { searchParams: Prom
         )}
       </section>
 
+      {/* Corrida R: los bloques secundarios llegan después (Suspense); las cifras de arriba no los esperan. */}
       {/* Corrida K: avance de Match Venta por producto prioritario (supervisor y admin; nada sin productos). */}
-      <MatchSummary rows={matchRows} />
+      {all && (
+        <Suspense fallback={<BlockLoading title="Match Venta" />}>
+          <MatchBlock />
+        </Suspense>
+      )}
 
-      {/* C3: resumen de encuestas (no renderiza nada sin datos). */}
-      <SurveySummary data={surveys} />
+      {/* C3: resumen de encuestas (no renderiza nada sin datos). Vendedor: sus empresas; supervisor: todas o las del elegido. */}
+      <Suspense fallback={null}>
+        <SurveyBlock ownerUserId={scope.kind === "usuario" ? scope.userId : undefined} />
+      </Suspense>
 
       {/* Corrida E: consumo del asistente (solo admin; no renderiza nada para los demás). */}
-      <UsageSummary data={usage} />
+      {canSeeUsage(user) && (
+        <Suspense fallback={<BlockLoading title="Consumo del asistente" />}>
+          <UsageBlock user={user} />
+        </Suspense>
+      )}
 
       {/* Corrida G: validación del ranking con los vendedores (solo admin; no renderiza nada para los demás). */}
-      <RankingSummary data={ranking} />
+      {canSeeRankingReport(user) && (
+        <Suspense fallback={<BlockLoading title="Validación del ranking" />}>
+          <RankingBlock user={user} />
+        </Suspense>
+      )}
     </div>
   );
+}
+
+function BlockLoading({ title }: { title: string }) {
+  return (
+    <section className="pt-card tb-block-loading" aria-busy="true" aria-label={`${title}: cargando`}>
+      <h2>{title}</h2>
+      <p className="pt-small pt-muted">Cargando…</p>
+    </section>
+  );
+}
+
+async function MatchBlock() {
+  return <MatchSummary rows={await loadMatchProgress(await getPortalStore()).catch(() => null)} />;
+}
+
+async function SurveyBlock({ ownerUserId }: { ownerUserId?: number }) {
+  return <SurveySummary data={await loadSurveySummary(await getPortalStore(), { ownerUserId })} />;
+}
+
+async function UsageBlock({ user }: { user: PortalUser }) {
+  return <UsageSummary data={await loadUsageForDashboard(user, { listUsers: listUsersOnce })} />;
+}
+
+async function RankingBlock({ user }: { user: PortalUser }) {
+  const store = await getPortalStore();
+  const data = await loadRankingForDashboard(user, {
+    listRankingValidations: () => store.listRankingValidations(),
+    getCompaniesByIds: (ids) => store.getCompaniesByIds(ids),
+    listUsers: listUsersOnce,
+  });
+  return <RankingSummary data={data} />;
 }

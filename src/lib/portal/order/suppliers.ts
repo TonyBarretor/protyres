@@ -8,7 +8,8 @@
  * sugiere a quién pedir una marca que no está en ninguna lista (columna MARCAS; "CHINAS" vale para las marcas chinas
  * de quote.brandOrigin; los que "VENDEN DE TODO" solo si ningún otro la nombra).
  */
-import ExcelJS from "exceljs";
+import type ExcelJS from "exceljs";
+import { loadExcelJS } from "../../lazy-modules";
 import { modelSimilarity } from "../../quote/match";
 import { fold, knownBrand } from "../../tyre/brands";
 import { foldKey, supplierKey, type Supplier } from "../../store/types";
@@ -49,7 +50,7 @@ export function cleanPhone(text: string): string {
 
 /** Lee el Excel de contactos: la primera hoja con encabezados EMPRESA y MARCAS (en cualquier columna y fila). */
 export async function parseSuppliersXlsx(buffer: Buffer): Promise<{ suppliers: Supplier[]; warnings: string[] }> {
-  const wb = new ExcelJS.Workbook();
+  const wb = new (await loadExcelJS()).Workbook();
   await wb.xlsx.load(buffer as unknown as ArrayBuffer);
   const warnings: string[] = [];
   for (const ws of wb.worksheets) {

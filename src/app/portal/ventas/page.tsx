@@ -34,11 +34,14 @@ function rolesText(roles: readonly UserRole[]): string {
 export default async function VentasPage() {
   const user = await requireUser();
   const store = await getPortalStore();
-  const counts = await store.countSales();
-  const reales = counts.total - counts.demo;
   const roles = loadSalesSettings().uploadRoles;
   const canSee = canSeeSalesHistory(user);
-  const [uploads, outside, pending] = canSee ? await Promise.all([store.listSalesUploads(10), clientsOutsidePadron(store), leasingPending(store)]) : [[], [], []];
+  // corrida R: el conteo va en la misma tanda que lo demás (antes, una consulta antes de todo)
+  const [counts, [uploads, outside, pending]] = await Promise.all([
+    store.countSales(),
+    canSee ? Promise.all([store.listSalesUploads(10), clientsOutsidePadron(store), leasingPending(store)]) : Promise.resolve([[], [], []] as const),
+  ]);
+  const reales = counts.total - counts.demo;
   const morePending = pending.length - PENDING_SHOWN;
   const banks = new Map((await store.getCompaniesByRucs([...new Set(pending.map((p) => p.bankRuc))])).map((c) => [digits(c.ruc), c.id]));
 

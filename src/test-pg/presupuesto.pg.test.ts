@@ -16,6 +16,8 @@ import { sha256 } from "../lib/portal/auth/tokens";
 import { PgPortalStore } from "../lib/portal/store/pg-portal-store";
 import type { PortalUser } from "../lib/portal/store/types";
 import { __setPortalStoreForTests } from "../lib/portal/store";
+import { __setStoreForTests } from "../lib/store";
+import { PgStore } from "../lib/store/pg-store";
 import { resolveTree } from "./render-server";
 import { seedPresupuesto } from "./seed-presupuesto";
 import { testDbUrl, truncateAll } from "./harness";
@@ -70,6 +72,7 @@ interface Medicion {
 }
 
 let store: PgPortalStore;
+let prices: PgStore;
 let vendedor: PortalUser;
 let admin: PortalUser;
 let empresaId: number;
@@ -97,6 +100,9 @@ beforeAll(async () => {
   await truncateAll(testDbUrl());
   store = PgPortalStore.connect(testDbUrl());
   __setPortalStoreForTests(store);
+  // el store del bot (consumo del tablero, resumen de precios de Datos) también contra la base de prueba
+  prices = await PgStore.connect(testDbUrl());
+  __setStoreForTests(prices);
   const s = await seedPresupuesto(store);
   vendedor = s.vendedor;
   admin = s.admin;
@@ -110,7 +116,9 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   __setPortalStoreForTests(null);
+  __setStoreForTests(null);
   await store?.close();
+  await prices?.close();
 });
 
 /** Sección, a quién se le pinta y su presupuesto (contenido principal: consultas; todo: consultas). */
@@ -122,11 +130,22 @@ const SECCIONES: { nombre: string; ruta: () => Promise<{ default: unknown }>; qu
   { nombre: "Match Venta", ruta: () => import("../app/portal/match/page"), quien: "vendedor", principal: 7, total: 8 },
   { nombre: "Match Venta por empresa", ruta: () => import("../app/portal/match/page"), quien: "vendedor", principal: 11, total: 12, searchParams: { vista: "empresas" } },
   { nombre: "Match Venta producto", ruta: () => import("../app/portal/match/page"), quien: "vendedor", principal: 11, total: 12, searchParams: { p: "P9001" } },
-  { nombre: "Tablero", ruta: () => import("../app/portal/tablero/page"), quien: "admin", principal: 30, total: 34 },
-  { nombre: "Tablero centro", ruta: () => import("../app/portal/tablero/centro/page"), quien: "admin", principal: 16, total: 20 },
-  { nombre: "Ventas", ruta: () => import("../app/portal/ventas/lista/page"), quien: "admin", principal: 10, total: 14 },
-  { nombre: "Encuestas", ruta: () => import("../app/portal/encuestas/page"), quien: "admin", principal: 200, total: 200 },
-  { nombre: "Datos", ruta: () => import("../app/portal/datos/page"), quien: "admin", principal: 25, total: 30 },
+  // gestión (corrida R): medido con seedGestion (30 clientes con ventas reales, 3 contactos cada uno, encuesta de valor),
+  // primera vista (caché con versión vacía); presupuesto = lo medido + 2 (principal) / + 3 (total)
+  { nombre: "Tablero", ruta: () => import("../app/portal/tablero/page"), quien: "admin", principal: 9, total: 19 },
+  { nombre: "Tablero centro", ruta: () => import("../app/portal/tablero/centro/page"), quien: "admin", principal: 14, total: 15 },
+  { nombre: "Ventas", ruta: () => import("../app/portal/ventas/lista/page"), quien: "admin", principal: 9, total: 10 },
+  { nombre: "Encuestas", ruta: () => import("../app/portal/encuestas/page"), quien: "admin", principal: 10, total: 11 },
+  { nombre: "Datos", ruta: () => import("../app/portal/datos/page"), quien: "admin", principal: 16, total: 17 },
+  { nombre: "Ventas por cliente", ruta: () => import("../app/portal/ventas/lista/page"), quien: "admin", principal: 8, total: 9, searchParams: { vista: "clientes" } },
+  { nombre: "Subir ventas", ruta: () => import("../app/portal/ventas/page"), quien: "admin", principal: 8, total: 9 },
+  { nombre: "Encuestas resultados", ruta: () => import("../app/portal/encuestas/page"), quien: "admin", principal: 9, total: 10, searchParams: { tab: "resultados" } },
+  { nombre: "Encuestas entrega", ruta: () => import("../app/portal/encuestas/page"), quien: "admin", principal: 5, total: 6, searchParams: { tab: "entrega" } },
+  { nombre: "Encuestas (vendedor)", ruta: () => import("../app/portal/encuestas/page"), quien: "vendedor", principal: 10, total: 11 },
+  { nombre: "Resumen de encuestas", ruta: () => import("../app/portal/encuestas/resumen/page"), quien: "admin", principal: 9, total: 10 },
+  { nombre: "Tablero (vendedor)", ruta: () => import("../app/portal/tablero/page"), quien: "vendedor", principal: 9, total: 11 },
+  { nombre: "Sondeo: preguntas", ruta: () => import("../app/portal/sondeo/preguntas/page"), quien: "admin", principal: 5, total: 6 },
+  { nombre: "Validar ranking", ruta: () => import("../app/portal/validar-ranking/page"), quien: "vendedor", principal: 11, total: 12 },
   { nombre: "Ficha de empresa", ruta: () => import("../app/portal/empresas/[id]/page"), quien: "vendedor", principal: 20, total: 32, params: () => ({ id: String(empresaId) }) },
 ];
 
@@ -142,6 +161,22 @@ describe("corrida R — presupuesto de consultas por sección", () => {
       expect(m.total, `${s.nombre}: consultas en total\n${detalle(m)}`).toBeLessThanOrEqual(s.total);
     });
   }
+
+  it("Datos: la segunda vista no vuelve a contar el padrón, SUNAT ni la tabla de precios (caché con versión)", async () => {
+    const { default: page } = await import("../app/portal/datos/page");
+    await pintar(admin, page as Parameters<typeof pintar>[1]);
+    const m = await pintar(admin, page as Parameters<typeof pintar>[1]);
+    expect(m.errores).toEqual([]);
+    const pesadas = m.rec.queries.filter((q) => /from sunat_locales|from prices group by|count\(\*\) from fleet_vehicles/.test(q.sql));
+    expect(pesadas.map((q) => q.sql)).toEqual([]);
+    expect(m.rec.queries.filter((q) => /^select current_database\(\)/.test(q.sql)).length).toBe(2);
+  });
+
+  it("Tablero: la lista de usuarios se lee una sola vez por vista", async () => {
+    const { default: page } = await import("../app/portal/tablero/page");
+    const m = await pintar(admin, page as Parameters<typeof pintar>[1]);
+    expect(m.rec.queries.filter((q) => /^select \* from users order by id/.test(q.sql)).length).toBe(1);
+  });
 
   it("la sesión cuesta una sola consulta y no se repite entre el layout y la página", async () => {
     const { default: page } = await import("../app/portal/pipeline/page");

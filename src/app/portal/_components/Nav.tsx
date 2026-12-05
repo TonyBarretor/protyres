@@ -5,13 +5,26 @@
  * comprobar en el servidor. `match`: "Match Venta" (corrida K) a vendedor, supervisor y admin. `encuestas`: "Encuestas"
  * (corrida N: invitaciones y resultados de la encuesta de valor, y la de cada entrega) a vendedor, supervisor y admin.
  * `datos`: "Datos" (corrida O: qué está cargado y de qué fecha, y subir archivos) a supervisor y admin.
+ *
+ * Corrida R: la sección tocada se marca en el mismo toque (antes de que responda el servidor) y, mientras llega, una
+ * barrita bajo su nombre (useLinkStatus) avisa que está cargando. `aria-current` sigue en la página que de verdad está
+ * abierta hasta que cambia la dirección; la marca visual (`data-marcado`) pasa a la elegida. Precarga: la de Next por
+ * defecto (`prefetch` sin fijar = "auto"): en estas páginas dinámicas solo trae la estructura hasta su `loading.tsx` (el
+ * esqueleto), sin las consultas de la página; nunca `prefetch={true}`, que traería la página entera por cada enlace.
  */
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
+import { useState, type MouseEvent } from "react";
 
 const isLista = (p: string) => p.startsWith("/portal/ventas/lista");
 
-const LINKS = [
+export interface NavLink {
+  href: string;
+  label: string;
+  match: (p: string) => boolean;
+}
+
+const LINKS: NavLink[] = [
   { href: "/portal", label: "Prospectos", match: (p: string) => p === "/portal" || p.startsWith("/portal/empresas") },
   { href: "/portal/pipeline", label: "Pipeline", match: (p: string) => p.startsWith("/portal/pipeline") },
   { href: "/portal/hoy", label: "Hoy", match: (p: string) => p.startsWith("/portal/hoy") },
@@ -25,14 +38,54 @@ const ENCUESTAS = { href: "/portal/encuestas", label: "Encuestas", match: (p: st
 const VALIDAR = { href: "/portal/validar-ranking", label: "Validar", match: (p: string) => p.startsWith("/portal/validar-ranking") };
 const DATOS = { href: "/portal/datos", label: "Datos", match: (p: string) => p.startsWith("/portal/datos") };
 
+/** El toque pendiente: a qué enlace y desde qué dirección (al cambiar la dirección, deja de contar). */
+export interface Eleccion {
+  href: string;
+  desde: string;
+}
+
+/**
+ * Por enlace: `actual` (la página abierta: aria-current) y `marcado` (lo que se ve como sección actual). Mientras hay un
+ * toque pendiente desde esta misma dirección, se marca el elegido y ningún otro.
+ */
+export function navMarks(links: NavLink[], pathname: string, eleccion: Eleccion | null): { href: string; actual: boolean; marcado: boolean }[] {
+  const pendiente = eleccion && eleccion.desde === pathname ? eleccion.href : null;
+  return links.map((l) => {
+    const actual = l.match(pathname);
+    return { href: l.href, actual, marcado: pendiente ? l.href === pendiente : actual };
+  });
+}
+
+/** Un clic que abre otra pestaña o ventana (Ctrl, Cmd, Shift, Alt, botón del medio) no navega aquí: no se marca. */
+export function esClicPropio(e: Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "defaultPrevented">): boolean {
+  return !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+}
+
+/** Barrita de "cargando" bajo el nombre, siempre presente (no mueve nada); se ve solo si la navegación tarda (CSS). */
+function Cargando() {
+  const { pending } = useLinkStatus();
+  return <span aria-hidden="true" className={pending ? "pt-nav-wait is-pending" : "pt-nav-wait"} />;
+}
+
 export function Nav({ validar = false, ventas = false, match = false, encuestas = false, datos = false }: { validar?: boolean; ventas?: boolean; match?: boolean; encuestas?: boolean; datos?: boolean }) {
   const pathname = usePathname() ?? "";
+  const [eleccion, setEleccion] = useState<Eleccion | null>(null);
   const links = [LINKS[0], ...(match ? [MATCH] : []), ...LINKS.slice(1), ...(ventas ? [VENTAS] : []), SUBIR, ...(encuestas ? [ENCUESTAS] : []), ...(validar ? [VALIDAR] : []), ...(datos ? [DATOS] : [])];
+  const marks = navMarks(links, pathname, eleccion);
   return (
     <nav className="pt-nav" aria-label="Secciones del portal">
-      {links.map((l) => (
-        <Link key={l.href} href={l.href} aria-current={l.match(pathname) ? "page" : undefined}>
+      {links.map((l, i) => (
+        <Link
+          key={l.href}
+          href={l.href}
+          aria-current={marks[i].actual ? "page" : undefined}
+          data-marcado={marks[i].marcado ? "" : undefined}
+          onClick={(e) => {
+            if (esClicPropio(e)) setEleccion({ href: l.href, desde: pathname });
+          }}
+        >
           {l.label}
+          <Cargando />
         </Link>
       ))}
     </nav>

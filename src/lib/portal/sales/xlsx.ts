@@ -14,7 +14,8 @@
  * datos: una fórmula vale su resultado guardado (no se calcula nada) y el texto se muestra escapado por React; nada del
  * Excel va al modelo.
  */
-import ExcelJS from "exceljs";
+import type ExcelJS from "exceljs";
+import { loadExcelJS } from "../../lazy-modules";
 import { z } from "zod";
 import { loadPortalConfig, type PortalPublicInputsConfig } from "../config";
 import { digits } from "../store/shared";
@@ -367,7 +368,7 @@ export async function readSalesXlsx(input: Buffer | ArrayBuffer | Uint8Array, op
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
   const invalid = checkXlsxBytes(bytes, limits);
   if (invalid) throw new SalesXlsxLimitError(invalid);
-  const wb = new ExcelJS.Workbook();
+  const wb = new (await loadExcelJS()).Workbook();
   await wb.xlsx.load(input as unknown as ArrayBuffer);
   const sheets = wb.worksheets.filter((ws) => (opts.sheet ? ws.name === opts.sheet : ws.state !== "hidden" && ws.state !== "veryHidden"));
   if (!sheets.length) {

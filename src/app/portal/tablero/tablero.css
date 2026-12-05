@@ -74,3 +74,11 @@
   .tb-part-row .tb-part-name { grid-column: 1 / -1; }
   .tb-part-head { display: none; }
 }
+
+/* Corrida R: bloque secundario mientras llega (Suspense) */
+.tb-block-loading h2 {
+  margin-top: 0;
+}
+.tb-block-loading p {
+  margin: 0;
+}

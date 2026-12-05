@@ -43,35 +43,51 @@ export function dailySeed(userId: number, now: Date, salt = 0): number {
   return (Number(day) * 31 + userId * 1009 + salt) >>> 0;
 }
 
-/** Empresas "conocidas" por el vendedor: asignadas a él o con ventas reales (no demo) suyas en los últimos 2 años. */
-async function knownCompanies(store: PortalStore, user: PortalUser, now: Date): Promise<Company[]> {
-  const own = await store.searchCompanies({ ownerUserId: user.id, orderBy: "atractivo", pageSize: 200 });
-  const users = await store.listUsers();
-  const match = vendorMatcher(users);
-  const since = new Date(now.getTime());
-  since.setUTCFullYear(since.getUTCFullYear() - 2);
-  const sales = await store.salesAggregate(since, now);
-  const rucs = [...new Set(sales.filter((s) => !s.demo && match(s.vendedor) === user.id).map((s) => s.ruc))];
-  const sold = rucs.length ? await store.getCompaniesByRucs(rucs) : [];
-  const out = new Map<number, Company>();
-  for (const c of [...own.rows, ...sold]) if (c.score !== null && c.nivel) out.set(c.id, c);
-  return [...out.values()];
-}
-
 export interface SampleOptions {
   now?: Date;
   rng?: Rng;
 }
 
+/**
+ * Corrida R: las lecturas van por tandas (antes nueve en serie): primero todo lo que no depende de nada (validaciones,
+ * cartera, usuarios, ventas y la primera página de cada nivel), luego las empresas a las que les vendió y, al final, la
+ * página al azar de los niveles que no la tenían ya. El resultado es el mismo que antes con la misma semilla: los números
+ * al azar se sacan en el mismo orden (los de cada barajado se guardan y se reproducen al barajar).
+ */
 export async function pickValidationSample(store: PortalStore, user: PortalUser, cfg: ScoringConfig, opts: SampleOptions = {}): Promise<Company[]> {
   const now = opts.now ?? new Date();
   const rng = opts.rng ?? seededRng(dailySeed(user.id, now));
   const total = cfg.validacion.total;
-  const done = new Set((await store.listRankingValidations({ userId: user.id })).map((v) => v.companyId));
+  const since = new Date(now.getTime());
+  since.setUTCFullYear(since.getUTCFullYear() - 2);
+  const [validations, own, users, sales, firsts] = await Promise.all([
+    store.listRankingValidations({ userId: user.id }),
+    store.searchCompanies({ ownerUserId: user.id, orderBy: "atractivo", pageSize: 200 }),
+    store.listUsers(),
+    store.salesAggregate(since, now),
+    Promise.all(NIVELES.map((nivel) => store.searchCompanies({ nivel: [nivel], orderBy: "atractivo", pageSize: POOL_PAGE, page: 1 }))),
+  ]);
+  const done = new Set(validations.map((v) => v.companyId));
+  const match = vendorMatcher(users);
+  const rucs = [...new Set(sales.filter((s) => !s.demo && match(s.vendedor) === user.id).map((s) => s.ruc))];
+  const sold = rucs.length ? await store.getCompaniesByRucs(rucs) : [];
+  // empresas "conocidas" por el vendedor: asignadas a él o con ventas reales (no demo) suyas en los últimos 2 años
+  const knownMap = new Map<number, Company>();
+  for (const c of [...own.rows, ...sold]) if (c.score !== null && c.nivel) knownMap.set(c.id, c);
   const known = shuffle(
-    (await knownCompanies(store, user, now)).filter((c) => !done.has(c.id)),
+    [...knownMap.values()].filter((c) => !done.has(c.id)),
     rng,
   );
+  // por nivel: la página al azar y los números de su barajado, en el orden de siempre; las páginas que faltan, a la vez
+  const plans = NIVELES.map((nivel, i) => {
+    const first = firsts[i];
+    const pages = Math.max(1, Math.ceil(first.total / POOL_PAGE));
+    const page = 1 + Math.floor(rng() * pages);
+    const expected = page === 1 ? first.rows.length : Math.max(0, Math.min(POOL_PAGE, first.total - (page - 1) * POOL_PAGE));
+    const draws = Array.from({ length: Math.max(0, expected - 1) }, () => rng());
+    return { nivel, first, page, draws };
+  });
+  const rowsOf = await Promise.all(plans.map((p) => (p.page === 1 ? p.first.rows : store.searchCompanies({ nivel: [p.nivel], orderBy: "atractivo", pageSize: POOL_PAGE, page: p.page }).then((r) => r.rows))));
   const picked = new Map<number, Company>();
   const take = (c: Company) => {
     if (picked.size < total && !done.has(c.id) && !picked.has(c.id)) picked.set(c.id, c);
@@ -79,30 +95,29 @@ export async function pickValidationSample(store: PortalStore, user: PortalUser,
   // por nivel: primero las conocidas, luego una página al azar de ese nivel
   const quota = cfg.validacion.porNivel;
   const pools = new Map<Nivel, Company[]>();
-  for (const nivel of NIVELES) {
-    const pool = await randomPool(store, nivel, rng);
-    pools.set(nivel, pool);
-    const want = quota[nivel];
+  plans.forEach((p, i) => {
+    const pool = shuffle(rowsOf[i], replay(p.draws, rng));
+    pools.set(p.nivel, pool);
+    const want = quota[p.nivel];
     let n = 0;
-    for (const c of [...known.filter((k) => k.nivel === nivel), ...pool]) {
+    for (const c of [...known.filter((k) => k.nivel === p.nivel), ...pool]) {
       if (n >= want) break;
       const before = picked.size;
       take(c);
       if (picked.size > before) n++;
     }
-  }
+  });
   // si algún nivel no alcanzó (pocas empresas), se completa con los otros
   for (const nivel of NIVELES) for (const c of pools.get(nivel) ?? []) take(c);
   return shuffle([...picked.values()], rng);
 }
 
-async function randomPool(store: PortalStore, nivel: Nivel, rng: Rng): Promise<Company[]> {
-  const pageSize = 50;
-  const first = await store.searchCompanies({ nivel: [nivel], orderBy: "atractivo", pageSize, page: 1 });
-  const pages = Math.max(1, Math.ceil(first.total / pageSize));
-  const page = 1 + Math.floor(rng() * pages);
-  const rows = page === 1 ? first.rows : (await store.searchCompanies({ nivel: [nivel], orderBy: "atractivo", pageSize, page })).rows;
-  return shuffle(rows, rng);
+const POOL_PAGE = 50;
+
+/** Reproduce los números ya sacados y, si se acaban (la página trajo más filas de las esperadas), sigue con `rng`. */
+function replay(draws: number[], rng: Rng): Rng {
+  let i = 0;
+  return () => (i < draws.length ? draws[i++] : rng());
 }
 
 // ── comparación ──

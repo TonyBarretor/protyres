@@ -174,6 +174,10 @@ async function scenario(s: PortalStore, trace: (label: string, v: unknown) => vo
   trace("act.list", await s.listActivities({ companyId: A }));
   trace("act.listUser", (await s.listActivities({ userId: frank.id, since: at(10), until: at(11), limit: 5 })).map((a) => a.tipo));
   trace("act.listLimit", (await s.listActivities({ limit: 2 })).map((a) => a.texto));
+  // corrida R: varias empresas en una consulta (Resultados de la encuesta de valor)
+  trace("act.listCompanies", (await s.listActivities({ companyIds: [A, B] })).map((a) => [a.companyId, a.tipo]));
+  trace("act.listCompaniesOne", (await s.listActivities({ companyIds: [B], since: at(12) })).map((a) => a.texto));
+  trace("act.listCompaniesNone", await s.listActivities({ companyIds: [] }));
 
   // ── citas y reprogramación ──
   const ap = await s.addAppointment({ companyId: A, opportunityId: op.id, userId: frank.id, startsAt: day(2), lugar: "Base de Ate", conTecnico: true });

@@ -1,4 +1,4 @@
-import { extractText, getDocumentProxy } from "unpdf";
+import { loadUnpdf } from "../lazy-modules";
 import type { IngestOptions, IngestResult } from "./types";
 import { parsePriceLines } from "./lines";
 import { dedupeRows } from "./tabular";
@@ -7,6 +7,7 @@ import { extractPricesWithLLM, llmAvailable } from "../llm/extract-prices";
 import { parseOdooStockWarehouses, pdfTextItems } from "./stock-warehouses";
 
 export async function pdfToText(buffer: Buffer): Promise<{ text: string; pages: number }> {
+  const { extractText, getDocumentProxy } = await loadUnpdf();
   const pdf = await getDocumentProxy(new Uint8Array(buffer));
   const { text, totalPages } = await extractText(pdf, { mergePages: true });
   return { text: (text as string) ?? "", pages: totalPages };

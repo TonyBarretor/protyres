@@ -14,7 +14,7 @@
  * invitación registrada) · sin invitar. Las respuestas del enlace general enlazadas a la empresa también cuentan.
  * Recordatorio: a los `recordatorioDias` días de la última invitación, si no respondió y aún no tiene recordatorio (uno solo).
  */
-import ExcelJS from "exceljs";
+import { loadExcelJS } from "../../../lazy-modules";
 import { canSeeAll } from "../../auth/permissions";
 import { loadSalesSettings } from "../../sales/config";
 import { tipoCliente } from "../../centro/tipo-cliente";
@@ -151,22 +151,20 @@ export function sortContacts(list: InviteContact[]): InviteContact[] {
   return [...list].sort((a, b) => rank(a) - rank(b) || a.id - b.id);
 }
 
-async function mapChunks<T, R>(items: T[], size: number, fn: (x: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = [];
-  for (let i = 0; i < items.length; i += size) out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
-  return out;
-}
-
 /**
  * Enlaces personales de varias empresas con pocas consultas: una lectura de todos los enlaces y, solo para las que no
  * tienen uno vigente que coincida con el secreto, ensureValueLink (lo crea). Mismo resultado que ensureValueLink una por una.
  */
-export async function ensureValueLinksBatch(store: PortalStore, companyIds: number[], opts: { userId?: number | null; now?: Date; env?: Env } = {}): Promise<Map<number, CompanyValueLink>> {
+export async function ensureValueLinksBatch(
+  store: PortalStore,
+  companyIds: number[],
+  opts: { userId?: number | null; now?: Date; env?: Env; /** Los enlaces de esas empresas ya leídos (no se vuelven a pedir). */ links?: ValueSurveyLink[] } = {},
+): Promise<Map<number, CompanyValueLink>> {
   const env = opts.env ?? process.env;
   const out = new Map<number, CompanyValueLink>();
   if (!companyIds.length) return out;
   const active = new Map<number, ValueSurveyLink>();
-  for (const l of await store.listValueLinks({ companyIds })) {
+  for (const l of opts.links ?? (await store.listValueLinks({ companyIds }))) {
     if (l.revokedAt) continue;
     const cur = active.get(l.companyId);
     if (!cur || l.version > cur.version || (l.version === cur.version && l.id > cur.id)) active.set(l.companyId, l);
@@ -226,8 +224,11 @@ export async function loadInviteData(store: PortalStore, user: PortalUser, opts:
     store.listValueLinks({ companyIds: ids }),
     store.listValueResponses({ companyIds: ids }),
     store.listUsers(),
-    mapChunks(ids, 10, (id) => store.listContacts(id)),
+    // corrida R: una sola consulta para los contactos de todas las empresas (antes una por empresa, de 10 en 10)
+    store.listContactsFor(ids),
   ]);
+  const contactsOf = new Map<number, Contact[]>();
+  for (const ct of contacts) contactsOf.set(ct.companyId, [...(contactsOf.get(ct.companyId) ?? []), ct]);
   const group = <T extends { companyId: number | null }>(list: T[]) => {
     const m = new Map<number, T[]>();
     for (const x of list) if (x.companyId !== null) m.set(x.companyId, [...(m.get(x.companyId) ?? []), x]);
@@ -237,8 +238,8 @@ export async function loadInviteData(store: PortalStore, user: PortalUser, opts:
   const lnk = group(links);
   const rsp = group(responses);
   const userName = new Map(users.map((u) => [u.id, u.nombre]));
-  const urls = opts.withLinks ? await ensureValueLinksBatch(store, ids, { userId: user.id, now, env: opts.env }) : null;
-  const rows = mine.map((c, i): InviteRow => {
+  const urls = opts.withLinks ? await ensureValueLinksBatch(store, ids, { userId: user.id, now, env: opts.env, links }) : null;
+  const rows = mine.map((c): InviteRow => {
     const f: CompanySurveyFacts = { invites: inv.get(c.id) ?? [], links: lnk.get(c.id) ?? [], responses: rsp.get(c.id) ?? [] };
     const estado = inviteEstado(f);
     const invs = f.invites.filter((x) => x.tipo === "invitacion");
@@ -263,7 +264,7 @@ export async function loadInviteData(store: PortalStore, user: PortalUser, opts:
       abiertoAt: opened,
       parciales: real.filter((r) => r.estado === "parcial").length,
       completas: real.filter((r) => r.estado === "completa").length,
-      contacts: sortContacts(contacts[i].map(toContact)),
+      contacts: sortContacts((contactsOf.get(c.id) ?? []).map(toContact)),
       tipo: tipoDe.get(c.id),
       url: urls?.get(c.id)?.url ?? null,
     };
@@ -455,7 +456,7 @@ const MERGE_HEADERS: [keyof MergeRow, string][] = [
 ];
 
 export async function mergeXlsx(rows: MergeRow[]): Promise<Buffer> {
-  const wb = new ExcelJS.Workbook();
+  const wb = new (await loadExcelJS()).Workbook();
   const ws = wb.addWorksheet("Invitaciones");
   ws.columns = MERGE_HEADERS.map(([key, header]) => ({ header, key, width: key === "enlace" ? 70 : key === "razonSocial" ? 40 : 24 }));
   ws.getRow(1).font = { bold: true };
