@@ -112,6 +112,7 @@ import type { Company, Opportunity } from "../../store/types";
 import { limaDateKey } from "../../ui/time";
 import { findCompanies, resolveCompany, shortName, splitCompany, unusedNote } from "../companies";
 import { companyProgressLine } from "../progress";
+import { avisoCotizar } from "../../sondeo/service";
 import { registerCompanyAction, registerPausable, registerPendingDrop, registerPendingHandler, registerPortalCommand, replyButtons, setQuoterGuard, type PortalContext } from "../registry";
 import { downloader, transcribeVoice } from "../report";
 import { clearLegacyParked, clearPending, parkedOf, pausedOf, removePaused, setPending, type PendingStep } from "../state";
@@ -683,6 +684,9 @@ async function startOrder(ctx: PortalContext, company: Company, args: OcArgs): P
   else if (!file) head.push("📎 Si tienes el PDF o la foto de la OC, envíamelo en los próximos 10 min.");
   const credit = await creditWarning(ctx.store, company); // aviso (C4), no bloquea la OC
   if (credit) head.push(credit);
+  // corrida P: sin decisor o sin las preguntas clave del sondeo, una línea (no bloquea; se apaga en config/sondeo.json)
+  const aviso = await avisoCotizar(ctx.store, company.id, { accion: "registrar la orden" }).catch(() => null);
+  if (aviso) head.push(aviso);
 
   const s: OcStep = {
     kind: OC_STEP,

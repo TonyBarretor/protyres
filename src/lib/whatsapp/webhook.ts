@@ -25,6 +25,11 @@ export interface InboundMessage {
    * El cotizador no arma el PDF de una cotización por voz sin un *ok* escrito (portal, corrida D punto 8).
    */
   voiceTranscript?: string;
+  /**
+   * Ubicación compartida (type "location"; corrida P): coordenadas y, si WhatsApp los manda, el nombre y la dirección del
+   * lugar elegido. Solo la usa el portal (un lugar de la empresa); el cotizador no la mira.
+   */
+  location?: { latitude: number; longitude: number; name?: string; address?: string };
 }
 
 interface WebhookPayload {
@@ -72,6 +77,14 @@ export function parseWebhook(payload: unknown): { messages: InboundMessage[]; ph
           const med = m[type] as { id?: string; mime_type?: string; filename?: string; caption?: string; sha256?: string };
           msg.media = { id: String(med?.id ?? ""), mimeType: med?.mime_type ?? "", fileName: med?.filename, caption: med?.caption, sha256: med?.sha256 };
           msg.text = med?.caption;
+        } else if (type === "location") {
+          // { latitude, longitude, name?, address?, url? } (Cloud API); sin texto: el cotizador la trata como antes
+          const loc = m.location as { latitude?: unknown; longitude?: unknown; name?: unknown; address?: unknown } | undefined;
+          const lat = Number(loc?.latitude);
+          const lng = Number(loc?.longitude);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            msg.location = { latitude: lat, longitude: lng, ...(typeof loc?.name === "string" && loc.name.trim() ? { name: loc.name.trim() } : {}), ...(typeof loc?.address === "string" && loc.address.trim() ? { address: loc.address.trim() } : {}) };
+          }
         } else if (type === "button") msg.text = String((m.button as { text?: string })?.text ?? "");
         else if (type === "interactive") {
           const i = m.interactive as { type?: string; button_reply?: { id?: string; title?: string }; list_reply?: { id?: string; title?: string } };

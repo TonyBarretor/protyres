@@ -27,7 +27,14 @@ import { fixCatalogTerms } from "../voice/fuzzy";
 import { getStore } from "../../store";
 import type { MessageLogEntry } from "../../store/types";
 import { GraphWhatsAppClient, graphConfigFromEnv } from "../../whatsapp/client";
-import { applyCorrection, draftToRecords, formatDraftSummary, isConfirmation, isRejection, makeDraft, nextQuestion, type DraftField, type ReportDraft } from "../report/draft";
+import { applyCorrection, draftToRecords, formatDraftSummary, isConfirmation, isRejection, lugarLine, makeDraft, nextQuestion, type DraftField, type ReportDraft } from "../report/draft";
+import { mezclarPropuestas, sondeoByRules, sondeoText, validarItems, type PreguntaRef, type SondeoPropuesta } from "../report/sondeo-extract";
+import { agregarLugar, lugarDesdeSunat } from "../centro/service";
+import { foldText } from "../store/shared";
+import { ensureSondeoPreguntas, juegoDe } from "../sondeo/estado";
+import { guardarRespuestas } from "../sondeo/service";
+import { recalcMatchSafely } from "../match/recalc";
+import type { CompanyPlace, PlaceOrigen, SondeoPregunta } from "../store/types";
 import { extractReport, type ExtractContext, type LlmClient } from "../report/extract";
 import { displayName, matchCompanies, type CompanyRef } from "../report/match";
 import { canEditCompany } from "../auth/permissions";
@@ -35,6 +42,8 @@ import { canAssignSelf } from "../ui/permissions";
 import { stageIndex, stageLabel, type StageId } from "../stages";
 import type { Company, PortalStore } from "../store/types";
 import { formatLimaDateTime } from "../ui/time";
+import { PAPEL_LABEL } from "../centro/avance";
+import { validPapeles } from "../report/centro";
 import { DEEPGRAM_MODEL, deepgramKeyFromEnv, transcribe, TranscriptionError, VoiceNotConfigured } from "../voice/deepgram";
 import { audioDurationSec } from "../voice/duration";
 import { audioBudget, limitsConfig, recordAudio, voiceDisabled } from "../../guard/usage";
@@ -45,7 +54,7 @@ import { companyProgressLine } from "./progress";
 import { getPortalCommand, registerPausable, registerPendingHandler, registerPortalCommand, replyButtons, setDefaultReportHandler, type PortalContext, type ReportOptions } from "./registry";
 import { fold } from "../../tyre/brands";
 import { parsePortalCommand } from "./router";
-import { clearPending, setPending, type ReportDraftStep } from "./state";
+import { clearPending, rememberCompany, setPending, type ReportDraftStep } from "./state";
 import { markMatchVisitsReported, matchReportData, pendingMatchVisits } from "../match/schedule";
 
 export const VOICE_OFF = "La voz aún no está activa. Escríbeme el reporte en texto, por favor.";
@@ -94,6 +103,11 @@ export function configureReportBot(d: ReportBotDeps | null): void {
   deps = d ?? {};
 }
 
+/** El cliente del modelo inyectado (tests, simulador): undefined = el del repo. También lo usa el sondeo (corrida P). */
+export function configuredLlm(): LlmClient | null | undefined {
+  return deps.llm;
+}
+
 let graph: GraphWhatsAppClient | null = null;
 
 /** Descarga de medios del bot: la inyectada (simulador, tests), la del handler o la Graph API. También la usa `oc`. */
@@ -138,6 +152,28 @@ export async function sellerCompanies(store: PortalStore, userId: number): Promi
   return [...out.values()];
 }
 
+/**
+ * Corrida P: preguntas activas del sondeo que un reporte puede responder (principal y revendedor: la empresa puede no
+ * saberse todavía; al guardar se usan solo las del juego de la empresa). Si el store no las tiene, se siembran.
+ */
+async function preguntasReporte(store: PortalStore): Promise<SondeoPregunta[]> {
+  try {
+    const all = await ensureSondeoPreguntas(store);
+    return all.filter((p) => p.activa && (p.juego === "principal" || p.juego === "revendedor"));
+  } catch {
+    return [];
+  }
+}
+
+/** Respuestas del sondeo que trae un texto: las del modelo (validadas contra el texto) y, donde no hay, las reglas. */
+function sondeoDelReporte(text: string, items: ReportDraft["sondeo"], preguntas: PreguntaRef[], strict: boolean): SondeoPropuesta[] {
+  if (!preguntas.length) return [];
+  const t = sondeoText(text);
+  const fromModel = validarItems(items ?? [], preguntas, t);
+  const fromRules = validarItems(sondeoByRules(t, preguntas, { strict }).items, preguntas, t);
+  return mezclarPropuestas(fromRules, fromModel, preguntas);
+}
+
 async function extractContext(ctx: PortalContext, extra: CompanyRef[] = []): Promise<ExtractContext> {
   const companies = await sellerCompanies(ctx.store, ctx.user.id);
   for (const c of extra) if (!companies.some((x) => x.id === c.id)) companies.push(c);
@@ -145,7 +181,8 @@ async function extractContext(ctx: PortalContext, extra: CompanyRef[] = []): Pro
   // marcas para registrar las que usa / quiere el cliente: las principales del catálogo y la lista general
   const catalog = ctx.voiceCatalog ? await ctx.voiceCatalog().catch(() => null) : null;
   const brands = [...new Set([...(catalog?.brands ?? []).slice(0, 80), ...KNOWN_BRANDS])];
-  return { now: ctx.now, vendedor: { id: ctx.user.id, nombre: ctx.user.nombre }, companies, vocabulary, brands };
+  const sondeo = await preguntasReporte(ctx.store);
+  return { now: ctx.now, vendedor: { id: ctx.user.id, nombre: ctx.user.nombre }, companies, vocabulary, brands, ...(sondeo.length ? { sondeo } : {}) };
 }
 
 const ref = (c: Company): CompanyRef => ({ id: c.id, razonSocial: c.razonSocial, ruc: c.ruc });
@@ -279,6 +316,8 @@ async function showDraft(ctx: PortalContext, draft: ReportDraft, base: { text: s
     ...(extra.ownerChoice ? { ownerChoice: true } : {}),
   };
   await setPending(ctx.store, ctx.from, step, ctx.now);
+  // corrida P: la ubicación de WhatsApp que llegue ahora es de esta empresa
+  if (draft.companyId !== null) await rememberCompany(ctx.store, ctx.from, draft.companyId, ctx.now);
   const head = prefix ? `${prefix}\n\n` : "";
   if (q) {
     if (notFound) await replyNotFound(ctx, `${head}No encontré «${clip(notFound, 80)}» en el padrón. ${q.text}`);
@@ -340,6 +379,10 @@ export async function interpretReport(ctx: PortalContext, rawText: string, opts:
   // con reglas la confianza siempre es baja: si el tipo se reconoció ("visité", "llamé") no se pregunta
   if ((res.via === "rules" && !res.report.faltantes.includes("tipo")) || res.tipoSeguro) draft.answered = draft.answered.includes("tipo") ? draft.answered : [...draft.answered, "tipo"];
   draft = await resolveFromPadron(ctx.store, draft, res.text, ectx.companies);
+  // corrida P: el reporte también alimenta el sondeo (se propone en la misma confirmación)
+  const propuestas = sondeoDelReporte(res.text, res.report.sondeo, ectx.sondeo ?? [], true);
+  delete draft.sondeo;
+  if (propuestas.length) draft.sondeoPropuesto = propuestas;
   // corrida J: nombró una empresa que no está en el padrón: se ofrece crearla
   const notFound = draft.companyId === null && draft.candidates.length === 0 ? (draft.empresa?.ruc || draft.empresa?.nombre || null) : null;
   await showDraft(ctx, draft, { text, occurredAt: opts.occurredAt.toISOString() }, "", { notFound });
@@ -428,6 +471,10 @@ async function saveFull(ctx: PortalContext, draft: ReportDraft, company: Company
     lines.push(`• Etapa: ${stageLabel(opp.etapa)} (sin cambio)`);
   }
   if (rec.opportunityPatch) await store.updateOpportunity(rec.opportunityPatch.opportunityId, rec.opportunityPatch.patch);
+  // corrida P: el lugar (propuesto como centro de compra), la visita a la oficina, la persona con su papel y el sondeo
+  const centro = await saveCentro(ctx, draft, company, rec.activity.occurredAt);
+  lines.push(...centro.lines);
+  if (centro.lugarId || centro.oficinaId) rec.activity.data = { ...(rec.activity.data ?? {}), ...(centro.lugarId ? { lugarId: centro.lugarId } : {}), ...(centro.oficinaId ? { visitaLugarId: centro.oficinaId } : {}) };
   const { createdAt: _createdAt, ...activity } = rec.activity;
   // corrida K: la visita agendada desde Match Venta queda reportada y la actividad conserva el producto que la originó
   const matchVisits = draft.tipo === "visita" ? await pendingMatchVisits(store, company.id, user.id, activity.occurredAt).catch(() => []) : [];
@@ -438,9 +485,23 @@ async function saveFull(ctx: PortalContext, draft: ReportDraft, company: Company
     for (const v of matchVisits) lines.push(`• Visita de Match Venta: ${v.motivo ?? v.productCode}`);
   }
   if (rec.newContact) {
-    const c = await store.addContact(rec.newContact);
-    lines.push(`• Contacto nuevo: ${c.nombre}${c.cargo ? ` (${c.cargo})` : ""}`);
+    // corrida P: quien ve las llantas queda en el lugar de las unidades
+    const lugarId = centro.lugarId && rec.newContact.papeles?.includes("usa") ? centro.lugarId : null;
+    const c = await store.addContact({ ...rec.newContact, ...(lugarId ? { lugarId } : {}) });
+    lines.push(`• Contacto nuevo: ${c.nombre}${c.cargo ? ` (${c.cargo})` : ""}${c.papeles?.length ? ` · ${c.papeles.map((p) => PAPEL_LABEL[p]).join(", ")}` : ""}${c.telefono ? ` · ${c.telefono}` : ""}`);
+  } else if (draft.contacto?.nombre && (draft.contacto.telefono || draft.contacto.papeles?.length)) {
+    // la persona ya estaba: se completa su celular y su papel (nunca se borra lo que tenía)
+    const prev = contacts.find((c) => foldText(c.nombre) === foldText(draft.contacto!.nombre!));
+    if (prev) {
+      const papeles = [...new Set([...(prev.papeles ?? []), ...validPapeles(draft.contacto.papeles)])];
+      const telefono = prev.telefono || draft.contacto.telefono || null;
+      if (telefono !== prev.telefono || papeles.length !== (prev.papeles ?? []).length) {
+        await store.updateContact(prev.id, { telefono, papeles });
+        lines.push(`• Contacto actualizado: ${prev.nombre}`);
+      }
+    }
   }
+  lines.push(...(await saveSondeoPropuesto(ctx, draft, company)));
   if (draft.proximaAccion) {
     const f = draft.proximaAccion.fecha ? new Date(draft.proximaAccion.fecha) : null;
     lines.push(`• Próxima acción: ${draft.proximaAccion.texto}${f && !Number.isNaN(f.getTime()) ? ` — ${formatLimaDateTime(f)}` : " _(sin fecha)_"}`);
@@ -450,6 +511,80 @@ async function saveFull(ctx: PortalContext, draft: ReportDraft, company: Company
   // una visita completa el paso 4 del proceso (línea de avance); una llamada o nota no completa ningún paso
   const progress = draft.tipo === "visita" ? await companyProgressLine(store, company, 4) : "";
   await ctx.reply(`✔ Guardado: ${tipo} — *${displayName(company.razonSocial)}* (${formatLimaDateTime(activity.occurredAt)}).${lines.length ? `\n${lines.join("\n")}` : ""}${progress ? `\n${progress}` : ""}`);
+}
+
+/**
+ * Corrida P: lo del centro de compra que trae el reporte confirmado. El lugar dicho (o la ubicación compartida) se agrega
+ * —como centro de compra si se propuso así y el vendedor no lo corrigió—; "fui a la oficina" marca la oficina como
+ * visitada (la del domicilio fiscal de SUNAT si no había una) sin otra actividad: la visita es este reporte.
+ */
+async function saveCentro(ctx: PortalContext, draft: ReportDraft, company: Company, at: Date): Promise<{ lines: string[]; lugarId: number | null; oficinaId: number | null }> {
+  const { store, user } = ctx;
+  const lines: string[] = [];
+  const canal = draft.canal === "voz" ? "voz" : "whatsapp";
+  const origen: PlaceOrigen = draft.ubicacion ? "whatsapp" : draft.canal === "voz" ? "voz" : "escrito";
+  let lugar: CompanyPlace | null = null;
+  const u = draft.ubicacion ?? null;
+  if (draft.lugar || u) {
+    const l = draft.lugar;
+    const r = await agregarLugar(
+      store,
+      user,
+      {
+        companyId: company.id,
+        tipo: l?.tipo ?? "otro",
+        nombre: u?.nombre ?? null,
+        direccion: l?.direccion ?? u?.direccion ?? null,
+        distrito: l?.distrito ?? null,
+        referencia: l?.referencia ?? null,
+        ...(u ? { lat: u.lat, lng: u.lng } : {}),
+        origen,
+        esCentro: l ? l.esCentro : false,
+      },
+      canal,
+    );
+    if (r.ok) {
+      lugar = r.value;
+      lines.push(`• Lugar: ${lugarLine(r.value)}${r.value.centroPrincipal ? " — *centro de compra principal*" : r.value.esCentro ? " — centro de compra" : ""}`);
+    } else lines.push(`⚠️ No guardé el lugar: ${r.error}`);
+  }
+  let oficinaId: number | null = null;
+  if (draft.visitaOficina) {
+    const lugares = await store.listPlaces(company.id);
+    let ofi: CompanyPlace | null = (lugar && lugar.tipo === "oficina" && !lugar.esCentro ? lugar : null) ?? lugares.find((p) => p.tipo === "oficina" && !p.esCentro) ?? null;
+    if (!ofi) {
+      const s = await lugarDesdeSunat(store, user, company.id, { fiscal: true });
+      if (s.ok && !s.value.esCentro) ofi = s.value;
+    }
+    if (!ofi && company.distrito) {
+      const r = await agregarLugar(store, user, { companyId: company.id, tipo: "oficina", distrito: company.distrito, origen }, canal);
+      if (r.ok) ofi = r.value;
+    }
+    // sin dirección conocida: la oficina queda sin dirección (se completa en la ficha); la visita igual cuenta
+    if (!ofi) ofi = await store.addPlace({ companyId: company.id, tipo: "oficina", origen, createdBy: user.id });
+    const v = await store.markPlaceVisited(ofi.id, at);
+    oficinaId = v?.id ?? ofi.id;
+    lines.push("• Oficina visitada");
+  }
+  return { lines, lugarId: lugar?.id ?? null, oficinaId };
+}
+
+/** Corrida P: las respuestas del sondeo que traía el reporte (solo las del juego de la empresa); Match Venta si cambian medidas o volumen. */
+async function saveSondeoPropuesto(ctx: PortalContext, draft: ReportDraft, company: Company): Promise<string[]> {
+  const rs = draft.sondeoPropuesto ?? [];
+  if (!rs.length) return [];
+  const preguntas = await ensureSondeoPreguntas(ctx.store);
+  const juego = juegoDe(company.tipoCliente);
+  const delJuego = rs.filter((r) => preguntas.find((p) => p.id === r.preguntaId)?.juego === juego);
+  if (!delJuego.length) return [];
+  const g = await guardarRespuestas(ctx.store, ctx.user, company.id, delJuego.map((r) => ({ preguntaId: r.preguntaId, valor: r.valor })), draft.canal === "voz" ? "voz" : "bot", { juego });
+  if (!g.ok) return [`⚠️ No guardé el sondeo: ${g.error}`];
+  const out = g.guardadas.length ? [`• Sondeo: ${g.guardadas.length} ${g.guardadas.length === 1 ? "respuesta" : "respuestas"}`] : [];
+  if (g.cambioMatch) {
+    const r = await recalcMatchSafely({ store: ctx.store, now: ctx.now, why: `sondeo de ${company.ruc}`, log: ctx.log });
+    if (r) out.push("• Match Venta recalculado con lo confirmado");
+  }
+  return out;
 }
 
 /** "La empresa es de Juan: …" / "La empresa no tiene dueño: …". */
@@ -525,6 +660,15 @@ registerPendingHandler("report_draft", async (ctx, step, rawText) => {
   }
   const ectx = await extractContext(ctx, draft.candidates);
   let next = await applyCorrection(draft, text, { ctx: ectx, deps: { client: deps.llm }, field });
+  // corrida P: la corrección también corrige el sondeo propuesto ("no, son cincuenta al mes"); lo dicho en la corrección manda
+  if (!field && ectx.sondeo?.length) {
+    const t = sondeoText(text);
+    const fromText = validarItems(sondeoByRules(t, ectx.sondeo).items, ectx.sondeo, t);
+    const fromModel = sondeoDelReporte(`${draft.texto}\n${text}`, next.sondeo, ectx.sondeo, true).filter((r) => !fromText.some((x) => x.preguntaId === r.preguntaId));
+    const nuevas = [...fromText, ...fromModel];
+    if (nuevas.length) next = { ...next, sondeoPropuesto: mezclarPropuestas(draft.sondeoPropuesto ?? [], nuevas, ectx.sondeo) };
+  }
+  delete next.sondeo;
   if (field === "empresa" && next.companyId === null) {
     // la respuesta puede ser una empresa del padrón que no está en la lista del vendedor
     const { rows, total } = await findCompanies(ctx.store, text);
