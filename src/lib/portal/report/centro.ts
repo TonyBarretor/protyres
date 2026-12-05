@@ -190,12 +190,23 @@ export function dichoEnTexto(said: string | null | undefined, text: string, min 
   return hit.length / words.length >= min;
 }
 
+/** Cada palabra como se escribió en el texto dicho ("Lurin" -> "Lurín" si el texto dice «Lurín»): el modelo a veces quita tildes. */
+export function comoEnElTexto(s: string, text: string): string {
+  const said = new Map<string, string>();
+  for (const w of text.match(/[\p{L}]+/gu) ?? []) if (/[^\x00-\x7f]/.test(w)) said.set(fold(w), w);
+  return s.replace(/[\p{L}]+/gu, (w) => {
+    const t = said.get(fold(w));
+    if (!t || t.toLowerCase() === w.toLowerCase()) return w;
+    return w[0] === w[0].toUpperCase() ? t[0].toUpperCase() + t.slice(1) : t.toLowerCase();
+  });
+}
+
 /** Lo que el modelo propuso del lugar, validado contra el texto (direcciones inventadas fuera). null si no queda nada. */
 export function validarLugar(l: Partial<LugarReporte> | null | undefined, text: string): LugarReporte | null {
   if (!l) return null;
-  const direccion = l.direccion && dichoEnTexto(l.direccion.replace(/\bkm\b/gi, "kilometro"), text.replace(/\bkm\b/gi, "kilometro")) ? limpiarDireccion(l.direccion) : null;
-  const distrito = l.distrito && dichoEnTexto(l.distrito, text, 1) ? (distritoConocido(l.distrito) ?? cap(l.distrito.trim())) : null;
-  const referencia = l.referencia && dichoEnTexto(l.referencia, text) ? cap(l.referencia.trim()) : null;
+  const direccion = l.direccion && dichoEnTexto(l.direccion.replace(/\bkm\b/gi, "kilometro"), text.replace(/\bkm\b/gi, "kilometro")) ? comoEnElTexto(limpiarDireccion(l.direccion), text) : null;
+  const distrito = l.distrito && dichoEnTexto(l.distrito, text, 1) ? comoEnElTexto(distritoConocido(l.distrito) ?? cap(l.distrito.trim()), text) : null;
+  const referencia = l.referencia && dichoEnTexto(l.referencia, text) ? comoEnElTexto(cap(l.referencia.trim()), text) : null;
   if (!direccion && !distrito) return null;
   const tipo = (TIPOS_LUGAR as readonly string[]).includes(String(l.tipo)) ? (l.tipo as PlaceTipo) : "otro";
   return { tipo, direccion, distrito, referencia, esCentro: l.esCentro !== false };
