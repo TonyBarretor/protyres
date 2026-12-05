@@ -12,9 +12,8 @@ import { loadValorConfig } from "@/lib/portal/survey/valor/config";
 import { loadValorDataset } from "@/lib/portal/survey/valor/dataset";
 import { applyValorFollowUp, OPPORTUNITY_KINDS, scheduleValorInspection, type ValorOpportunityKind } from "@/lib/portal/survey/valor/opportunities";
 import { openAnswers } from "@/lib/portal/survey/valor/themes";
-import { groupThemes } from "@/lib/llm/survey-themes";
 import { parseLimaLocal } from "@/lib/portal/ui/time";
-import { llmAvailable } from "@/lib/llm/client";
+import { llmAvailable } from "@/lib/llm/available";
 import type { UsageSink } from "@/lib/guard/usage";
 
 const RESULTADOS_BASE = "/portal/encuestas";
@@ -53,6 +52,8 @@ export async function groupThemesAction(formData: FormData): Promise<void> {
       console.warn(`[encuesta-valor] sin registro de consumo: ${(err as Error).message}`);
     }
   }
+  // corrida R: el cliente del modelo se carga al agrupar, no al abrir la pestaña de resultados
+  const { groupThemes } = await import("@/lib/llm/survey-themes");
   const res = await groupThemes(store, answers, { userId: user.id, usage: { phone: user.whatsapp ?? `portal-${user.id}`, sink, log: (m) => console.warn(`[encuesta-valor] ${m}`) } });
   if (!res.ok) done(back, "rerror", res.message, "#palabras");
   done(back, "raviso", res.cached ? "Ya estaba agrupado por temas." : `Listo: ${res.themes.temas.length} temas.`, "#palabras");

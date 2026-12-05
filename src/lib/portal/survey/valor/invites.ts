@@ -14,7 +14,7 @@
  * invitación registrada) · sin invitar. Las respuestas del enlace general enlazadas a la empresa también cuentan.
  * Recordatorio: a los `recordatorioDias` días de la última invitación, si no respondió y aún no tiene recordatorio (uno solo).
  */
-import ExcelJS from "exceljs";
+import { loadExcelJS } from "../../../lazy-modules";
 import { canSeeAll } from "../../auth/permissions";
 import { loadSalesSettings } from "../../sales/config";
 import { tipoCliente } from "../../centro/tipo-cliente";
@@ -455,7 +455,7 @@ const MERGE_HEADERS: [keyof MergeRow, string][] = [
 ];
 
 export async function mergeXlsx(rows: MergeRow[]): Promise<Buffer> {
-  const wb = new ExcelJS.Workbook();
+  const wb = new (await loadExcelJS()).Workbook();
   const ws = wb.addWorksheet("Invitaciones");
   ws.columns = MERGE_HEADERS.map(([key, header]) => ({ header, key, width: key === "enlace" ? 70 : key === "razonSocial" ? 40 : 24 }));
   ws.getRow(1).font = { bold: true };

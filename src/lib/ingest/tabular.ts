@@ -9,13 +9,14 @@
  *     every row with a parsable size (or, for own/stock lists, any description) + a price becomes a PriceRow.
  *  5. If no header is recognised, fall back to "scan every cell": size anywhere in the row + a price-looking number.
  */
-import ExcelJS from "exceljs";
+import type ExcelJS from "exceljs";
 import Papa from "papaparse";
 import { fold, knownBrand, findBrandInText } from "../tyre/brands";
 import { findTyreSizes, parseTyreSize } from "../tyre/spec";
 import { extractPosition } from "../tyre/attrs";
 import type { ColumnKey, IngestOptions, IngestResult, PriceRow } from "./types";
 import { buildRow, parseMoney, parseStock, plausiblePrice, stripToModel, todayIso } from "./util";
+import { loadExcelJS } from "../lazy-modules";
 
 export type Matrix = string[][];
 
@@ -288,7 +289,7 @@ function cellToString(v: ExcelJS.CellValue): string {
 }
 
 export async function loadExcel(buffer: Buffer): Promise<SheetData[]> {
-  const wb = new ExcelJS.Workbook();
+  const wb = new (await loadExcelJS()).Workbook();
   await wb.xlsx.load(buffer as unknown as ArrayBuffer);
   const sheets: SheetData[] = [];
   wb.eachSheet((ws) => {

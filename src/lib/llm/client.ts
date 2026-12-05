@@ -1,5 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { maxTokensFor, meteredModelCall, type UsagePurpose } from "../guard/usage";
+import { llmAvailable } from "./available";
+
+export { llmAvailable };
 
 let cached: Anthropic | null | undefined;
 
@@ -7,10 +10,6 @@ export const DEFAULT_MODEL = "claude-haiku-4-5-20251001";
 
 export function llmModel(): string {
   return process.env.LLM_MODEL || DEFAULT_MODEL;
-}
-
-export function llmAvailable(): boolean {
-  return !!process.env.ANTHROPIC_API_KEY && process.env.LLM_DISABLED !== "1";
 }
 
 /**

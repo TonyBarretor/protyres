@@ -9,7 +9,7 @@
 import type { ReactNode } from "react";
 import { getPortalStore } from "@/lib/portal/store";
 import type { PortalUser } from "@/lib/portal/store/types";
-import { llmAvailable } from "@/lib/llm/client";
+import { llmAvailable } from "@/lib/llm/available";
 import { loadValorConfig } from "@/lib/portal/survey/valor/config";
 import { canSeeValorCompany, loadValorDataset } from "@/lib/portal/survey/valor/dataset";
 import { computeValorResults, participation, segmentBreakdown } from "@/lib/portal/survey/valor/metrics";
