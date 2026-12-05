@@ -15,6 +15,7 @@
  * página lo pone withDeadline() (src/lib/portal/ui/deadline.ts) y el de la ruta, maxDuration (src/app/portal/layout.tsx).
  */
 import postgres from "postgres";
+import { perfQueryStart } from "../perf/request-perf";
 
 export interface ServerlessPgOptionsInput {
   /** Conexiones por instancia. */
@@ -102,10 +103,84 @@ export async function discardStaleTransaction(conn: { unsafe(q: string): Promise
   return true;
 }
 
-/** Cliente `postgres` para los stores: opciones de arriba y `begin` seguro (reservedBegin). */
+/**
+ * Corrida R — PORTAL_SOLO_LECTURA=1 (medir contra la base real sin escribir en ella): toda sentencia que no sea una
+ * lectura se rechaza antes de salir. Lectura: empieza por select/with/show/explain/values y no lleva insert/update/delete/
+ * merge/create/alter/drop/truncate/grant/copy en ningún lado (un `with` que escribe, también fuera).
+ */
+export function soloLectura(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.PORTAL_SOLO_LECTURA === "1";
+}
+
+export class SoloLecturaError extends Error {
+  constructor(text: string) {
+    super(`PORTAL_SOLO_LECTURA: se bloqueó una escritura (${text.replace(/\s+/g, " ").trim().slice(0, 60)})`);
+  }
+}
+
+export function esLectura(text: string): boolean {
+  const t = text
+    .replace(/--[^\n]*/g, " ")
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/'(?:[^']|'')*'/g, "''")
+    .trim()
+    .replace(/^\(+/, "")
+    .toLowerCase();
+  if (!/^(select|with|show|explain|values)\b/.test(t)) return false;
+  return !/\b(insert|update|delete|merge|create|alter|drop|truncate|grant|revoke|copy|vacuum|reindex|lock|nextval|setval|pg_advisory\w*)\b/.test(t);
+}
+
+/** Texto SQL de una consulta de la lib (plantilla o unsafe). Las piezas anidadas cuentan como "$n". */
+function queryText(q: { strings?: readonly string[] }): string {
+  return (q.strings ?? []).join("$n");
+}
+
+type AnyQuery = { handler?: (q: unknown) => unknown; strings?: readonly string[] } & Promise<unknown>;
+
+/**
+ * Cada consulta que de verdad sale (la lib llama a su `handler` al ejecutarla: una pieza anidada nunca lo hace) pasa por
+ * aquí: la medición por petición (request-perf.ts) y el modo solo lectura. `Promise.prototype.then` directo: el `then` de
+ * la lib la ejecutaría.
+ */
+function instrumentQuery<T>(q: T): T {
+  const query = q as unknown as AnyQuery;
+  if (!query || typeof query.handler !== "function") return q;
+  const handler = query.handler;
+  query.handler = (qq: unknown) => {
+    const text = queryText(query);
+    if (soloLectura() && !esLectura(text)) {
+      (qq as { reject(e: unknown): void }).reject(new SoloLecturaError(text));
+      return undefined;
+    }
+    const end = perfQueryStart(text);
+    if (end)
+      Promise.prototype.then.call(
+        query,
+        () => end(true),
+        () => end(false),
+      );
+    return handler(qq);
+  };
+  return q;
+}
+
+function instrumentClient(sql: Client): Client {
+  const unsafe = sql.unsafe.bind(sql);
+  const wrapped = new Proxy(sql, {
+    apply(target, thisArg, args: unknown[]) {
+      return instrumentQuery(Reflect.apply(target, thisArg, args));
+    },
+  });
+  return Object.assign(wrapped, { unsafe: ((...a: Parameters<Client["unsafe"]>) => instrumentQuery(unsafe(...a))) as Client["unsafe"] });
+}
+
+/** Cliente `postgres` para los stores: opciones de arriba, `begin` seguro (reservedBegin) y la instrumentación de arriba. */
 export function serverlessPostgres(url: string, input: ServerlessPgOptionsInput): Client {
-  const sql = postgres(url, serverlessPgOptions(input)) as Client;
-  const begin = ((modeOrFn: string | ((tx: postgres.TransactionSql<Record<string, postgres.PostgresType>>) => unknown), maybeFn?: (tx: postgres.TransactionSql<Record<string, postgres.PostgresType>>) => unknown) =>
-    typeof modeOrFn === "function" ? reservedBegin(sql, modeOrFn) : reservedBegin(sql, maybeFn!, modeOrFn)) as Client["begin"];
+  const raw = postgres(url, serverlessPgOptions(input)) as Client;
+  const sql = instrumentClient(raw);
+  const begin = ((modeOrFn: string | ((tx: postgres.TransactionSql<Record<string, postgres.PostgresType>>) => unknown), maybeFn?: (tx: postgres.TransactionSql<Record<string, postgres.PostgresType>>) => unknown) => {
+    if (soloLectura()) return Promise.reject(new SoloLecturaError("begin"));
+    return typeof modeOrFn === "function" ? reservedBegin(raw, modeOrFn) : reservedBegin(raw, maybeFn!, modeOrFn);
+  }) as Client["begin"];
   return Object.assign(sql, { begin });
 }

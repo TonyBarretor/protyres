@@ -17,7 +17,25 @@ import { surveyGate } from "./lib/portal/survey/gate";
 import { SURVEY_PATH } from "./lib/portal/survey/tokens";
 import { isValueSurveyPath, VALUE_SURVEY_ROBOTS } from "./lib/portal/survey/valor/gate";
 
+/** Corrida R: con PORTAL_PERF, cabecera Server-Timing (lo que cuesta este paso) y la ruta para el registro [perf]. */
+function timed(res: Response, t0: number): Response {
+  if (process.env.PORTAL_PERF && process.env.PORTAL_PERF !== "0") res.headers.set("server-timing", `proxy;dur=${Math.round((performance.now() - t0) * 10) / 10}`);
+  return res;
+}
+
+function next(request: NextRequest): NextResponse {
+  if (!process.env.PORTAL_PERF || process.env.PORTAL_PERF === "0") return NextResponse.next();
+  const headers = new Headers(request.headers);
+  headers.set("x-perf-path", request.nextUrl.pathname);
+  return NextResponse.next({ request: { headers } });
+}
+
 export async function proxy(request: NextRequest) {
+  const t0 = performance.now();
+  return timed(await route(request), t0);
+}
+
+async function route(request: NextRequest): Promise<Response> {
   const { pathname } = request.nextUrl;
   if (pathname.startsWith(`${SURVEY_PATH}/`)) {
     const res = (await surveyGate(request, { store: proxyRateLimitStore })) ?? NextResponse.next();
@@ -25,12 +43,12 @@ export async function proxy(request: NextRequest) {
     if (isValueSurveyPath(pathname)) res.headers.set("x-robots-tag", VALUE_SURVEY_ROBOTS);
     return res;
   }
-  if (pathname === LOGIN_PATH || pathname.startsWith(`${LOGIN_PATH}/`)) return NextResponse.next();
+  if (pathname === LOGIN_PATH || pathname.startsWith(`${LOGIN_PATH}/`)) return next(request);
   const session = request.cookies.get(SESSION_COOKIE)?.value;
   if (session) {
     // hotfix login 2: la cookie se renueva con cada visita (mismo valor y atributos, access.sessionDays desde ahora); la
     // sesión en la base la renueva requireUser(). Si la sesión ya no vale, requireUser lleva a la entrada igual.
-    const res = NextResponse.next();
+    const res = next(request);
     const c = sessionCookie({ cookieValue: session, expiresAt: new Date(Date.now() + sessionTtlMs()) });
     res.cookies.set(c.name, c.value, c.options);
     return res;

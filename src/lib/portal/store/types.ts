@@ -752,6 +752,8 @@ export interface UserRepo {
   useLoginTokenIntoSession(tokenHash: string, now: Date, session: { id: string; expiresAt: Date }): Promise<number | null>;
   /** null si no existe o venció. */
   getSession(id: string, now: Date): Promise<PortalSession | null>;
+  /** Corrida R: la sesión vigente y su usuario en una sola lectura (cada navegación del portal la paga). */
+  getSessionWithUser(id: string, now: Date): Promise<{ session: PortalSession; user: PortalUser | null } | null>;
   /** Hotfix login 2: alarga la sesión hasta `expiresAt` (con el uso; nunca la acorta). */
   renewSession(id: string, expiresAt: Date): Promise<void>;
   deleteSession(id: string): Promise<void>;

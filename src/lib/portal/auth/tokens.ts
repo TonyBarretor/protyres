@@ -200,9 +200,10 @@ export const SESSION_RENEW_STEP_MS = 60 * 60 * 1000;
 export async function getSessionUser(store: PortalStore, cookieValue: string | null | undefined, opts: AuthOptions & { renew?: boolean; ttlMs?: number } = {}): Promise<PortalUser | null> {
   if (!cookieValue) return null;
   const now = opts.now ?? new Date();
-  const session = await store.getSession(sha256(cookieValue), now);
-  if (!session) return null;
-  const user = await store.getUser(session.userId);
+  // corrida R: sesión y usuario en una sola consulta (antes dos en serie en cada navegación)
+  const found = await store.getSessionWithUser(sha256(cookieValue), now);
+  if (!found) return null;
+  const { session, user } = found;
   if (!user || !user.activo) return null;
   if (opts.renew) {
     const expiresAt = new Date(now.getTime() + (opts.ttlMs ?? sessionTtlMs()));

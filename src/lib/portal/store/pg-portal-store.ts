@@ -2082,6 +2082,16 @@ export class PgPortalStore implements PortalStore {
     return r ? toSession(r) : null;
   }
 
+  async getSessionWithUser(id: string, now: Date): Promise<{ session: PortalSession; user: PortalUser | null } | null> {
+    const [r] = await this.sql`
+      select s.id as s_id, s.user_id as s_user_id, s.expires_at as s_expires_at, s.created_at as s_created_at, u.*
+      from portal_sessions s left join users u on u.id = s.user_id
+      where s.id = ${id} and s.expires_at > ${now}`;
+    if (!r) return null;
+    const session = toSession({ id: r.s_id, user_id: r.s_user_id, expires_at: r.s_expires_at, created_at: r.s_created_at });
+    return { session, user: r.id === null || r.id === undefined ? null : toUser(r) };
+  }
+
   async renewSession(id: string, expiresAt: Date): Promise<void> {
     await this.sql`update portal_sessions set expires_at = ${expiresAt} where id = ${id} and expires_at < ${expiresAt}`;
   }

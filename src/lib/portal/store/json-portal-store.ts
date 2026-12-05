@@ -1876,6 +1876,11 @@ export class JsonPortalStore implements PortalStore {
     return copy(s);
   }
 
+  async getSessionWithUser(id: string, now: Date): Promise<{ session: PortalSession; user: PortalUser | null } | null> {
+    const session = await this.getSession(id, now);
+    return session ? { session, user: await this.getUser(session.userId) } : null;
+  }
+
   async renewSession(id: string, expiresAt: Date): Promise<void> {
     const s = this.sessions.get(id);
     if (!s || s.expiresAt.getTime() >= expiresAt.getTime()) return;

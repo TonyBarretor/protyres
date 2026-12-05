@@ -10,3 +10,5 @@ clientdata/
 out/
 _to_delete/
 scratch/
+.env
+.env.*
