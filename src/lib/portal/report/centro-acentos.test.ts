@@ -15,3 +15,15 @@ describe("lugar propuesto por el modelo", () => {
     });
   });
 });
+
+describe("lugar partido por el modelo", () => {
+  it("una «referencia» que es el comienzo de la dirección se une a la dirección (guion de Frank, modelo real)", () => {
+    expect(validarLugar({ tipo: "patio", direccion: "Panamericana Sur km 38", distrito: "Lurín", referencia: "Antigua Panamericana Sur", esCentro: true }, TEXTO)).toMatchObject({
+      direccion: "Antigua Panamericana Sur km 38",
+      referencia: null,
+    });
+    // una referencia de verdad se queda como referencia
+    const dicho = `${TEXTO}, frente al grifo`;
+    expect(validarLugar({ tipo: "patio", direccion: "Antigua Panamericana Sur km 38", referencia: "frente al grifo" }, dicho)).toMatchObject({ referencia: "Frente al grifo" });
+  });
+});

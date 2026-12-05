@@ -201,9 +201,30 @@ export function comoEnElTexto(s: string, text: string): string {
   });
 }
 
+/**
+ * El modelo a veces parte la dirección y deja el comienzo como "referencia" ("Antigua Panamericana Sur" + "Panamericana
+ * Sur km 38"). Si la referencia no parece una referencia (frente a, portón…) y termina con lo que empieza la dirección,
+ * se unen sin repetir ("Antigua Panamericana Sur km 38"). null si no aplica.
+ */
+export function unirDireccionPartida(direccion: string, referencia: string): string | null {
+  if (REFERENCIA_RE.test(fold(referencia))) return null;
+  const ref = referencia.trim().split(/\s+/);
+  const dir = direccion.trim().split(/\s+/);
+  for (let n = Math.min(ref.length, dir.length); n >= 2; n--) {
+    const tail = ref.slice(-n).map(fold).join(" ");
+    const head = dir.slice(0, n).map(fold).join(" ");
+    if (tail === head) return [...ref, ...dir.slice(n)].join(" ");
+  }
+  return null;
+}
+
 /** Lo que el modelo propuso del lugar, validado contra el texto (direcciones inventadas fuera). null si no queda nada. */
 export function validarLugar(l: Partial<LugarReporte> | null | undefined, text: string): LugarReporte | null {
   if (!l) return null;
+  if (l.direccion && l.referencia) {
+    const unida = unirDireccionPartida(l.direccion, l.referencia);
+    if (unida && dichoEnTexto(unida.replace(/\bkm\b/gi, "kilometro"), text.replace(/\bkm\b/gi, "kilometro"), 0.8)) l = { ...l, direccion: unida, referencia: null };
+  }
   const direccion = l.direccion && dichoEnTexto(l.direccion.replace(/\bkm\b/gi, "kilometro"), text.replace(/\bkm\b/gi, "kilometro")) ? comoEnElTexto(limpiarDireccion(l.direccion), text) : null;
   const distrito = l.distrito && dichoEnTexto(l.distrito, text, 1) ? comoEnElTexto(distritoConocido(l.distrito) ?? cap(l.distrito.trim()), text) : null;
   const referencia = l.referencia && dichoEnTexto(l.referencia, text) ? comoEnElTexto(cap(l.referencia.trim()), text) : null;
