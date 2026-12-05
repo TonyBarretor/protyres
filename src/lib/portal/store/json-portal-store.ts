@@ -1748,6 +1748,15 @@ export class JsonPortalStore implements PortalStore {
     return latestPerPregunta(rows).sort((a, b) => a.companyId - b.companyId || a.preguntaId - b.preguntaId).map(copyRespuesta);
   }
 
+  async getCompaniesByIds(ids: number[]): Promise<Company[]> {
+    const out: Company[] = [];
+    for (const id of new Set(ids)) {
+      const c = this.companies.get(id);
+      if (c) out.push(copy(c));
+    }
+    return out;
+  }
+
 
   // ── usuarios y sesiones ──
 

@@ -1905,6 +1905,13 @@ export class PgPortalStore implements PortalStore {
     }
   }
 
+  async getCompaniesByIds(ids: number[]): Promise<Company[]> {
+    const list = [...new Set(ids.filter((id) => Number.isSafeInteger(id)))];
+    if (!list.length) return [];
+    const rows = await this.sql`select * from companies where id = any(${this.sql.array(list)}::int[])`;
+    return rows.map(toCompany);
+  }
+
 
   async deleteDemoSales(): Promise<number> {
     const r = await this.sql`delete from sales where is_demo = true`;

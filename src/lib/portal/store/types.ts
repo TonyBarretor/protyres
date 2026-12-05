@@ -1008,6 +1008,8 @@ export interface SondeoRepo {
   listSondeoRespuestas(companyId: number, opts?: { historial?: boolean }): Promise<SondeoRespuesta[]>;
   /** Respuestas vigentes de varias empresas (sin `companyIds`: todas). */
   listSondeoRespuestasFor(companyIds?: number[]): Promise<SondeoRespuesta[]>;
+  /** Las empresas de esos ids que existen (una consulta; sin orden garantizado). La usa la oportunidad sugerida ("ya le ganamos clientes"). */
+  getCompaniesByIds(ids: number[]): Promise<Company[]>;
 }
 
 export interface Opportunity {

@@ -116,6 +116,8 @@ async function scenario(s: PortalStore, trace: (label: string, v: unknown) => vo
   trace("respuestas.for", await s.listSondeoRespuestasFor([A, B]));
   trace("respuestas.for.all", await s.listSondeoRespuestasFor());
   trace("respuestas.for.empty", await s.listSondeoRespuestasFor([]));
+  trace("companies.byIds", (await s.getCompaniesByIds([B, A, A, 999999])).map((c) => [c.id === A ? "A" : "B", c.ruc, c.razonSocial]).sort());
+  trace("companies.byIds.empty", await s.getCompaniesByIds([]));
 }
 
 describe("corrida P: lugares, personas, tipo de cliente y sondeo (JSON = Postgres)", () => {

@@ -76,7 +76,9 @@ describe("ficha: dirección", () => {
     expect(t).toContain("Según SUNAT al 23/11/2026");
     expect(t).toContain("El domicilio fiscal puede no ser donde opera la flota");
     expect(t).toContain("Cómo llegar");
-    expect(t).toContain("Agregar dirección de operación");
+    // corrida P: "Agregar dirección de operación" se reemplazó por los lugares (agregar desde SUNAT, escrito o "Estoy aquí")
+    expect(t).not.toContain("Agregar dirección de operación");
+    expect(t).toContain("Agregar lugar");
     expect(t).toContain("Ver 15 locales anexos (12 en Lima y Callao)");
     // los de Lima antes que los de Arequipa; 12 a la vista y «Ver todos»
     expect(t).toContain("En Lima y Callao, donde está su flota Jr. Lima 0");
@@ -102,7 +104,10 @@ describe("ficha: dirección", () => {
     const t = text(renderToStaticMarkup(await Page({ params: Promise.resolve({ id: String(ids[6]) }), searchParams: sp() })));
     expect(t).toContain("Av. Primavera 500, Surco (patio) Dirección de operación (la escribió Frank)");
     expect(t).toContain("Domicilio fiscal Jr. Monterrosa 271, Santiago de Surco, Lima");
-    expect(t).toContain("Editar dirección de operación");
+    // corrida P: la dirección de operación es un lugar y se edita en "Centro de compra y lugares"
+    expect(t).not.toContain("Editar dirección de operación");
+    expect(t).toContain("Av. Primavera 500, Surco (patio) origen: la dirección de operación de antes");
+    expect(t).toContain("Editar lugar");
     expect(t.indexOf("Av. Primavera 500")).toBeLessThan(t.indexOf("Jr. Monterrosa 271"));
   });
 });

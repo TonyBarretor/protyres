@@ -7,6 +7,11 @@
  * Corrida K: bloque "Match con tu stock" (MatchBlock).
  * Corrida L: bloque "Dirección" arriba (operación > domicilio fiscal de SUNAT, Cómo llegar, copiar, aviso de SUNAT,
  * "Agregar / Editar dirección de operación" y los locales anexos desplegables; ?locales=todos los lista todos).
+ * Corrida P: pasos 1 y 2 de la venta. Etiqueta de avance y tipo de cliente arriba; bloques "Centro de compra y lugares"
+ * (reemplaza a "Agregar / Editar dirección de operación": esa dirección ya es un lugar), "Personas" (los contactos con su
+ * lugar, papel en la compra y decisor principal), "Sondeo" y "Oportunidad sugerida". Lugares, personas y sondeo de una
+ * empresa de otro vendedor no se muestran a un vendedor (canSeeCentro). Con un centro de compra principal, la línea de
+ * dirección es la suya y "Cómo llegar" va a su punto exacto.
  */
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -15,13 +20,12 @@ import { requireUser } from "@/lib/portal/auth/session";
 import { STAGES, stageLabel } from "@/lib/portal/stages";
 import { getPortalStore } from "@/lib/portal/store";
 import { defaultSince } from "@/lib/portal/store/shared";
-import type { Contact } from "@/lib/portal/store/types";
 import { groupByBrand, yearRange } from "@/lib/portal/ui/fleet";
 import { TEMPERATURAS, confianzaLabel, fmtInt, fmtMoney, rolLabel, sectorLabel } from "@/lib/portal/ui/labels";
 import { canAssignSelf, canEditOpportunity, canReassign } from "@/lib/portal/ui/permissions";
 import { canEditManualFleet } from "@/lib/portal/ui/empresa-nueva";
 import { formatLimaDateTime, toLimaLocalInput } from "@/lib/portal/ui/time";
-import { addContact, assignCompany, deleteContact, moveOpportunityStage, releaseCompany, setNextAction, setTemperatura, updateContact } from "../../actions";
+import { assignCompany, moveOpportunityStage, releaseCompany, setNextAction, setTemperatura } from "../../actions";
 import { DemoTag, Flash, InferidaTag, MANUAL_LEGEND, ManualTag, MTC_LEGEND, MtcTag, TempChip } from "../../_components/bits";
 import { CreditBlock } from "../../_components/CreditBlock";
 import { loadSalesHistory, SalesHistory } from "./SalesHistory";
@@ -30,9 +34,14 @@ import { loadValueSurveyBlock, ValueSurveyBlock } from "./ValueSurveyBlock";
 import { WhyLevel } from "./WhyLevel";
 import { loadMatchBlock, MatchBlock } from "./MatchBlock";
 import { loadPortalConfig } from "@/lib/portal/config";
-import { canEditDireccion } from "@/lib/portal/match/company";
-import { canUseMatch } from "@/lib/portal/ui/match";
 import { direccionAutor, direccionUi, localesUi } from "@/lib/portal/ui/direccion";
+import { direccionConCentro, esActividadDelCentro } from "@/lib/portal/ui/centro";
+import { ownStockSource } from "@/lib/store/own-stock";
+import { loadCentroFicha } from "./centro-data";
+import { AvanceTag, LugaresBlock, TipoClienteBlock } from "./CentroBlock";
+import { PersonasBlock } from "./PersonasBlock";
+import { SondeoBlock } from "./SondeoBlock";
+import { OportunidadBlock } from "./OportunidadBlock";
 import { DireccionFicha } from "../../_components/Direccion";
 import { addManualVehicleAction, removeManualVehicleAction } from "./vehicle-actions";
 
@@ -46,33 +55,6 @@ export async function generateMetadata({ params }: Props) {
   return { title: `${company?.razonSocial ?? "Empresa"} · Portal 360 Tyres` };
 }
 
-function ContactFields({ c }: { c?: Contact }) {
-  return (
-    <div className="pt-form-grid">
-      <label className="pt-field">
-        Nombre *
-        <input type="text" name="nombre" required maxLength={120} defaultValue={c?.nombre ?? ""} />
-      </label>
-      <label className="pt-field">
-        Cargo
-        <input type="text" name="cargo" maxLength={120} defaultValue={c?.cargo ?? ""} />
-      </label>
-      <label className="pt-field">
-        Teléfono
-        <input type="tel" name="telefono" maxLength={40} defaultValue={c?.telefono ?? ""} />
-      </label>
-      <label className="pt-field">
-        Email
-        <input type="email" name="email" maxLength={160} defaultValue={c?.email ?? ""} />
-      </label>
-      <label className="pt-field" style={{ gridColumn: "1 / -1" }}>
-        Notas
-        <textarea name="notas" maxLength={500} defaultValue={c?.notas ?? ""} />
-      </label>
-    </div>
-  );
-}
-
 export default async function EmpresaPage({ params, searchParams }: Props) {
   const user = await requireUser();
   const id = Number.parseInt((await params).id, 10);
@@ -82,10 +64,9 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
   if (!company) notFound();
   const sp = await searchParams;
 
-  const [fleet, manualFleet, contacts, recentActivities, opp, users, part, sunat, sunatLocales] = await Promise.all([
+  const [fleet, manualFleet, recentActivities, opp, users, part, sunat, sunatLocales] = await Promise.all([
     store.fleetByBrand(id),
     store.listManualVehicles(id),
-    store.listContacts(id),
     // corrida L: más que las 30 que se muestran, para saber quién escribió la dirección de operación
     store.listActivities({ companyId: id, limit: company.direccion ? 200 : 30 }),
     store.getOpenOpportunity(id),
@@ -94,10 +75,16 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
     store.getSunat(company.ruc),
     store.listSunatLocales(company.ruc),
   ]);
-  const activities = recentActivities.slice(0, 30);
+
   const history = opp ? await store.stageHistory(opp.id) : [];
   const sales = await loadSalesHistory(store, company, user, sp);
   const match = await loadMatchBlock(store, user, company);
+  const todosLocales = str(sp.locales) === "todos";
+  const locales = sunatLocales.length ? localesUi(sunatLocales, company.departamento, { todos: todosLocales }) : null;
+  // corrida P: lugares, personas, sondeo y oportunidad (nada de eso si es de otro vendedor)
+  const centro = await loadCentroFicha(store, user, company, { flota: fleet, sunat, locales, users }, { prices: ownStockSource() });
+  // corrida P: las notas de lugares y personas de una empresa de otro vendedor tampoco se ven en la actividad
+  const activities = recentActivities.filter((a) => centro.visible || !esActividadDelCentro(a)).slice(0, 30);
   const brands = groupByBrand(fleet);
   const participacion = part[company.ruc] ?? { cantidad: 0, demo: false };
   const userName = (uid: number | null) => (uid === null ? "—" : (users.find((u) => u.id === uid)?.nombre ?? `#${uid}`));
@@ -112,10 +99,11 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
   const canFleet = canEditManualFleet(user, company);
   const sourceTag = manual ? <ManualTag /> : <MtcTag />;
   // corrida L: dirección (operación > fiscal) y locales anexos (los del departamento de la flota primero)
-  const dir = direccionUi(company, sunat, loadPortalConfig().sunat, { autor: company.direccion ? direccionAutor(recentActivities, users) : null });
-  const todosLocales = str(sp.locales) === "todos";
-  const locales = sunatLocales.length ? localesUi(sunatLocales, company.departamento, { todos: todosLocales }) : null;
-  const canDir = canUseMatch(user) && canEditDireccion(user, company);
+  const dir = direccionConCentro(
+    direccionUi(company, sunat, loadPortalConfig().sunat, { autor: company.direccion ? direccionAutor(recentActivities, users) : null }),
+    centro.centro?.centro ?? null,
+    sunat,
+  );
 
   return (
     <div className="pt-stack">
@@ -127,8 +115,10 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
           <div>
             <h1>{company.razonSocial}</h1>
             <div className="pt-muted pt-small pt-mono">
-              RUC {company.ruc} · {sectorLabel(company.sector)} · {company.departamento ?? "—"} {company.esCliente && <span className="pt-tag pt-tag-client">cliente</span>} {manual && <ManualTag />}
+              RUC {company.ruc} · {sectorLabel(company.sector)} · {company.departamento ?? "—"} {company.esCliente && <span className="pt-tag pt-tag-client">cliente</span>} {manual && <ManualTag />}{" "}
+              {centro.centro && <AvanceTag avance={centro.centro.avance} />}
             </div>
+            <TipoClienteBlock companyId={company.id} tipo={centro.tipo} canEdit={centro.canTipo} />
           </div>
           <div className="pt-row">
             <TempChip t={company.temperatura} />
@@ -147,7 +137,7 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
       <DireccionFicha
         d={dir}
         locales={locales}
-        edit={canDir ? { companyId: company.id, actual: company.direccion ?? null, back: `${back}#direccion` } : null}
+        edit={null}
         todosHref={`${back}?locales=todos#locales`}
         abierto={todosLocales}
       />
@@ -181,6 +171,11 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
 
       <div className="pt-ficha">
         <div className="pt-stack">
+          {/* corrida P: paso 1 (dónde y quién) y paso 2 (sondeo y oportunidad) */}
+          <LugaresBlock data={centro} companyId={company.id} />
+          <PersonasBlock data={centro} companyId={company.id} />
+          <SondeoBlock data={centro} companyId={company.id} />
+          <OportunidadBlock data={centro} user={user} company={company} />
           <WhyLevel company={company} />
           {/* corrida K: productos prioritarios que le sirven (Match Venta) */}
           <MatchBlock data={match} user={user} company={company} sunat={sunat} />
@@ -322,69 +317,6 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
           )}
 
           <SalesHistory company={company} data={sales} />
-
-          <section className="pt-card" aria-labelledby="contactos-title">
-            <div className="pt-section-head">
-              <h2 id="contactos-title">Contactos</h2>
-              {!canEdit && <span className="pt-muted pt-small">Solo el dueño puede editar</span>}
-            </div>
-            {contacts.length === 0 ? (
-              <p className="pt-muted">Sin contactos.</p>
-            ) : (
-              <ul className="pt-list">
-                {contacts.map((c) => (
-                  <li key={c.id}>
-                    <strong>{c.nombre}</strong>
-                    {c.cargo && <span className="pt-muted"> · {c.cargo}</span>}
-                    <div className="pt-small">
-                      {c.telefono && <a href={`tel:${c.telefono}`}>{c.telefono}</a>}
-                      {c.telefono && c.email && " · "}
-                      {c.email && <a href={`mailto:${c.email}`}>{c.email}</a>}
-                    </div>
-                    {c.notas && <div className="pt-small pt-muted">{c.notas}</div>}
-                    {canEdit && (
-                      <details style={{ marginTop: "0.4rem" }}>
-                        <summary className="pt-small">Editar</summary>
-                        <form action={updateContact} className="pt-stack" style={{ marginTop: "0.5rem", gap: "0.5rem" }}>
-                          <input type="hidden" name="companyId" value={company.id} />
-                          <input type="hidden" name="contactId" value={c.id} />
-                          <ContactFields c={c} />
-                          <div className="pt-row">
-                            <button className="pt-btn pt-btn-sm pt-btn-dark" type="submit">
-                              Guardar
-                            </button>
-                          </div>
-                        </form>
-                        <form action={deleteContact} style={{ marginTop: "0.4rem" }}>
-                          <input type="hidden" name="companyId" value={company.id} />
-                          <input type="hidden" name="contactId" value={c.id} />
-                          <button className="pt-btn pt-btn-sm pt-btn-danger" type="submit">
-                            Eliminar contacto
-                          </button>
-                        </form>
-                      </details>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {canEdit && (
-              <details style={{ marginTop: "0.8rem" }} open={contacts.length === 0}>
-                <summary>
-                  <strong>Agregar contacto</strong>
-                </summary>
-                <form action={addContact} className="pt-stack" style={{ marginTop: "0.5rem", gap: "0.5rem" }}>
-                  <input type="hidden" name="companyId" value={company.id} />
-                  <ContactFields />
-                  <div className="pt-row">
-                    <button className="pt-btn pt-btn-primary" type="submit">
-                      Agregar
-                    </button>
-                  </div>
-                </form>
-              </details>
-            )}
-          </section>
 
           <SurveyBlock company={company} user={user} searchParams={sp} />
           <ValueSurveyBlock data={await loadValueSurveyBlock(store, company, user)} />
