@@ -353,6 +353,8 @@ export async function correctReport(current: ExtractedReport, correction: string
 
 const SENT_QUOTE = /\bcotizacion\s+enviada|\b(?:le|les)\s+(?:mande|envie|pase)\s+(?:la\s+)?cotizacion|\b(?:mande|envie)\s+(?:la\s+)?cotizacion/;
 const VISIT_ACTION = /\b(visit|cita|reunion|pasar|volver|regresar|ir\b)/;
+const ACCION_FUTURA =
+  /\b(?:proxim[oa]|quedamos|quede|qued[oó]|volver|vuelvo|volvemos|llamar|llamo|llamarle|visitar|visito|cotizar|cotizo|enviar|envio|mandar|mando|mandarle|pasar|paso|seguimiento|pendiente|hay que|tengo que|debo|manana|lunes|martes|miercoles|jueves|viernes|sabado|semana|mes|luego|despues)\b/;
 
 /**
  * Lo que el modelo hace mal y las reglas bien (medido con los audios): las fechas relativas ("el martes", "pasado
@@ -366,6 +368,9 @@ export function reconcile(r: ExtractedReport, text: string, ctx: ExtractContext)
   const out: ExtractedReport = { ...r, interes: { ...r.interes } };
   if (rules.ocurrioEn) out.ocurrioEn = rules.ocurrioEn;
   if (rules.proximaAccion?.fecha) out.proximaAccion = { texto: r.proximaAccion?.texto ?? rules.proximaAccion.texto, fecha: rules.proximaAccion.fecha };
+  // guion de Frank con el modelo real (05/12): una próxima acción sin fecha que no se dijo (ninguna palabra de algo por
+  // hacer) no se propone; si no, el bot preguntaba "¿Para cuándo es…?" por algo que el vendedor no dijo
+  if (out.proximaAccion && !out.proximaAccion.fecha && !rules.proximaAccion && !ACCION_FUTURA.test(t)) out.proximaAccion = null;
   if (out.etapaSugerida === "cotizacion_enviada" && !SENT_QUOTE.test(t)) out.etapaSugerida = rules.etapaSugerida === "cotizacion_enviada" ? null : rules.etapaSugerida;
   if (out.etapaSugerida === "cita_agendada" && !(out.proximaAccion && VISIT_ACTION.test(fold(out.proximaAccion.texto)))) {
     out.etapaSugerida = rules.etapaSugerida === "cita_agendada" ? null : rules.etapaSugerida;
