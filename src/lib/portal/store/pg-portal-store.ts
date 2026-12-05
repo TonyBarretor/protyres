@@ -1743,6 +1743,28 @@ export class PgPortalStore implements PortalStore {
     return r ? toPlace(r) : null;
   }
 
+  async mergePlaces(keepId: number, dropId: number): Promise<CompanyPlace | null> {
+    if (keepId === dropId) return null;
+    return this.sql.begin(async (tx) => {
+      const rows = await tx`select * from company_places where id in (${keepId}, ${dropId}) for update`;
+      const keep = rows.find((r) => Number(r.id) === keepId);
+      const drop = rows.find((r) => Number(r.id) === dropId);
+      if (!keep || !drop || Number(keep.company_id) !== Number(drop.company_id)) return null;
+      const k = toPlace(keep);
+      const d = toPlace(drop);
+      await tx`update contacts set lugar_id = ${keepId}, updated_at = now() where lugar_id = ${dropId}`;
+      await tx`delete from company_places where id = ${dropId}`;
+      const visitado = d.visitadoAt && (!k.visitadoAt || d.visitadoAt > k.visitadoAt) ? d.visitadoAt : k.visitadoAt;
+      const [r] = await tx`
+        update company_places set es_centro = ${k.esCentro || d.esCentro}, visitado_at = ${visitado}, updated_at = now()
+        where id = ${keepId} returning *`;
+      let p = toPlace(r);
+      if (d.centroPrincipal) p = (await this.setCentroPrincipalTx(tx, p.companyId, keepId)) ?? p;
+      else if (p.centroPrincipal) await this.mirrorCentroTx(tx, p.companyId, p);
+      return p;
+    }) as Promise<CompanyPlace | null>;
+  }
+
   async centroResumen(companyIds?: number[]): Promise<CentroResumen[]> {
     if (companyIds && !companyIds.length) return [];
     const sql = this.sql;
@@ -2128,6 +2150,23 @@ export class PgPortalStore implements PortalStore {
       ? await this.sql`update contacts set ${this.sql(cols)}, updated_at = now() where id = ${id} returning *`
       : await this.sql`update contacts set updated_at = now() where id = ${id} returning *`;
     return r ? toContact(r) : null;
+  }
+
+  async mergeContacts(keepId: number, dropId: number): Promise<Contact | null> {
+    if (keepId === dropId) return null;
+    return this.sql.begin(async (tx) => {
+      const rows = await tx`select id, company_id, papeles, decisor_principal from contacts where id in (${keepId}, ${dropId}) for update`;
+      const keep = rows.find((r) => Number(r.id) === keepId);
+      const drop = rows.find((r) => Number(r.id) === dropId);
+      if (!keep || !drop || Number(keep.company_id) !== Number(drop.company_id)) return null;
+      const papeles = normPapeles([...((keep.papeles as PapelCompra[] | null) ?? []), ...((drop.papeles as PapelCompra[] | null) ?? [])]);
+      await tx`update surveys set contact_id = ${keepId} where contact_id = ${dropId}`;
+      await tx`delete from contacts where id = ${dropId}`;
+      const [r] = await tx`
+        update contacts set papeles = ${tx.array(papeles)}::text[], decisor_principal = ${Boolean(keep.decisor_principal) || Boolean(drop.decisor_principal)}, updated_at = now()
+        where id = ${keepId} returning *`;
+      return toContact(r);
+    }) as Promise<Contact | null>;
   }
 
   async deleteContact(id: number): Promise<boolean> {

@@ -338,3 +338,60 @@ describe("privacidad entre vendedores", () => {
     expect((await ficha(B)).t).toContain("Patio de Otra 1");
   });
 });
+
+describe("personas y lugares repetidos en la ficha", () => {
+  async function fichaSp(id: number, sp: Record<string, string>): Promise<{ html: string; t: string }> {
+    const { default: Page } = await import("./page");
+    const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: String(id) }), searchParams: Promise.resolve(sp) }));
+    return { html, t: text(html) };
+  }
+
+  it("agregar una persona con el mismo celular la actualiza; si solo se parece, pregunta «¿Es la misma persona?» y respeta la respuesta", async () => {
+    user = frank;
+    const D = (await store.upsertCompanies([{ ruc: "20700000044", razonSocial: "REPETIDOS FICHA S.A.C.", sector: "carga", departamento: "LIMA", unidades: 10 }])).ids["20700000044"]!;
+    await store.setOwner(D, frank.id);
+    const { guardarPersonaAction } = await import("./centro-actions");
+    await act(guardarPersonaAction, { companyId: D, nombre: "Carlos Quispe", cargo: "jefe de flota", telefono: "987654321", papel: "influye" });
+    const r1 = await act(guardarPersonaAction, { companyId: D, nombre: "Carlos Quispe", cargo: "Jefe de mantenimiento", telefono: "987 654 321", papel: "usa" });
+    expect(r1).toContain("aviso=Carlos Quispe ya estaba: la actualicé (papeles sumados, cargo nuevo).");
+    expect(await store.listContacts(D)).toHaveLength(1);
+    // "Carlos" se parece: vuelve a la ficha con la pregunta y lo escrito
+    const r2 = await act(guardarPersonaAction, { companyId: D, nombre: "Carlos", cargo: "llantero", papel: "usa" });
+    const u = new URL(`https://x${r2}`);
+    expect(u.searchParams.get("duda")).toBe(String((await store.listContacts(D))[0].id));
+    const { t } = await fichaSp(D, { duda: u.searchParams.get("duda")!, dp: u.searchParams.get("dp")! });
+    expect(t).toContain("¿Es la misma persona? Escribiste Carlos (llantero) y ya está Carlos Quispe (Jefe de mantenimiento, 987654321).");
+    expect(t).toContain("Sí, es la misma");
+    expect(t).toContain("No, es otra persona");
+    expect(await act(guardarPersonaAction, { companyId: D, nombre: "Carlos", cargo: "llantero", papel: "usa", mismaPersona: "no" })).toContain("aviso=Persona guardada.");
+    expect((await store.listContacts(D)).map((c) => c.nombre)).toEqual(["Carlos Quispe", "Carlos"]);
+  });
+
+  it("aviso de repetidos con «Fusionar» (personas y lugares) y «Fusionar con…» en cada uno; fusionar no pierde datos", async () => {
+    user = frank;
+    const E = (await store.upsertCompanies([{ ruc: "20700000055", razonSocial: "FUSIONES FICHA S.A.C.", sector: "carga", departamento: "LIMA", unidades: 10 }])).ids["20700000055"]!;
+    await store.setOwner(E, frank.id);
+    const a = await store.addContact({ companyId: E, nombre: "Carlos Quispe", cargo: "jefe de flota", telefono: "987654321", papeles: ["influye"] });
+    const b = await store.addContact({ companyId: E, nombre: "Carlos Quispe", cargo: "Jefe de mantenimiento", telefono: "987654321", papeles: ["usa"] });
+    const op = await store.addPlace({ companyId: E, tipo: "otro", direccion: "Antigua Panamericana Sur km 38", origen: "operacion" });
+    const patio = await store.addPlace({ companyId: E, tipo: "patio", nombre: "Base Lurín", direccion: "Antigua Panamericana Sur km 38", distrito: "Lurín", origen: "ubicacion", lat: -12.27, lng: -76.87, esCentro: true });
+    const { t } = await ficha(E);
+    expect(t).toContain("Parece que hay personas repetidas: Carlos Quispe y Carlos Quispe parecen la misma persona (mismo celular). Fusionar");
+    expect(t).toContain("Parece que hay lugares repetidos: Patio · Base Lurín y Otro parecen el mismo lugar (misma dirección). Fusionar");
+    expect(t).toContain("Fusionar con (si es el mismo)");
+    const { fusionarPersonasAction, fusionarLugaresAction } = await import("./centro-actions");
+    expect(await act(fusionarPersonasAction, { companyId: E, keepId: a.id, dropId: b.id })).toContain("aviso=Personas unidas en Carlos Quispe.");
+    expect(await store.listContacts(E)).toEqual([expect.objectContaining({ papeles: ["influye", "usa"], telefono: "987654321" })]);
+    expect(await act(fusionarLugaresAction, { companyId: E, keepId: op.id, dropId: patio.id })).toContain("aviso=Lugares unidos.");
+    expect(await store.listPlaces(E)).toEqual([expect.objectContaining({ id: patio.id, centroPrincipal: true, tipo: "patio" })]);
+    const t2 = (await ficha(E)).t;
+    expect(t2).not.toContain("parecen la misma persona");
+    expect(t2).not.toContain("parecen el mismo lugar");
+    // otro vendedor no puede fusionar
+    user = otro;
+    const c = await store.addContact({ companyId: E, nombre: "X Y" });
+    const d = await store.addContact({ companyId: E, nombre: "X Y" });
+    expect(await act(fusionarPersonasAction, { companyId: E, keepId: c.id, dropId: d.id })).toContain("error=");
+    user = frank;
+  });
+});

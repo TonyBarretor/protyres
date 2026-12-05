@@ -787,7 +787,9 @@ export const STATEMENTS = [
   `insert into company_places (company_id, tipo, direccion, origen, created_at, updated_at)
     select c.id, 'otro', c.direccion, 'operacion', c.updated_at, c.updated_at from companies c
     where c.direccion is not null and btrim(c.direccion) <> ''
-      and not exists (select 1 from company_places p where p.company_id = c.id and p.origen = 'operacion')`,
+      and not exists (select 1 from company_places p where p.company_id = c.id and p.origen = 'operacion')
+      and not exists (select 1 from company_places p where p.company_id = c.id
+        and regexp_replace(lower(coalesce(p.direccion, '')), '[^a-z0-9]+', '', 'g') = regexp_replace(lower(c.direccion), '[^a-z0-9]+', '', 'g'))`,
   `alter table companies add column if not exists centro_lat double precision`,
   `alter table companies add column if not exists centro_lng double precision`,
   // Tipo de cliente confirmado (el sugerido se calcula; null = sin confirmar)

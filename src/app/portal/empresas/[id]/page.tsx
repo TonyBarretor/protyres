@@ -40,12 +40,30 @@ import { ownStockSource } from "@/lib/store/own-stock";
 import { loadCentroFicha } from "./centro-data";
 import { AvanceTag, LugaresBlock, TipoClienteBlock } from "./CentroBlock";
 import { PersonasBlock } from "./PersonasBlock";
+import type { PersonaDatos } from "./Fusionar";
+import { PAPELES_COMPRA } from "@/lib/portal/store/types";
 import { SondeoBlock } from "./SondeoBlock";
 import { OportunidadBlock } from "./OportunidadBlock";
 import { DireccionFicha } from "../../_components/Direccion";
 import { addManualVehicleAction, removeManualVehicleAction } from "./vehicle-actions";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
+
+/** Corrida P: "¿Es la misma persona?" (?duda=<id>&dp=<datos del formulario>), tras guardarPersonaAction. Los datos se vuelven a validar al enviar. */
+function dudaPersona(sp: Record<string, string | string[] | undefined>): { candidatoId: number; datos: PersonaDatos } | null {
+  const id = Number.parseInt(String(sp.duda ?? ""), 10);
+  if (!Number.isSafeInteger(id) || id <= 0 || typeof sp.dp !== "string") return null;
+  try {
+    const d = JSON.parse(sp.dp) as Partial<PersonaDatos>;
+    if (typeof d.nombre !== "string" || !d.nombre.trim()) return null;
+    const txt = (v: unknown) => (typeof v === "string" && v.trim() ? v.slice(0, 500) : null);
+    const papeles = Array.isArray(d.papeles) ? d.papeles.filter((p): p is PersonaDatos["papeles"][number] => (PAPELES_COMPRA as readonly string[]).includes(String(p))) : [];
+    const lugarId = typeof d.lugarId === "number" && Number.isSafeInteger(d.lugarId) ? d.lugarId : null;
+    return { candidatoId: id, datos: { nombre: d.nombre.slice(0, 120), cargo: txt(d.cargo), telefono: txt(d.telefono), email: txt(d.email), notas: txt(d.notas), lugarId, papeles, decisorPrincipal: d.decisorPrincipal === true } };
+  } catch {
+    return null;
+  }
+}
 
 const str = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
@@ -173,7 +191,7 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
         <div className="pt-stack">
           {/* corrida P: paso 1 (dónde y quién) y paso 2 (sondeo y oportunidad) */}
           <LugaresBlock data={centro} companyId={company.id} />
-          <PersonasBlock data={centro} companyId={company.id} />
+          <PersonasBlock data={centro} companyId={company.id} duda={dudaPersona(sp)} />
           <SondeoBlock data={centro} companyId={company.id} />
           <OportunidadBlock data={centro} user={user} company={company} />
           <WhyLevel company={company} />

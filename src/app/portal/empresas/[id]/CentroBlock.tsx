@@ -14,7 +14,9 @@ import { fmtInt } from "@/lib/portal/ui/labels";
 import { formatLimaDateTime } from "@/lib/portal/ui/time";
 import { CopyButton } from "../../match/client";
 import type { CentroFicha } from "./centro-data";
-import { agregarLugarAction, centroLugarAction, centroPrincipalAction, editarLugarAction, lugarSunatAction, tipoClienteAction, visitaLugarAction } from "./centro-actions";
+import { agregarLugarAction, centroLugarAction, centroPrincipalAction, editarLugarAction, fusionarLugaresAction, lugarSunatAction, tipoClienteAction, visitaLugarAction } from "./centro-actions";
+import { FusionarCon, RepetidosAviso } from "./Fusionar";
+import { lugaresRepetidos } from "@/lib/portal/centro/duplicados";
 import { EstoyAqui } from "./EstoyAqui";
 import "./centro.css";
 
@@ -116,7 +118,7 @@ function LugarFields({ p }: { p?: CompanyPlace }) {
   );
 }
 
-function Lugar({ p, companyId, canEdit }: { p: CompanyPlace; companyId: number; canEdit: boolean }) {
+function Lugar({ p, companyId, canEdit, otros }: { p: CompanyPlace; companyId: number; canEdit: boolean; otros: CompanyPlace[] }) {
   const mapa = lugarMapa(p);
   const dir = lugarDireccion(p);
   return (
@@ -186,6 +188,13 @@ function Lugar({ p, companyId, canEdit }: { p: CompanyPlace; companyId: number; 
               </button>
             </div>
           </form>
+          <FusionarCon
+            action={fusionarLugaresAction}
+            companyId={companyId}
+            keepId={p.id}
+            opciones={otros.map((o) => ({ id: o.id, label: [lugarTitulo(o), lugarDireccion(o)].filter(Boolean).join(" · ") }))}
+            ayuda="Une los dos en uno: queda el centro de compra, se completan los datos y las personas pasan al que queda."
+          />
         </details>
       )}
     </li>
@@ -211,12 +220,23 @@ export function LugaresBlock({ data, companyId }: { data: CentroFicha; companyId
             : "Falta identificar quién decide la compra."}
         </p>
       )}
+      {data.canEdit && (
+        <RepetidosAviso
+          pares={lugaresRepetidos(lugares).map(({ a, b, motivo }) => {
+            const [keep, drop] = b.centroPrincipal || (b.esCentro && !a.esCentro) ? [b, a] : [a, b];
+            return { keepId: keep.id, dropId: drop.id, texto: `${lugarTitulo(keep)} y ${lugarTitulo(drop)} parecen el mismo lugar (${motivo}).` };
+          })}
+          action={fusionarLugaresAction}
+          companyId={companyId}
+          que="lugares"
+        />
+      )}
       {lugares.length === 0 ? (
         <p className="pt-muted">Aún no hay lugares.{data.canEdit ? " Agrega la oficina o, mejor, el patio o taller donde están las unidades." : ""}</p>
       ) : (
         <ul className="pt-list">
           {lugares.map((p) => (
-            <Lugar key={p.id} p={p} companyId={companyId} canEdit={data.canEdit} />
+            <Lugar key={p.id} p={p} companyId={companyId} canEdit={data.canEdit} otros={lugares.filter((o) => o.id !== p.id)} />
           ))}
         </ul>
       )}

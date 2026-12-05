@@ -28,6 +28,8 @@ import { resolveCompany, shortName, splitCompany } from "../companies";
 import { transcribeVoice } from "../report";
 import { registerCompanyAction, registerPendingHandler, registerPortalCommand, replyButtons, replyList, type PortalContext } from "../registry";
 import { textSignals } from "../router";
+import { preguntarMismaPersona } from "../persona-duda";
+import { nombrePalabras } from "../../centro/duplicados";
 import { clearPending, pendingOf, recentCompanyOf, rememberCompany, setPending, type PendingStep, type ReportDraftStep } from "../state";
 
 export const NO_VER_CENTRO = "Esa empresa es de otro vendedor: no puedo mostrarte sus lugares ni sus personas.";
@@ -420,9 +422,11 @@ async function createDecisor(ctx: PortalContext, company: Company, text: string)
     return;
   }
   const papeles = [...new Set(["decide" as const, ...detectPapeles(p.cargo)])];
-  const r = await guardarPersona(ctx.store, ctx.user, { companyId: company.id, nombre: p.nombre, cargo: p.cargo, telefono: p.telefono, papeles, decisorPrincipal: true }, ctx.msg.type === "audio" ? "voz" : "whatsapp");
+  const input = { nombre: p.nombre, cargo: p.cargo, telefono: p.telefono, papeles, decisorPrincipal: true };
+  const r = await guardarPersona(ctx.store, ctx.user, { companyId: company.id, ...input }, ctx.msg.type === "audio" ? "voz" : "whatsapp");
   await clearPending(ctx.store, ctx.from);
-  await ctx.reply(r.ok ? `✔ *${r.value.nombre}* queda como decisor principal de *${shortName(company.razonSocial)}*.` : r.error);
+  if (!r.ok && r.duda) return preguntarMismaPersona(ctx, company.id, input, r.duda, ctx.msg.type === "audio");
+  await ctx.reply(r.ok ? `✔ *${r.value.nombre}* queda como decisor principal de *${shortName(company.razonSocial)}*${r.fusionado ? " (ya estaba: la actualicé)" : ""}.` : r.error);
 }
 
 async function startDecisor(ctx: PortalContext, company: Company, datos: string): Promise<void> {
@@ -438,7 +442,8 @@ async function startDecisor(ctx: PortalContext, company: Company, datos: string)
   const name = shortName(company.razonSocial);
   if (datos.trim()) {
     const p = parsePersonaLinea(datos);
-    const hit = v.personas.find((x) => foldText(x.nombre) === foldText(p.nombre)) ?? v.personas.find((x) => p.nombre.length >= 3 && foldText(x.nombre).split(" ").includes(foldText(p.nombre)));
+    // el mismo nombre: esa persona; uno solo parecido ("Carlos" / "Carlos Quispe") lo pregunta guardarPersona (¿Es la misma?)
+    const hit = v.personas.find((x) => nombrePalabras(x.nombre).join(" ") === nombrePalabras(p.nombre).join(" "));
     if (hit) {
       const r = await marcarDecisor(ctx.store, ctx.user, company.id, hit.id, ctx.msg.type === "audio" ? "voz" : "whatsapp");
       await ctx.reply(r.ok ? `✔ *${r.value.nombre}* queda como decisor principal de *${name}*.` : r.error);

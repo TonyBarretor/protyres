@@ -3,6 +3,7 @@
  * correo (ver mtc/ubicacion.ts): la dirección se escribe a mano ("Agregar dirección") y "Cómo llegar" abre mapas con la
  * dirección o, sin ella, una búsqueda por razón social + distrito/departamento (aproximada, y se dice).
  */
+import { buscarLugar } from "../centro/duplicados";
 import type { Company, PortalStore, PortalUser } from "../store/types";
 
 export const MAX_DIRECCION = 200;
@@ -28,7 +29,8 @@ export async function setCompanyDireccion(store: PortalStore, user: Pick<PortalU
   const lugares = await store.listPlaces(companyId);
   const op = lugares.find((p) => p.origen === "operacion");
   if (op) await store.updatePlace(op.id, { direccion: value });
-  else if (value) await store.addPlace({ companyId, tipo: "otro", direccion: value, origen: "operacion", createdBy: user.id });
+  // la misma dirección que un lugar que ya está (normalizada) no crea otro
+  else if (value && !buscarLugar(lugares, { direccion: value })) await store.addPlace({ companyId, tipo: "otro", direccion: value, origen: "operacion", createdBy: user.id });
   const centro = lugares.find((p) => p.centroPrincipal);
   const updated = centro && centro.id !== op?.id ? await store.getCompany(companyId) : await store.updateCompany(companyId, { direccion: value });
   if (!updated) return { ok: false, error: "No encuentro esa empresa." };

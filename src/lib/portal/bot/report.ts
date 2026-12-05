@@ -29,12 +29,13 @@ import type { MessageLogEntry } from "../../store/types";
 import { GraphWhatsAppClient, graphConfigFromEnv } from "../../whatsapp/client";
 import { applyCorrection, draftToRecords, formatDraftSummary, isConfirmation, isRejection, lugarLine, makeDraft, nextQuestion, type DraftField, type ReportDraft } from "../report/draft";
 import { mezclarPropuestas, sondeoByRules, sondeoText, validarItems, type PreguntaRef, type SondeoPropuesta } from "../report/sondeo-extract";
-import { agregarLugar, lugarDesdeSunat } from "../centro/service";
+import { agregarLugar, guardarPersona, lugarDesdeSunat } from "../centro/service";
+import { preguntarMismaPersona, type PersonaDudaStep } from "./persona-duda";
 import { foldText } from "../store/shared";
 import { ensureSondeoPreguntas, juegoDe } from "../sondeo/estado";
 import { guardarRespuestas } from "../sondeo/service";
 import { recalcMatchTrasSondeo } from "../match/recalc";
-import type { CompanyPlace, PlaceOrigen, SondeoPregunta } from "../store/types";
+import type { CompanyPlace, Contact, PlaceOrigen, SondeoPregunta } from "../store/types";
 import { extractReport, type ExtractContext, type LlmClient } from "../report/extract";
 import { displayName, matchCompanies, type CompanyRef } from "../report/match";
 import { canEditCompany } from "../auth/permissions";
@@ -484,22 +485,27 @@ async function saveFull(ctx: PortalContext, draft: ReportDraft, company: Company
     await markMatchVisitsReported(store, matchVisits, saved.id, now).catch(() => undefined);
     for (const v of matchVisits) lines.push(`• Visita de Match Venta: ${v.motivo ?? v.productCode}`);
   }
-  if (rec.newContact) {
-    // corrida P: quien ve las llantas queda en el lugar de las unidades
-    const lugarId = centro.lugarId && rec.newContact.papeles?.includes("usa") ? centro.lugarId : null;
-    const c = await store.addContact({ ...rec.newContact, ...(lugarId ? { lugarId } : {}) });
-    lines.push(`• Contacto nuevo: ${c.nombre}${c.cargo ? ` (${c.cargo})` : ""}${c.papeles?.length ? ` · ${c.papeles.map((p) => PAPEL_LABEL[p]).join(", ")}` : ""}${c.telefono ? ` · ${c.telefono}` : ""}`);
-  } else if (draft.contacto?.nombre && (draft.contacto.telefono || draft.contacto.papeles?.length)) {
-    // la persona ya estaba: se completa su celular y su papel (nunca se borra lo que tenía)
-    const prev = contacts.find((c) => foldText(c.nombre) === foldText(draft.contacto!.nombre!));
-    if (prev) {
-      const papeles = [...new Set([...(prev.papeles ?? []), ...validPapeles(draft.contacto.papeles)])];
-      const telefono = prev.telefono || draft.contacto.telefono || null;
-      if (telefono !== prev.telefono || papeles.length !== (prev.papeles ?? []).length) {
-        await store.updateContact(prev.id, { telefono, papeles });
-        lines.push(`• Contacto actualizado: ${prev.nombre}`);
-      }
-    }
+  // corrida P: la persona dicha se guarda sin repetir (mismo celular o nombre = la misma: se actualiza; si solo se parece, se
+  // pregunta "¿Es la misma persona?" después del resumen). Quien ve las llantas queda en el lugar de las unidades.
+  let dudaPersona: { input: PersonaDudaStep["input"]; candidato: Contact } | null = null;
+  const dicho = draft.contacto?.nombre?.trim();
+  if (dicho && (rec.newContact || draft.contacto?.telefono || draft.contacto?.papeles?.length)) {
+    const papelesDichos = rec.newContact?.papeles ?? validPapeles(draft.contacto?.papeles);
+    const lugarId = centro.lugarId && papelesDichos.includes("usa") ? centro.lugarId : null;
+    const input = {
+      nombre: dicho,
+      cargo: draft.contacto?.cargo ?? null,
+      telefono: draft.contacto?.telefono ?? null,
+      papeles: papelesDichos,
+      ...(lugarId ? { lugarId } : {}),
+    };
+    const r = await guardarPersona(store, user, { companyId: company.id, ...input }, draft.canal === "voz" ? "voz" : "whatsapp", { nota: false });
+    if (r.ok) {
+      const c = r.value;
+      const det = `${c.cargo ? ` (${c.cargo})` : ""}${c.papeles?.length ? ` · ${c.papeles.map((p) => PAPEL_LABEL[p]).join(", ")}` : ""}${c.telefono ? ` · ${c.telefono}` : ""}`;
+      lines.push(r.fusionado ? `• Contacto actualizado: ${c.nombre}${det}` : `• Contacto nuevo: ${c.nombre}${det}`);
+    } else if (r.duda) dudaPersona = { input, candidato: r.duda };
+    else lines.push(`⚠️ ${r.error}`);
   }
   lines.push(...(await saveSondeoPropuesto(ctx, draft, company)));
   if (draft.proximaAccion) {
@@ -511,6 +517,7 @@ async function saveFull(ctx: PortalContext, draft: ReportDraft, company: Company
   // una visita completa el paso 4 del proceso (línea de avance); una llamada o nota no completa ningún paso
   const progress = draft.tipo === "visita" ? await companyProgressLine(store, company, 4) : "";
   await ctx.reply(`✔ Guardado: ${tipo} — *${displayName(company.razonSocial)}* (${formatLimaDateTime(activity.occurredAt)}).${lines.length ? `\n${lines.join("\n")}` : ""}${progress ? `\n${progress}` : ""}`);
+  if (dudaPersona) await preguntarMismaPersona(ctx, company.id, dudaPersona.input, dudaPersona.candidato, draft.canal === "voz");
 }
 
 /**

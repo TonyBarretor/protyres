@@ -9,7 +9,9 @@ import { contactoPrincipal, lugarTitulo, PAPEL_ORDEN } from "@/lib/portal/ui/cen
 import { phoneLinks } from "@/lib/portal/ui/match";
 import { deleteContact } from "../../actions";
 import type { CentroFicha } from "./centro-data";
-import { decisorAction, guardarPersonaAction } from "./centro-actions";
+import { decisorAction, fusionarPersonasAction, guardarPersonaAction } from "./centro-actions";
+import { DudaPersona, FusionarCon, RepetidosAviso, type PersonaDatos } from "./Fusionar";
+import { personasRepetidas } from "@/lib/portal/centro/duplicados";
 import "./centro.css";
 
 function PersonaFields({ c, lugares }: { c?: Contact; lugares: CompanyPlace[] }) {
@@ -68,7 +70,7 @@ function PersonaFields({ c, lugares }: { c?: Contact; lugares: CompanyPlace[] })
   );
 }
 
-export function PersonasBlock({ data, companyId }: { data: CentroFicha; companyId: number }) {
+export function PersonasBlock({ data, companyId, duda }: { data: CentroFicha; companyId: number; duda?: { candidatoId: number; datos: PersonaDatos } | null }) {
   if (!data.visible) {
     return (
       <section className="pt-card" id="personas" aria-labelledby="contactos-title">
@@ -82,6 +84,14 @@ export function PersonasBlock({ data, companyId }: { data: CentroFicha; companyI
   const { personas, lugares } = c;
   const principal = contactoPrincipal(personas);
   const lugarDe = new Map(lugares.map((l) => [l.id, l]));
+  const candidato = duda ? personas.find((p) => p.id === duda.candidatoId) : undefined;
+  // queda la que es decisor principal, si alguna lo es
+  const repetidas = data.canEdit
+    ? personasRepetidas(personas).map(({ a, b, motivo }) => {
+        const [keep, drop] = b.decisorPrincipal && !a.decisorPrincipal ? [b, a] : [a, b];
+        return { keepId: keep.id, dropId: drop.id, texto: `${keep.nombre} y ${drop.nombre} parecen la misma persona (${motivo}).` };
+      })
+    : [];
   return (
     <section className="pt-card" id="personas" aria-labelledby="contactos-title">
       <div className="pt-section-head">
@@ -90,6 +100,8 @@ export function PersonasBlock({ data, companyId }: { data: CentroFicha; companyI
         </h2>
         {c.decisor ? <span className="pt-small">Decide: {c.decisor.nombre}</span> : <span className="pt-small pt-muted">Falta saber quién decide</span>}
       </div>
+      {data.canEdit && candidato && duda && <DudaPersona action={guardarPersonaAction} companyId={companyId} candidato={candidato} datos={duda.datos} />}
+      <RepetidosAviso pares={repetidas} action={fusionarPersonasAction} companyId={companyId} que="personas" />
       {principal && (
         <div className="pc-llamar">
           <a className="pt-btn pt-btn-primary" href={principal.tel}>
@@ -167,6 +179,13 @@ export function PersonasBlock({ data, companyId }: { data: CentroFicha; companyI
                         </button>
                       </div>
                     </form>
+                    <FusionarCon
+                      action={fusionarPersonasAction}
+                      companyId={companyId}
+                      keepId={p.id}
+                      opciones={personas.filter((x) => x.id !== p.id).map((x) => ({ id: x.id, label: [x.nombre, x.cargo, x.telefono].filter(Boolean).join(" · ") }))}
+                      ayuda="Une las dos en una: se suman los papeles, queda el cargo más reciente y no se pierde ningún dato."
+                    />
                     <form action={deleteContact} style={{ marginTop: "0.4rem" }}>
                       <input type="hidden" name="companyId" value={companyId} />
                       <input type="hidden" name="contactId" value={p.id} />

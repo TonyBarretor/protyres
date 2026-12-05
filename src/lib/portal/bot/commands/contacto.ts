@@ -8,6 +8,8 @@
  * es el nombre). Si falta el nombre se pregunta (paso contacto_nombre); si falta la empresa, también (contacto_empresa).
  */
 import { canEditCompany } from "../../auth/permissions";
+import { buscarPersona, unirPersona } from "../../centro/duplicados";
+import { preguntarMismaPersona } from "../persona-duda";
 import { detectCargo } from "../../report/extract";
 import type { Company } from "../../store/types";
 import { resolveCompany, shortName, splitCompany, unusedNote } from "../companies";
@@ -107,6 +109,16 @@ export function parseContactLoose(text: string): PartialContact {
 async function saveContact(ctx: PortalContext, company: Company, c: ContactData & { note?: string }): Promise<void> {
   if (!canEditCompany(ctx.user, company)) {
     await ctx.reply(`*${company.razonSocial}* no es tuya. Primero: *asignarme ${company.ruc}* (o pide al supervisor).`);
+    return;
+  }
+  // corrida P: mismo celular o mismo nombre en la empresa = la misma persona (se actualiza); si solo se parece, se pregunta
+  const igual = buscarPersona(await ctx.store.listContacts(company.id), { nombre: c.nombre, telefono: c.telefono });
+  if (igual?.tipo === "duda") return preguntarMismaPersona(ctx, company.id, { nombre: c.nombre, cargo: c.cargo, telefono: c.telefono, email: c.email }, igual.contact);
+  if (igual) {
+    const up = await ctx.store.updateContact(igual.contact.id, unirPersona(igual.contact, { nombre: c.nombre, cargo: c.cargo, telefono: c.telefono, email: c.email }));
+    await ctx.store.addActivity({ companyId: company.id, userId: ctx.user.id, tipo: "nota", texto: `Contacto actualizado (ya estaba, ${igual.motivo}): ${up?.nombre ?? c.nombre}.`, canal: "whatsapp", occurredAt: ctx.now, data: { evento: "persona", contactId: igual.contact.id, fusion: igual.motivo } });
+    const detail = [up?.cargo, up?.telefono, up?.email].filter(Boolean).join(" · ");
+    await ctx.reply(`✔ *${up?.nombre ?? c.nombre}* ya estaba en *${company.razonSocial}*: lo actualicé${detail ? ` (${detail})` : ""}.`);
     return;
   }
   const saved = await ctx.store.addContact({ companyId: company.id, nombre: c.nombre, cargo: c.cargo, telefono: c.telefono, email: c.email, createdBy: ctx.user.id });

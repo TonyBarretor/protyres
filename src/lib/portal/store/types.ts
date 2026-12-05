@@ -808,6 +808,11 @@ export interface ContactRepo {
   /** Corrida P: marca a una persona como decisor principal (y le añade el papel "decide"); quita la marca a las demás de su empresa. null: ninguna. */
   setDecisorPrincipal(companyId: number, contactId: number | null): Promise<Contact | null>;
   deleteContact(id: number): Promise<boolean>;
+  /**
+   * Corrida P: une la persona `dropId` en `keepId` (misma empresa): suma papeles y la marca de decisor principal, pasa sus
+   * encuestas a `keepId` y la borra. Los demás datos los une antes el servicio (centro/duplicados.ts). null si no se puede.
+   */
+  mergeContacts(keepId: number, dropId: number): Promise<Contact | null>;
 }
 
 // ── Corrida P: lugares de la empresa y centro de compra ──
@@ -901,6 +906,11 @@ export interface PlaceRepo {
   markPlaceVisited(placeId: number, at: Date): Promise<CompanyPlace | null>;
   /** Resumen del paso 1 de esas empresas (sin `companyIds`: todas las que tienen lugares o personas). */
   centroResumen(companyIds?: number[]): Promise<CentroResumen[]>;
+  /**
+   * Une el lugar `dropId` en `keepId` (misma empresa): las personas de ese lugar pasan a `keepId`, se conservan la marca
+   * de centro (y de principal) y la última visita, y se borra. Los demás datos los une antes el servicio. null si no se puede.
+   */
+  mergePlaces(keepId: number, dropId: number): Promise<CompanyPlace | null>;
   /**
    * Corrida P (gestión): empresas con dueño en una consulta (tablero de los pasos 1 y 2, exportación). Con `ownerUserId`,
    * solo las de ese usuario. Por id.

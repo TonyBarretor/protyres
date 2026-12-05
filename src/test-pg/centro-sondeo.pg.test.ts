@@ -76,6 +76,25 @@ async function scenario(s: PortalStore, trace: (label: string, v: unknown) => vo
   trace("decisor.ninguno", await s.setDecisorPrincipal(A, null));
   trace("contacts.sinPrincipal", await s.listContacts(A));
 
+  // ── fusionar duplicados ──
+  const dupA = await s.addContact({ companyId: A, nombre: "Pedro Duplicado", telefono: "987000333", papeles: ["usa"], lugarId: base.id });
+  const dupB = await s.addContact({ companyId: A, nombre: "Pedro Duplicado", telefono: "987000333", papeles: ["compra"] });
+  await s.setDecisorPrincipal(A, dupB.id);
+  const sv = await s.createSurvey({ companyId: A, contactId: dupB.id, tokenHash: "d".repeat(64), canal: "manual", expiresAt: new Date("2027-01-01T00:00:00Z") });
+  trace("merge.contacts", await s.mergeContacts(dupA.id, dupB.id));
+  trace("merge.contacts.survey", (await s.getSurvey(sv!.id))?.contactId);
+  trace("merge.contacts.otraEmpresa", await s.mergeContacts(dupA.id, (await s.addContact({ companyId: B, nombre: "Ajeno" })).id));
+  trace("merge.contacts.mismo", await s.mergeContacts(dupA.id, dupA.id));
+  trace("merge.contacts.after", await s.listContacts(A));
+  const dupPlace = await s.addPlace({ companyId: A, tipo: "otro", direccion: "Carretera Central km 5", origen: "operacion" });
+  await s.markPlaceVisited(dupPlace.id, at(50));
+  await s.updateContact(dupA.id, { lugarId: dupPlace.id });
+  trace("merge.places.principalCae", await s.mergePlaces(dupPlace.id, patio.id));
+  trace("merge.places.after", await s.listPlaces(A));
+  trace("merge.places.contact", (await s.getContact(dupA.id))?.lugarId);
+  trace("merge.places.company", await s.getCompany(A));
+  trace("merge.places.missing", await s.mergePlaces(dupPlace.id, 999_999));
+
   // ── tipo de cliente ──
   trace("tipo.set", await s.setTipoCliente(B, "revendedor", frank.id, at(20)));
   trace("tipo.clear", await s.setTipoCliente(A, null, frank.id, at(21)));
@@ -131,12 +150,19 @@ describe("corrida P: lugares, personas, tipo de cliente y sondeo (JSON = Postgre
     const s = PgPortalStore.connect(testDbUrl());
     const sql = postgres(testDbUrl(), { prepare: false, max: 1, onnotice: () => undefined });
     try {
-      const up = await s.upsertCompanies([{ ruc: "20400000011", razonSocial: "OPERACION SAC" }, { ruc: "20400000012", razonSocial: "SIN DIRECCION SAC" }]);
+      const up = await s.upsertCompanies([{ ruc: "20400000011", razonSocial: "OPERACION SAC" }, { ruc: "20400000012", razonSocial: "SIN DIRECCION SAC" }, { ruc: "20400000013", razonSocial: "YA TENIA EL LUGAR SAC" }]);
       await s.updateCompany(up.ids["20400000011"]!, { direccion: "Av. Argentina 2020, Callao" });
+      // ya tenía un lugar con esa dirección (escrita distinto): la migración no lo duplica
+      const ya = await s.addPlace({ companyId: up.ids["20400000013"]!, tipo: "patio", direccion: "AV. COLONIAL  1500", origen: "escrito", esCentro: true });
+      await s.updateCompany(up.ids["20400000013"]!, { direccion: "Av. Colonial 1500" });
+      expect((await s.getCompany(up.ids["20400000013"]!))?.direccion).toBe("Av. Colonial 1500");
       await applyMigrations(sql, () => undefined);
       await applyMigrations(sql, () => undefined);
       const places = await s.listPlacesFor();
-      expect(places.map((p) => [p.companyId, p.origen, p.direccion, p.esCentro])).toEqual([[up.ids["20400000011"], "operacion", "Av. Argentina 2020, Callao", false]]);
+      expect(places.map((p) => [p.companyId, p.origen, p.direccion, p.esCentro])).toEqual([
+        [up.ids["20400000011"], "operacion", "Av. Argentina 2020, Callao", false],
+        [up.ids["20400000013"], "escrito", ya.direccion, true],
+      ]);
       expect((await s.getCompany(up.ids["20400000011"]!))?.direccion).toBe("Av. Argentina 2020, Callao");
     } finally {
       await sql.end({ timeout: 5 });

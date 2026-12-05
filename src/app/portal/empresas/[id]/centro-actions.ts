@@ -8,7 +8,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/portal/auth/session";
-import { agregarLugar, editarLugar, guardarPersona, lugarDesdeSunat, marcarCentroPrincipal, marcarDecisor, registrarVisitaLugar, confirmarTipoCliente } from "@/lib/portal/centro/service";
+import { agregarLugar, editarLugar, fusionarLugares, fusionarPersonas, guardarPersona, lugarDesdeSunat, marcarCentroPrincipal, marcarDecisor, registrarVisitaLugar, confirmarTipoCliente } from "@/lib/portal/centro/service";
 import { parseTipoCliente } from "@/lib/portal/centro/tipo-cliente";
 import { getPortalStore } from "@/lib/portal/store";
 import { formId, formText } from "@/lib/portal/ui/labels";
@@ -40,7 +40,8 @@ export async function agregarLugarAction(formData: FormData): Promise<void> {
   if (!f.ok) volver(companyId, "error", f.error, "lugares");
   const principal = formText(formData, "principal", 3) === "1";
   const r = await agregarLugar(store, user, { companyId, ...f.data, origen: f.data.lat !== null ? "ubicacion" : "escrito", principal, esCentro: f.data.esCentro || principal });
-  await fin(store, companyId, r, r.ok && r.value.esCentro ? "Lugar guardado como centro de compra." : "Lugar guardado.", "lugares");
+  const aviso = r.ok && r.fusionado ? "Ese lugar ya estaba: lo completé con lo que escribiste." : r.ok && r.value.esCentro ? "Lugar guardado como centro de compra." : "Lugar guardado.";
+  await fin(store, companyId, r, aviso, r.ok ? `lugar-${r.value.id}` : "lugares");
 }
 
 /** Lugar desde SUNAT: el domicilio fiscal (sunat=fiscal) o un local anexo (sunat=<id>). */
@@ -105,10 +106,15 @@ export async function guardarPersonaAction(formData: FormData): Promise<void> {
   if (!f.ok) volver(companyId, "error", f.error, "personas");
   const contactId = formId(formData, "contactId");
   const before = contactId ? await store.getContact(contactId) : null;
-  const r = await guardarPersona(store, user, { companyId, contactId, ...f.data });
+  // respuesta a "¿Es la misma persona?": el id de la persona, o "no" (crear otra)
+  const misma = formText(formData, "mismaPersona", 12);
+  const mismaPersona = misma === "no" ? false : formId(formData, "mismaPersona") || undefined;
+  const r = await guardarPersona(store, user, { companyId, contactId, ...f.data, mismaPersona });
+  if (!r.ok && r.duda) redirect(`/portal/empresas/${companyId}?${new URLSearchParams({ duda: String(r.duda.id), dp: JSON.stringify(f.data) })}#personas`);
   // desmarcar "Es el decisor principal" al editar: la empresa queda sin decisor principal (el papel "Decide" se respeta)
   if (r.ok && before?.decisorPrincipal && before.companyId === companyId && !f.data.decisorPrincipal) await store.setDecisorPrincipal(companyId, null);
-  await fin(store, companyId, r, contactId ? "Persona actualizada." : "Persona guardada.", r.ok ? `persona-${r.value.id}` : "personas");
+  const aviso = contactId ? "Persona actualizada." : r.ok && r.fusionado ? `${r.value.nombre} ya estaba: la actualicé (papeles sumados, cargo nuevo).` : "Persona guardada.";
+  await fin(store, companyId, r, aviso, r.ok ? `persona-${r.value.id}` : "personas");
 }
 
 export async function decisorAction(formData: FormData): Promise<void> {
@@ -128,4 +134,24 @@ export async function tipoClienteAction(formData: FormData): Promise<void> {
   if (raw !== "sin_confirmar" && !tipo) volver(companyId, "error", "Elige un tipo de cliente.", "tipo-cliente");
   const r = await confirmarTipoCliente(store, user, companyId, tipo);
   await fin(store, companyId, r, tipo ? "Tipo de cliente guardado." : "Tipo de cliente sin confirmar (se muestra el sugerido).", "tipo-cliente");
+}
+
+/** "Fusionar": une dos personas repetidas (no se pierde nada: lo de la que se borra queda unido y en la actividad). */
+export async function fusionarPersonasAction(formData: FormData): Promise<void> {
+  const { user, store, companyId } = await ctx(formData);
+  const keepId = formId(formData, "keepId");
+  const dropId = formId(formData, "dropId");
+  if (!keepId || !dropId) volver(companyId, "error", "Elige con quién unir a esta persona.", "personas");
+  const r = await fusionarPersonas(store, user, companyId, keepId, dropId);
+  await fin(store, companyId, r, r.ok ? `Personas unidas en ${r.value.nombre}.` : "", r.ok ? `persona-${r.value.id}` : "personas");
+}
+
+/** "Fusionar": une dos lugares repetidos (queda el centro de compra; las personas pasan al que queda). */
+export async function fusionarLugaresAction(formData: FormData): Promise<void> {
+  const { user, store, companyId } = await ctx(formData);
+  const keepId = formId(formData, "keepId");
+  const dropId = formId(formData, "dropId");
+  if (!keepId || !dropId) volver(companyId, "error", "Elige con qué lugar unir este.", "lugares");
+  const r = await fusionarLugares(store, user, companyId, keepId, dropId);
+  await fin(store, companyId, r, "Lugares unidos.", r.ok ? `lugar-${r.value.id}` : "lugares");
 }

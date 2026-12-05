@@ -122,6 +122,7 @@ import type { CompanyCredit, CreditHistoryEntry, CreditPdf, CreditSaveInput } fr
 import type { DistritoCount, PortalRuc, SunatBrief, SunatLocal, SunatLocalInput, SunatRecord, SunatRecordInput } from "./types";
 import { byCodeNullsLast, distritoCounts, inDistrito, sunatAlertRank, sunatBrief } from "./shared";
 import { JUEGOS_SONDEO, PAPELES_COMPRA } from "./types";
+import { buscarLugar } from "../centro/duplicados";
 import type { CentroResumen, CompanyPlace, PapelCompra, PlaceInput, PlacePatch, SondeoJuego, SondeoPregunta, SondeoPreguntaInput, SondeoPreguntaPatch, SondeoRespuesta, SondeoRespuestaInput, TipoCliente } from "./types";
 import type { BestCompaniesQuery, BestCompany, RankingValidation, RankingValidationInput, ScoreInput, ScoreInputQuery, ScoreRun, ScoreRunInput, ScoreUpdate } from "./types";
 import type {
@@ -530,6 +531,8 @@ export class JsonPortalStore implements PortalStore {
     const withPlace = new Set([...this.places.values()].filter((p) => p.origen === "operacion").map((p) => p.companyId));
     for (const c of [...this.companies.values()].sort((a, b) => a.id - b.id)) {
       if (!c.direccion?.trim() || withPlace.has(c.id)) continue;
+      // un lugar con la misma dirección (normalizada) ya la tiene: no se duplica
+      if (buscarLugar([...this.places.values()].filter((p) => p.companyId === c.id), { direccion: c.direccion })) continue;
       const id = Math.max(0, ...this.places.keys()) + 1;
       this.places.set(id, { ...emptyPlace(id, c.id, c.updatedAt), direccion: c.direccion, origen: "operacion" });
     }
@@ -1610,6 +1613,27 @@ export class JsonPortalStore implements PortalStore {
     return { ...p };
   }
 
+  async mergePlaces(keepId: number, dropId: number): Promise<CompanyPlace | null> {
+    const keep = this.places.get(keepId);
+    const drop = this.places.get(dropId);
+    if (!keep || !drop || keepId === dropId || keep.companyId !== drop.companyId) return null;
+    const now = new Date();
+    for (const c of this.contacts.values()) {
+      if (c.lugarId !== dropId) continue;
+      c.lugarId = keepId;
+      c.updatedAt = now;
+    }
+    keep.esCentro = keep.esCentro || drop.esCentro;
+    if (drop.visitadoAt && (!keep.visitadoAt || drop.visitadoAt > keep.visitadoAt)) keep.visitadoAt = drop.visitadoAt;
+    keep.updatedAt = now;
+    const eraPrincipal = drop.centroPrincipal;
+    this.places.delete(dropId);
+    if (eraPrincipal) await this.setCentroPrincipal(keep.companyId, keepId);
+    else if (keep.centroPrincipal) this.mirrorCentro(keep.companyId, keep);
+    this.changed();
+    return { ...keep };
+  }
+
   async centroResumen(companyIds?: number[]): Promise<CentroResumen[]> {
     const ids = companyIds ? new Set(companyIds) : null;
     const out = new Map<number, CentroResumen>();
@@ -1947,6 +1971,19 @@ export class JsonPortalStore implements PortalStore {
     }
     this.changed();
     return target ? copyContact(target) : null;
+  }
+
+  async mergeContacts(keepId: number, dropId: number): Promise<Contact | null> {
+    const keep = this.contacts.get(keepId);
+    const drop = this.contacts.get(dropId);
+    if (!keep || !drop || keepId === dropId || keep.companyId !== drop.companyId) return null;
+    keep.papeles = normPapeles([...(keep.papeles ?? []), ...(drop.papeles ?? [])]);
+    keep.decisorPrincipal = !!(keep.decisorPrincipal || drop.decisorPrincipal);
+    keep.updatedAt = new Date();
+    for (const sv of this.surveys.values()) if (sv.contactId === dropId) sv.contactId = keepId;
+    this.contacts.delete(dropId);
+    this.changed();
+    return copyContact(keep);
   }
 
   async deleteContact(id: number): Promise<boolean> {
