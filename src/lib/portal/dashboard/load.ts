@@ -112,6 +112,8 @@ export interface LoadDashboardOptions {
    * y la proyección no se filtran (la meta es de toda la venta).
    */
   tipoFiltro?: TipoFiltro;
+  /** Corrida R: los usuarios ya leídos (o pedidos) en la misma petición: no se vuelven a pedir. */
+  users?: PortalUser[] | Promise<PortalUser[]>;
 }
 
 export async function loadDashboard(store: PortalStore, opts: LoadDashboardOptions): Promise<Dashboard> {
@@ -123,14 +125,24 @@ export async function loadDashboard(store: PortalStore, opts: LoadDashboardOptio
   const partWindow: Period = { start: twelveMonthsBefore(today), end: today };
   const since = partWindow.start < year.start ? partWindow.start : year.start;
 
-  const [rows, users] = await Promise.all([store.salesAggregate(since, today), store.listUsers()]);
-  const vendorOf = vendorMatcher(users);
   const team = opts.scope.kind === "equipo";
   const userId = opts.scope.kind === "usuario" ? opts.scope.userId : null;
+  // corrida R: todo lo que no depende de otra lectura sale en la misma tanda (antes ventas, oportunidades y actividades
+  // iban una detrás de otra)
+  const weeks = lastWeeks(now, 8);
+  const yearAgo = new Date(now.getTime() - 365 * DAY_MS);
+  const actSince = weeks[0].from.getTime() < yearAgo.getTime() ? weeks[0].from : yearAgo;
+  const activitiesP = details ? store.listActivities({ since: actSince }) : Promise.resolve([]);
+  activitiesP.catch(() => undefined);
+  const [rows, users, allOpps] = await Promise.all([
+    store.salesAggregate(since, today),
+    opts.users ?? store.listUsers(),
+    store.listOpportunities(team ? {} : { ownerId: userId! }),
+  ]);
+  const vendorOf = vendorMatcher(users);
   const user = userId === null ? null : (users.find((u) => u.id === userId) ?? (await store.getUser(userId)));
   if (!team && !user) throw new Error(`Usuario ${userId} no encontrado`);
 
-  const allOpps = await store.listOpportunities(team ? {} : { ownerId: userId! });
   const scopeRows = team ? rows : rows.filter((r) => vendorOf(r.vendedor) === userId);
   const goal = team ? cfg.goals.company : goalForUser(cfg.goals, user!, users);
   const figures = figuresFor(scopeRows, allOpps, today, goal, cfg.holidays);
@@ -151,7 +163,6 @@ export async function loadDashboard(store: PortalStore, opts: LoadDashboardOptio
     }
   }
 
-  const weeks = lastWeeks(now, 8);
   const base: Dashboard = {
     now,
     today,
@@ -172,18 +183,21 @@ export async function loadDashboard(store: PortalStore, opts: LoadDashboardOptio
   };
   if (!details) return base;
 
-  const yearAgo = new Date(now.getTime() - 365 * DAY_MS);
-  const actSince = weeks[0].from.getTime() < yearAgo.getTime() ? weeks[0].from : yearAgo;
-  const [history, activities] = await Promise.all([store.stageHistoryFor(allOpps.map((o) => o.id)), store.listActivities({ since: actSince })]);
+  // historial, actividades y el filtro por tipo a la vez; después, en una tanda, las empresas del top y de las
+  // cotizaciones sin respuesta (antes una consulta por empresa, en serie)
+  const [history, activities, partRows] = await Promise.all([
+    store.stageHistoryFor(allOpps.map((o) => o.id)),
+    activitiesP,
+    opts.tipoFiltro?.tipos ? filterRowsByTipo(store, scopeRows, partWindow, opts.tipoFiltro) : scopeRows,
+  ]);
   const scopeActs = team ? activities : activities.filter((a) => a.userId === userId);
   const recentOpps = allOpps.filter((o) => o.createdAt.getTime() >= yearAgo.getTime());
   const unanswered = unansweredQuotes({ opportunities: allOpps, activities, stageHistory: history, now, businessDays: cfg.quotes.followUpBusinessDays, holidays: cfg.holidays });
 
-  const partRows = opts.tipoFiltro?.tipos ? await filterRowsByTipo(store, scopeRows, partWindow, opts.tipoFiltro) : scopeRows;
   const top = topByTyres(partRows, partWindow, 10);
-  const companies = await store.getCompaniesByRucs(top.map((t) => t.ruc));
-  const names = new Map<number, string>();
-  for (const id of new Set(unanswered.map((q) => q.companyId))) names.set(id, (await store.getCompany(id))?.razonSocial ?? `Empresa #${id}`);
+  const unansweredIds = [...new Set(unanswered.map((q) => q.companyId))];
+  const [companies, unansweredCompanies] = await Promise.all([store.getCompaniesByRucs(top.map((t) => t.ruc)), unansweredIds.length ? store.getCompaniesByIds(unansweredIds) : []]);
+  const names = new Map<number, string>(unansweredCompanies.map((c) => [c.id, c.razonSocial]));
 
   return {
     ...base,

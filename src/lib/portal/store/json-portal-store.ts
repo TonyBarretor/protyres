@@ -2114,10 +2114,12 @@ export class JsonPortalStore implements PortalStore {
   }
 
   async listActivities(filter: ActivityFilter = {}): Promise<Activity[]> {
+    const ids = filter.companyIds ? new Set(filter.companyIds) : null;
     const rows = this.activities
       .filter(
         (a) =>
           (filter.companyId === undefined || a.companyId === filter.companyId) &&
+          (!ids || ids.has(a.companyId)) &&
           (filter.userId === undefined || a.userId === filter.userId) &&
           (filter.opportunityId === undefined || a.opportunityId === filter.opportunityId) &&
           (!filter.since || a.occurredAt.getTime() >= filter.since.getTime()) &&

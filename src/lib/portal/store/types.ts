@@ -1130,6 +1130,8 @@ export interface ActivityInput {
 
 export interface ActivityFilter {
   companyId?: number;
+  /** Corrida R: las de varias empresas en una consulta (vacío: ninguna). */
+  companyIds?: number[];
   userId?: number;
   opportunityId?: number;
   /** occurred_at >= since */

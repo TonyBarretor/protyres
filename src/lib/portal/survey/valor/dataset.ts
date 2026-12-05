@@ -6,7 +6,8 @@
  */
 import { canSeeAll } from "../../auth/permissions";
 import type { Company, PortalStore, PortalUser, TipoCliente, ValueInvite, ValueSurveyLink, ValueSurveyResponse } from "../../store/types";
-import { loadTipos } from "../../dashboard/tipo-filtro";
+import { tiposDe } from "../../dashboard/tipo-filtro";
+import { loadSalesSettings } from "../../sales/config";
 
 /** Una respuesta con su empresa (null = enlace general sin empresa reconocida). */
 export interface ValorItem {
@@ -55,6 +56,10 @@ export function buildValorDataset(
 
 export async function loadValorDataset(store: PortalStore, user: ScopeUser): Promise<ValorDataset> {
   const all = canSeeAll(user);
+  // corrida R: el resumen de ventas (para el tipo de cliente) va en la misma tanda; las empresas, en una sola consulta
+  // (antes una por empresa con enlace, invitación o respuesta: ~200 en producción)
+  const ventasP = store.salesByClient();
+  ventasP.catch(() => undefined);
   const [responses, invites, links, users] = await Promise.all([
     store.listValueResponses(all ? {} : { ownerUserId: user.id }),
     store.listValueInvites(),
@@ -65,9 +70,11 @@ export async function loadValorDataset(store: PortalStore, user: ScopeUser): Pro
   for (const r of responses) if (r.companyId !== null) ids.add(r.companyId);
   for (const i of invites) ids.add(i.companyId);
   for (const l of links) ids.add(l.companyId);
-  const companies = (await Promise.all([...ids].map((id) => store.getCompany(id)))).filter((c): c is Company => !!c);
+  const byId = new Map((await store.getCompaniesByIds([...ids])).map((c) => [c.id, c]));
+  const companies = [...ids].map((id) => byId.get(id)).filter((c): c is Company => !!c);
   const ds = buildValorDataset(user, { responses, invites, links, companies, users });
-  const tipos = await loadTipos(store, companies);
+  const faltan = companies.some((c) => !c.tipoCliente);
+  const tipos = tiposDe(companies, faltan ? await ventasP : [], faltan ? loadSalesSettings().leasingRucs : []);
   for (const it of ds.items) if (it.company) it.tipo = tipos.get(it.company.id);
   return ds;
 }

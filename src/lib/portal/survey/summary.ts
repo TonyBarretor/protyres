@@ -74,7 +74,7 @@ export interface DashboardSurveySummary extends SurveySummary {
 }
 
 export async function loadSurveySummary(
-  store: Pick<PortalStore, "listSurveyResponses" | "getCompany">,
+  store: Pick<PortalStore, "listSurveyResponses" | "getCompaniesByIds">,
   opts: { ownerUserId?: number; now?: Date; months?: number; maxComentarios?: number } = {},
 ): Promise<DashboardSurveySummary> {
   const months = opts.months ?? 12;
@@ -82,7 +82,8 @@ export async function loadSurveySummary(
   since.setUTCMonth(since.getUTCMonth() - months);
   const responses = await store.listSurveyResponses({ ownerUserId: opts.ownerUserId, since });
   const s = summarizeSurveys(responses, { maxComentarios: opts.maxComentarios ?? 5 });
-  const names = new Map<number, string>();
-  for (const c of s.comentarios) if (!names.has(c.companyId)) names.set(c.companyId, (await store.getCompany(c.companyId))?.razonSocial ?? `empresa ${c.companyId}`);
-  return { ...s, months, comentariosEmpresa: s.comentarios.map((c) => ({ ...c, empresa: names.get(c.companyId)! })) };
+  // corrida R: las empresas de los comentarios en una consulta (antes una por empresa, en serie)
+  const ids = [...new Set(s.comentarios.map((c) => c.companyId))];
+  const names = new Map((ids.length ? await store.getCompaniesByIds(ids) : []).map((c) => [c.id, c.razonSocial]));
+  return { ...s, months, comentariosEmpresa: s.comentarios.map((c) => ({ ...c, empresa: names.get(c.companyId) ?? `empresa ${c.companyId}` })) };
 }

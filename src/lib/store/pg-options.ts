@@ -184,3 +184,17 @@ export function serverlessPostgres(url: string, input: ServerlessPgOptionsInput)
   }) as Client["begin"];
   return Object.assign(sql, { begin });
 }
+
+/**
+ * Corrida R — versión barata de tablas que cambian poco (para cachedVersioned, src/lib/portal/cache/versioned.ts): los
+ * contadores de filas insertadas, actualizadas y borradas, y las vivas, que Postgres lleva por tabla
+ * (pg_stat_user_tables; una lectura del catálogo, ~2 ms, sin tocar las tablas), más la base (dos bases de prueba en el
+ * mismo servidor no comparten versión). Cualquier escritura los cambia; desde otra conexión se ven en cuanto ella publica
+ * sus estadísticas (segundos). Quien escribe en esta misma instancia suelta además el dato (invalidateVersioned).
+ */
+export async function tableStatsVersion(sql: Client, tables: string[]): Promise<string> {
+  const rows = await sql<{ v: string | null }[]>`
+    select current_database() || '|' || coalesce(string_agg(relname || ':' || n_tup_ins || ':' || n_tup_upd || ':' || n_tup_del || ':' || n_live_tup, ',' order by relname), '') as v
+    from pg_stat_user_tables where schemaname = 'public' and relname in ${sql(tables)}`;
+  return rows[0]?.v ?? "";
+}

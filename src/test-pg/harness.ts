@@ -10,6 +10,11 @@
 import postgres from "postgres";
 import { applyMigrations } from "../cli/migrate";
 
+// Corrida R: src/cli/migrate.ts importa src/cli/env.ts (dotenv), que en cada worker de las pruebas volvía a poner
+// DATABASE_URL (la base real) después de que el globalSetup la quitó: getStore() abría un PgStore contra producción (el
+// consumo del tablero, el resumen de precios de Datos). En un worker (PGTEST_DB_URL ya puesta) se quita otra vez.
+if (process.env.PGTEST_DB_URL) delete process.env.DATABASE_URL;
+
 export const TEST_DB_PREFIX = "protyres_pgtest_";
 
 export interface TestDatabase {

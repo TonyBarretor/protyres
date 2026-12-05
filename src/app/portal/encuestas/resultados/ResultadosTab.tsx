@@ -87,14 +87,15 @@ export async function ResultadosTab({ user, searchParams }: ResultadosTabProps) 
   const allOpen = openAnswers(ds.items, cfg);
   const visible = openAnswers(items, cfg);
   const visibleIds = new Set(visible.map((a) => a.id));
-  const saved = await loadSavedThemes(store, allOpen);
   const openById = new Map(allOpen.map((a) => [a.id, a]));
 
   // oportunidades y cuáles ya se anotaron
   const opps = listValorOpportunities(items, cfg);
   const oppCompanies = new Set<number>();
   for (const k of OPPORTUNITY_KINDS) for (const o of opps[k]) if (o.companyId !== null) oppCompanies.add(o.companyId);
-  const noted = notedFollowUps((await Promise.all([...oppCompanies].map((id) => store.listActivities({ companyId: id, limit: 200 })))).flat());
+  // corrida R: los temas guardados y las actividades de todas esas empresas, a la vez y en una consulta cada uno
+  const [saved, acts] = await Promise.all([loadSavedThemes(store, allOpen), oppCompanies.size ? store.listActivities({ companyIds: [...oppCompanies] }) : []]);
+  const noted = notedFollowUps(acts);
   const now = new Date();
   const defaultAt = toLimaLocalInput(defaultInspectionDate(now));
 
