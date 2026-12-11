@@ -3,6 +3,7 @@
  * Puro: lo usan la página pública /encuesta/[token], su server action y los tests.
  */
 import type { SurveyAnswerInput } from "../store/types";
+import { ATENCION_ERROR_TEXT, ATENCION_PREGUNTA, parseAtencion } from "./atencion";
 
 /** Pregunta 2: "¿Qué valora más de 360 Tyres?" (hasta 3). El id es lo que se guarda en survey_answers.valora. */
 export const VALORA_OPTIONS = [
@@ -34,6 +35,7 @@ export const SURVEY_QUESTIONS = {
   nps: "¿Qué tan probable es que recomiende 360 Tyres a un colega o a otra empresa?",
   valora: "¿Qué valora más de 360 Tyres? (elija hasta 3)",
   satisfaccion: "¿Qué tan satisfecho quedó con la última entrega?",
+  atencion: ATENCION_PREGUNTA,
   mejorar: "¿Qué deberíamos mejorar?",
   referencia: "¿Podemos citar su experiencia como referencia ante otros clientes?",
 } as const;
@@ -53,7 +55,7 @@ export interface SurveyFormLike {
   getAll(name: string): FormDataEntryValue[];
 }
 
-export type SurveyFieldError = "nps" | "valora" | "valora_max" | "satisfaccion" | "referencia" | "tamano";
+export type SurveyFieldError = "nps" | "valora" | "valora_max" | "satisfaccion" | "atencion" | "atencion_max" | "referencia" | "tamano";
 
 export type ParsedSurvey = { ok: true; answer: SurveyAnswerInput } | { ok: false; errors: SurveyFieldError[] };
 
@@ -62,7 +64,9 @@ export const SURVEY_ERROR_TEXT: Record<SurveyFieldError, string> = {
   valora: "Elija al menos una opción en la pregunta 2.",
   valora_max: "Elija como máximo 3 opciones en la pregunta 2.",
   satisfaccion: "Elija un valor de 1 a 5 en la pregunta 3.",
-  referencia: "Responda sí o no en la pregunta 5.",
+  atencion: ATENCION_ERROR_TEXT.atencion,
+  atencion_max: ATENCION_ERROR_TEXT.atencion_max,
+  referencia: "Responda sí o no en la última pregunta.",
   tamano: "La respuesta es demasiado larga. Acorte su comentario y vuelva a enviarla.",
 };
 
@@ -92,6 +96,9 @@ export function parseSurveyForm(f: SurveyFormLike): ParsedSurvey {
   const satisfaccion = intIn(f.get("satisfaccion"), 1, 5);
   if (satisfaccion === null) errors.push("satisfaccion");
 
+  const at = parseAtencion(f);
+  if (!at.ok) errors.push(...at.errors);
+
   const ref = f.get("referencia");
   const referencia = ref === "si" ? true : ref === "no" ? false : null;
   if (referencia === null) errors.push("referencia");
@@ -100,7 +107,21 @@ export function parseSurveyForm(f: SurveyFormLike): ParsedSurvey {
   const mejorar = typeof m === "string" ? m.replace(/\r\n/g, "\n").trim().slice(0, MAX_MEJORAR) : "";
 
   if (errors.length) return { ok: false, errors };
-  return { ok: true, answer: { nps: nps!, valora, satisfaccionEntrega: satisfaccion, mejorar: mejorar || null, referencia } };
+  const a = at.ok ? at.value : null;
+  return {
+    ok: true,
+    answer: {
+      nps: nps!,
+      valora,
+      satisfaccionEntrega: satisfaccion,
+      mejorar: mejorar || null,
+      referencia,
+      atencion: a?.atencion ?? null,
+      atencionDestaca: a?.destaca ?? [],
+      atencionMejorar: a?.mejorar ?? [],
+      atencionComentario: a?.comentario ?? null,
+    },
+  };
 }
 
 /**

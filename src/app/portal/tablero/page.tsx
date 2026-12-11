@@ -4,10 +4,10 @@
  * "DEMO" donde intervienen ventas demo; "Meta de ejemplo" mientras config/portal.json tenga goals._ejemplo = true.
  */
 import Link from "next/link";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { canSeeAll, requireUser } from "@/lib/portal/auth/session";
 import { canSeeUsage } from "@/lib/portal/auth/permissions";
-import type { PortalUser } from "@/lib/portal/store/types";
+import type { PortalUser, SurveyFilter } from "@/lib/portal/store/types";
 import { canSeeRankingReport } from "@/lib/portal/ui/permissions";
 import { listUsersOnce } from "@/lib/portal/ui/request-users";
 import type { ComplianceFigure } from "@/lib/portal/dashboard/compliance";
@@ -24,6 +24,9 @@ import { RankingSummary } from "./RankingSummary";
 import { MatchSummary } from "./MatchSummary";
 import { loadMatchProgress } from "@/lib/portal/ui/match-progress";
 import { SurveySummary } from "./SurveySummary";
+import { AtencionBlock } from "../encuestas/EntregaBlocks";
+import { loadAtencionByQuarter } from "@/lib/portal/survey/atencion";
+import "../encuestas/encuestas.css";
 import { UsageSummary } from "./UsageSummary";
 import "./tablero.css";
 
@@ -412,6 +415,13 @@ export default async function TableroPage({ searchParams }: { searchParams: Prom
         <SurveyBlock ownerUserId={scope.kind === "usuario" ? scope.userId : undefined} />
       </Suspense>
 
+      {/* Corrida M: atención del vendedor por vendedor y por trimestre (encuestas; solo supervisor y administrador). */}
+      {all && (
+        <Suspense fallback={<BlockLoading title="Atención del vendedor" />}>
+          <AtencionTableroBlock />
+        </Suspense>
+      )}
+
       {/* Corrida E: consumo del asistente (solo admin; no renderiza nada para los demás). */}
       {canSeeUsage(user) && (
         <Suspense fallback={<BlockLoading title="Consumo del asistente" />}>
@@ -442,8 +452,50 @@ async function MatchBlock() {
   return <MatchSummary rows={await loadMatchProgress(await getPortalStore()).catch(() => null)} />;
 }
 
+/**
+ * Corrida M: las respuestas de encuesta del equipo (últimos 12 meses) se leen una vez por petición y las comparten el
+ * resumen de encuestas y la atención del vendedor (presupuesto de consultas del tablero).
+ */
+const teamSurveyResponses = cache(async () => {
+  const since = new Date();
+  since.setUTCMonth(since.getUTCMonth() - 13);
+  return (await getPortalStore()).listSurveyResponses({ since });
+});
+
+async function surveyStore(ownerUserId?: number) {
+  const store = await getPortalStore();
+  if (ownerUserId !== undefined) return store;
+  return {
+    getCompaniesByIds: store.getCompaniesByIds.bind(store),
+    listValueResponses: store.listValueResponses.bind(store),
+    listSurveyResponses: async (f: SurveyFilter = {}) => (await teamSurveyResponses()).filter((r) => (!f.since || r.createdAt >= f.since) && (f.companyId === undefined || r.companyId === f.companyId)),
+  };
+}
+
 async function SurveyBlock({ ownerUserId }: { ownerUserId?: number }) {
-  return <SurveySummary data={await loadSurveySummary(await getPortalStore(), { ownerUserId })} />;
+  return <SurveySummary data={await loadSurveySummary(await surveyStore(ownerUserId), { ownerUserId })} />;
+}
+
+async function AtencionTableroBlock() {
+  const [quarters, users] = await Promise.all([loadAtencionByQuarter(await surveyStore()).catch(() => []), listUsersOnce()]);
+  if (!quarters.length) return null;
+  const nombre = (id: number | null) => (id === null ? "Sin vendedor" : (users.find((u) => u.id === id)?.nombre ?? `usuario ${id}`));
+  return (
+    <section className="pt-card" aria-labelledby="tb-atencion">
+      <div className="pt-section-head">
+        <h2 id="tb-atencion">Atención del vendedor</h2>
+        <span className="pt-muted pt-small">encuestas · por trimestre</span>
+      </div>
+      {quarters.map((q) => (
+        <div key={q.trimestre}>
+          <h3 className="pt-small pt-muted" style={{ margin: "0.6rem 0 0" }}>
+            {q.trimestre.replace("-T", " · trimestre ")}
+          </h3>
+          <AtencionBlock sellers={q.sellers} nombre={nombre} detalle />
+        </div>
+      ))}
+    </section>
+  );
 }
 
 async function UsageBlock({ user }: { user: PortalUser }) {

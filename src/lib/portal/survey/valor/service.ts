@@ -18,7 +18,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { getSessionUser } from "../../auth/tokens";
 import { companyNameKey, searchTerms } from "../../store/shared";
-import type { Company, PortalStore, ValueSurveyLink, ValueSurveyResponse } from "../../store/types";
+import type { Company, PortalStore, ValueResponsePatch, ValueSurveyLink, ValueSurveyResponse } from "../../store/types";
 import { hashSurveyToken, isSurveyTokenShape } from "../tokens";
 import { loadValorConfig, type ValorConfig } from "./config";
 import {
@@ -218,7 +218,8 @@ export function parseStepDir(v: FormDataEntryValue | null): StepDir {
 }
 
 export type SaveResult =
-  | { ok: true; response: ValueSurveyResponse; next: number | "fin" }
+  /** `completed`: se completó en esta llamada (para el aviso de respuesta nueva; no en un reenvío). */
+  | { ok: true; response: ValueSurveyResponse; next: number | "fin"; completed?: boolean }
   | { ok: false; reason: "invalido" | "sin_respuesta" }
   | { ok: false; reason: "datos"; step: number; errors: ValorFieldError[]; response: ValueSurveyResponse };
 
@@ -269,8 +270,12 @@ export async function saveValueStep(store: PortalStore, opts: SaveOptions): Prom
   if (step < PASO_CIERRE) return { ok: true, response: saved, next: step + 1 };
   const miss = missingRequired(saved.answers, cfg);
   if (miss !== null) return { ok: false, reason: "datos", step: miss, errors: [miss === 2 ? "mas_cantidad" : "nps"], response: saved };
-  const done = (await store.saveValueResponse(current.id, { completar: true }, now)) ?? saved;
-  return { ok: true, response: done, next: "fin" };
+  // corrida M: la atención se atribuye al vendedor dueño de la empresa al responder
+  let atencionUserId: number | null = null;
+  if (typeof saved.answers.atencion === "number" && saved.companyId !== null) atencionUserId = (await store.getCompany(saved.companyId))?.ownerUserId ?? null;
+  const patch: ValueResponsePatch = atencionUserId !== null ? { completar: true, answers: { atencionUserId } } : { completar: true };
+  const done = (await store.saveValueResponse(current.id, patch, now)) ?? saved;
+  return { ok: true, response: done, next: "fin", completed: true };
 }
 
 // ── lo que muestra la página ──

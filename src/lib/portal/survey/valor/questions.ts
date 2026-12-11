@@ -11,6 +11,7 @@
  */
 import { randomInt } from "node:crypto";
 import type { ValueSurveyAnswers } from "../../store/types";
+import { ATENCION_ERROR_TEXT, parseAtencion } from "../atencion";
 import { loadValorConfig, type ValorConfig } from "./config";
 
 export const PASO_EMPRESA = 0;
@@ -35,7 +36,7 @@ export const STEP_FIELDS: Record<number, ValorAnswerKey[]> = {
   8: ["masCompra", "masCompraOtro"],
   9: ["nps", "npsPorque"],
   10: ["extranaria"],
-  11: ["mide", "inspeccion", "inspeccionNombre", "inspeccionCelular", "inspeccionHorario"],
+  11: ["mide", "inspeccion", "inspeccionNombre", "inspeccionCelular", "inspeccionHorario", "atencion", "atencionDestaca", "atencionMejorar", "atencionComentario"],
 };
 
 export function isValorStep(n: number): boolean {
@@ -76,7 +77,9 @@ export type ValorFieldError =
   | "inspeccion_celular"
   | "empresa"
   | "tamano"
-  | "limite";
+  | "limite"
+  | "atencion"
+  | "atencion_max";
 
 export const VALOR_ERROR_TEXT: Record<ValorFieldError, string> = {
   cargo: "Elija una de las opciones de cargo.",
@@ -96,6 +99,8 @@ export const VALOR_ERROR_TEXT: Record<ValorFieldError, string> = {
   inspeccion: "Elija Sí o No.",
   inspeccion_celular: "Escriba un celular válido para coordinar la inspección (9 dígitos).",
   empresa: "Escriba el RUC o la razón social de su empresa.",
+  atencion: ATENCION_ERROR_TEXT.atencion,
+  atencion_max: ATENCION_ERROR_TEXT.atencion_max,
   tamano: "La respuesta es demasiado larga. Acórtela y vuelva a enviarla.",
   limite: "Recibimos demasiados intentos desde esta conexión o con este enlace. Espere unos minutos y vuelva a intentarlo: sus respuestas ya guardadas no se pierden.",
 };
@@ -287,6 +292,17 @@ export function parseValorStep(step: number, f: ValorFormLike, answers: ValueSur
         patch.inspeccionNombre = null;
         patch.inspeccionCelular = null;
         patch.inspeccionHorario = null;
+      }
+      // corrida M: atención del asesor comercial, opcional (sin campo = no se toca lo guardado)
+      if (f.get("atencion") !== null) {
+        const at = parseAtencion(f);
+        if (!at.ok) errors.push(...at.errors);
+        else {
+          patch.atencion = at.value.atencion;
+          patch.atencionDestaca = orNull(at.value.destaca, at.value.destaca.length === 0);
+          patch.atencionMejorar = orNull(at.value.mejorar, at.value.mejorar.length === 0);
+          patch.atencionComentario = at.value.comentario;
+        }
       }
       break;
     }

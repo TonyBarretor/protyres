@@ -14,6 +14,7 @@ import { stageLabel } from "../stages";
 import type { Appointment, PortalStore, PortalUser } from "../store/types";
 import { appointmentWindow, selectToday, type TodayAction } from "../ui/today";
 import { formatLimaDay, formatLimaShort, formatLimaTime } from "../ui/time";
+import { surveyNoticeItems, surveyNoticeText, type SurveyNoticeItem } from "../survey/seen";
 
 const MAX_PER_SECTION = 8;
 
@@ -37,6 +38,8 @@ export interface UserDay {
   names: Map<number, string>;
   /** Procesos en pausa del bot (portal_conversations del número del usuario). */
   paused: PausedProcess[];
+  /** Corrida M: encuestas respondidas en las últimas 24 h (de sus empresas; supervisor y admin, todas). */
+  encuestas?: SurveyNoticeItem[];
 }
 
 export interface DailyDigest {
@@ -46,7 +49,7 @@ export interface DailyDigest {
   counts: { citas: number; vencidas: number; deHoy: number; seguimientos: number };
 }
 
-const isEmpty = (d: UserDay) => !d.citas.length && !d.vencidas.length && !d.deHoy.length && !d.followUps.length && !d.paused.length;
+const isEmpty = (d: UserDay) => !d.citas.length && !d.vencidas.length && !d.deHoy.length && !d.followUps.length && !d.paused.length && !d.encuestas?.length;
 
 /** Citas, acciones y seguimientos de hoy del usuario. */
 export async function userDay(store: PortalStore, user: PortalUser, now: Date, opts: DigestOptions = {}): Promise<UserDay> {
@@ -63,7 +66,9 @@ export async function userDay(store: PortalStore, user: PortalUser, now: Date, o
     names.set(id, (await store.getCompany(id))?.razonSocial ?? `empresa ${id}`);
   }
   const paused = user.whatsapp ? pausedOf(await store.getPortalConversation(user.whatsapp).catch(() => null)) : [];
-  const day: UserDay = { citas, vencidas: sel.acciones.filter((a) => a.vencida), deHoy: sel.acciones.filter((a) => !a.vencida), followUps, names, paused };
+  // corrida M: las encuestas respondidas desde ayer (si falla, el resumen sale igual sin ellas)
+  const encuestas = await surveyNoticeItems(store, user, new Date(now.getTime() - 24 * 3600_000)).catch(() => []);
+  const day: UserDay = { citas, vencidas: sel.acciones.filter((a) => a.vencida), deHoy: sel.acciones.filter((a) => !a.vencida), followUps, names, paused, encuestas };
   opts.cache?.set(user.id, day);
   return day;
 }
@@ -104,6 +109,11 @@ export async function buildDailyDigest(store: PortalStore, user: PortalUser, now
   if (d.followUps.length) {
     out.push("", "*Cotizaciones por seguir*");
     out.push(...capped(d.followUps, (f) => followUpMessage(f)));
+  }
+
+  if (d.encuestas?.length) {
+    out.push("", "*Encuestas respondidas*");
+    out.push(...capped(d.encuestas, (e) => `• ${e.atenderHoy ? "🔴 *Atender hoy* · " : ""}${surveyNoticeText({ ...e, empresa: shortName(e.empresa) })}`));
   }
 
   if (d.paused.length) {

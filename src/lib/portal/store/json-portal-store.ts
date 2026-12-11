@@ -113,8 +113,8 @@ import type {
   VoiceTranscriptInput,
 } from "./types";
 import type { StageId } from "../stages";
-import { surveyCounts } from "./survey-shared";
-import type { Survey, SurveyAnswer, SurveyAnswerInput, SurveyAnswerResult, SurveyCanal, SurveyFilter, SurveyInput, SurveyResponse } from "./types";
+import { copyAnswer, normAnswer, surveyCounts } from "./survey-shared";
+import type { Survey, SurveyAnswer, SurveyAnswerInput, SurveyAnswerResult, SurveyCanal, SurveyFilter, SurveyInput, SurveyResponse, SurveySeenKind, SurveySeenRef } from "./types";
 import type { ValueInvite, ValueInviteInput, ValueResponseFilter, ValueResponseInput, ValueResponsePatch, ValueSurveyAnswers, ValueSurveyLink, ValueSurveyLinkInput, ValueSurveyResponse } from "./types";
 import type { ValueThemesEntry, ValueThemesInput } from "./types";
 import { resolveCreditSave } from "../credit/changes";
@@ -204,6 +204,9 @@ interface FileData {
   places?: CompanyPlace[];
   sondeoPreguntas?: SondeoPregunta[];
   sondeoRespuestas?: SondeoRespuesta[];
+  /** Corrida M: respuestas de encuesta vistas por usuario y ajustes del portal. */
+  surveySeen?: { userId: number; kind: SurveySeenKind; responseId: number; seenAt: Date }[];
+  portalSettings?: { key: string; value: unknown; updatedBy: number | null; updatedAt: Date }[];
 }
 
 /** Campos Date por colección (JSON los guarda como texto ISO). */
@@ -244,6 +247,8 @@ const DATE_FIELDS: Record<string, string[]> = {
   places: ["visitadoAt", "createdAt", "updatedAt"],
   sondeoPreguntas: ["createdAt", "updatedAt"],
   sondeoRespuestas: ["createdAt"],
+  surveySeen: ["seenAt"],
+  portalSettings: ["updatedAt"],
 };
 
 const DEBOUNCE_MS = 300;
@@ -375,6 +380,9 @@ export class JsonPortalStore implements PortalStore {
   private surveys = new Map<number, Survey>();
   private surveyAnswers = new Map<number, SurveyAnswer>();
   private surveySeq = { surveys: 0, answers: 0 };
+  /** Corrida M: "userId:kind:responseId" -> vista; ajustes del portal por clave. */
+  private surveySeen = new Map<string, { userId: number; kind: SurveySeenKind; responseId: number; seenAt: Date }>();
+  private portalSettings = new Map<string, { key: string; value: unknown; updatedBy: number | null; updatedAt: Date }>();
   /** Corrida N: encuesta de valor. */
   private valueLinks = new Map<number, ValueSurveyLink>();
   private valueResponses = new Map<number, ValueSurveyResponse>();
@@ -485,10 +493,12 @@ export class JsonPortalStore implements PortalStore {
     this.stageHistoryRows = revive("stageHistory", raw.stageHistory);
     this.activities = revive("activities", raw.activities);
     for (const a of revive("appointments", raw.appointments)) this.appointments.set(a.id, a);
-    for (const s of revive("surveys", raw.surveys)) this.surveys.set(s.id, s);
-    for (const a of revive("surveyAnswers", raw.surveyAnswers)) this.surveyAnswers.set(a.surveyId, a);
+    for (const s of revive("surveys", raw.surveys)) this.surveys.set(s.id, { ...s, firma: s.firma ?? null, vendedorId: s.vendedorId ?? null });
+    for (const a of revive("surveyAnswers", raw.surveyAnswers)) this.surveyAnswers.set(a.surveyId, { ...a, ...normAnswer(a) });
     this.surveySeq.surveys = Math.max(0, ...this.surveys.keys());
     this.surveySeq.answers = Math.max(0, ...[...this.surveyAnswers.values()].map((a) => a.id));
+    for (const v of revive("surveySeen", raw.surveySeen)) this.surveySeen.set(`${v.userId}:${v.kind}:${v.responseId}`, v);
+    for (const v of revive("portalSettings", raw.portalSettings)) this.portalSettings.set(v.key, v);
     for (const l of revive("valueLinks", raw.valueLinks)) this.valueLinks.set(l.id, l);
     for (const r of revive("valueResponses", raw.valueResponses)) this.valueResponses.set(r.id, r);
     this.valueInvites = revive("valueInvites", raw.valueInvites);
@@ -581,6 +591,8 @@ export class JsonPortalStore implements PortalStore {
       places: [...this.places.values()],
       sondeoPreguntas: [...this.sondeoPreguntas.values()],
       sondeoRespuestas: this.sondeoRespuestas,
+      surveySeen: [...this.surveySeen.values()],
+      portalSettings: [...this.portalSettings.values()],
     };
   }
 
@@ -2199,6 +2211,8 @@ export class JsonPortalStore implements PortalStore {
       respondidaAt: null,
       expiresAt: input.expiresAt,
       createdAt: now,
+      firma: input.firma ?? null,
+      vendedorId: input.vendedorId ?? null,
     };
     this.surveys.set(s.id, s);
     this.changed();
@@ -2257,12 +2271,12 @@ export class JsonPortalStore implements PortalStore {
     if (!s) return { ok: false, reason: "no_existe" };
     if (s.estado === "respondida" || this.surveyAnswers.has(surveyId)) return { ok: false, reason: "respondida" };
     if (s.estado === "vencida" || s.expiresAt.getTime() <= now.getTime()) return { ok: false, reason: "vencida" };
-    const a: SurveyAnswer = { id: ++this.surveySeq.answers, surveyId, ...answer, valora: [...answer.valora], createdAt: now };
+    const a: SurveyAnswer = { id: ++this.surveySeq.answers, surveyId, ...normAnswer(answer), createdAt: now };
     this.surveyAnswers.set(surveyId, a);
     s.estado = "respondida";
     s.respondidaAt = now;
     this.changed();
-    return { ok: true, survey: copy(s), answer: { ...a, valora: [...a.valora] } };
+    return { ok: true, survey: copy(s), answer: copyAnswer(a) };
   }
 
   async listSurveyResponses(filter: SurveyFilter = {}): Promise<SurveyResponse[]> {
@@ -2271,10 +2285,38 @@ export class JsonPortalStore implements PortalStore {
       const s = this.surveys.get(a.surveyId);
       if (!s || !this.surveyMatches(s, filter)) continue;
       if (filter.since && a.createdAt.getTime() < filter.since.getTime()) continue;
-      out.push({ ...a, valora: [...a.valora], companyId: s.companyId, contactId: s.contactId, canal: s.canal });
+      if (a.esPrueba && !filter.incluirPruebas) continue;
+      out.push({ ...copyAnswer(a), companyId: s.companyId, contactId: s.contactId, canal: s.canal, firma: s.firma ?? null, vendedorId: s.vendedorId ?? null, enviadaAt: s.enviadaAt });
     }
     out.sort((a, b) => time(b.createdAt) - time(a.createdAt) || b.id - a.id);
     return filter.limit ? out.slice(0, filter.limit) : out;
+  }
+
+  // ── corrida M: respuestas vistas y ajustes del portal ──
+
+  async markSurveySeen(userId: number, refs: SurveySeenRef[], at: Date = new Date()): Promise<void> {
+    let changed = false;
+    for (const r of refs) {
+      const key = `${userId}:${r.kind}:${r.responseId}`;
+      if (this.surveySeen.has(key)) continue;
+      this.surveySeen.set(key, { userId, kind: r.kind, responseId: r.responseId, seenAt: at });
+      changed = true;
+    }
+    if (changed) this.changed();
+  }
+
+  async listSurveySeen(userId: number, refs: SurveySeenRef[]): Promise<SurveySeenRef[]> {
+    return refs.filter((r) => this.surveySeen.has(`${userId}:${r.kind}:${r.responseId}`)).map((r) => ({ kind: r.kind, responseId: r.responseId }));
+  }
+
+  async getPortalSetting(key: string): Promise<{ value: unknown; updatedBy: number | null; updatedAt: Date } | null> {
+    const v = this.portalSettings.get(key);
+    return v ? { value: structuredClone(v.value), updatedBy: v.updatedBy, updatedAt: v.updatedAt } : null;
+  }
+
+  async setPortalSetting(key: string, value: unknown, userId: number | null, at: Date = new Date()): Promise<void> {
+    this.portalSettings.set(key, { key, value: structuredClone(value), updatedBy: userId, updatedAt: at });
+    this.changed();
   }
 
   // ── encuesta de valor (corrida N) ──
@@ -2428,7 +2470,7 @@ export class JsonPortalStore implements PortalStore {
   async recordValueInvites(rows: ValueInviteInput[]): Promise<ValueInvite[]> {
     const out: ValueInvite[] = [];
     for (const row of rows) {
-      const i: ValueInvite = { id: ++this.valueSeq.invites, companyId: row.companyId, canal: row.canal, tipo: row.tipo, userId: row.userId ?? null, createdAt: row.at ?? new Date() };
+      const i: ValueInvite = { id: ++this.valueSeq.invites, companyId: row.companyId, canal: row.canal, tipo: row.tipo, userId: row.userId ?? null, createdAt: row.at ?? new Date(), firma: row.firma ?? null };
       this.valueInvites.push(i);
       out.push(copy(i));
     }

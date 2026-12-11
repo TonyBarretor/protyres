@@ -11,12 +11,18 @@ import { isOptionalStep, orderedAttributes, PASO_CIERRE, stepProgress, VALOR_ERR
 import type { ValorLinkRef, ValorView } from "@/lib/portal/survey/valor/service";
 import { valorAction } from "./actions";
 import { CheckLimit } from "./CheckLimit";
+import { AtencionQuestion } from "../../AtencionQuestion";
+import { DEFAULT_FIRMA, firmaLine } from "@/lib/portal/survey/firma";
+
+const DEFAULT_FIRMA_LINE = firmaLine(DEFAULT_FIRMA);
 
 export interface ScreenProps {
   view: ValorView;
   errors: ValorFieldError[];
   /** ?prueba=1 en la URL (se arrastra a los formularios). */
   pruebaParam: boolean;
+  /** Corrida M: línea de la firma ("Dpto. de Postventa · 360 Tyres"). */
+  firma?: string;
 }
 
 function linkValue(ref: ValorLinkRef): string {
@@ -34,11 +40,11 @@ function Hidden({ lk, paso, prueba, op }: { lk: ValorLinkRef; paso: number; prue
   );
 }
 
-function Foot({ cfg }: { cfg: ValorConfig }) {
+function Foot({ cfg, firma }: { cfg: ValorConfig; firma?: string }) {
   return (
     <>
       <p className="vl-datos">{cfg.pieDatos}</p>
-      <p className="sv-foot">360 by Professional Tyres</p>
+      <p className="sv-foot sv-firma">{firma ?? DEFAULT_FIRMA_LINE}</p>
     </>
   );
 }
@@ -281,6 +287,10 @@ function StepBody({ step, a, cfg }: { step: number; a: ValueSurveyAnswers; cfg: 
               <TextLine name="inspeccionHorario" label="Mejor horario para llamarle" value={a.inspeccionHorario} max={max} placeholder="Ej.: mañanas" />
             </div>
           </Question>
+          {/* corrida M: atención del asesor comercial (opcional, sin su nombre) */}
+          <div className="vl-q">
+            <AtencionQuestion legendClass="vl-title" defaults={{ atencion: a.atencion ?? null, destaca: a.atencionDestaca, mejorar: a.atencionMejorar, comentario: a.atencionComentario ?? null }} />
+          </div>
         </>
       );
   }
@@ -307,7 +317,7 @@ function Head({ cfg, razonSocial }: { cfg: ValorConfig; razonSocial: string | nu
   );
 }
 
-export function ValorScreens({ view, errors, pruebaParam }: ScreenProps) {
+export function ValorScreens({ view, errors, pruebaParam, firma }: ScreenProps) {
   const cfg = loadValorConfig();
   if (view.status === "invalido") {
     return (
@@ -349,7 +359,7 @@ export function ValorScreens({ view, errors, pruebaParam }: ScreenProps) {
             </div>
           </form>
         </div>
-        <Foot cfg={cfg} />
+        <Foot cfg={cfg} firma={firma} />
       </>
     );
   }
@@ -366,7 +376,7 @@ export function ValorScreens({ view, errors, pruebaParam }: ScreenProps) {
           <p className="sv-muted">{cfg.mensajeFinal}</p>
         </div>
         <OtraPersona r={view.ref} prueba={pruebaParam} />
-        <Foot cfg={cfg} />
+        <Foot cfg={cfg} firma={firma} />
       </>
     );
   }
@@ -403,7 +413,7 @@ export function ValorScreens({ view, errors, pruebaParam }: ScreenProps) {
       </form>
       <CheckLimit key={`limite-${step}`} />
       <OtraPersona r={view.ref} prueba={prueba} />
-      <Foot cfg={cfg} />
+      <Foot cfg={cfg} firma={firma} />
     </>
   );
 }

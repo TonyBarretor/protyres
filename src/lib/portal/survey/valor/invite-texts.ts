@@ -7,6 +7,8 @@
  * personalizados (Excel de combinación) y WhatsApp usan el enlace personal de cada empresa.
  */
 
+import { firmaLine, type SurveyFirma } from "../firma";
+
 export type InviteTipo = "invitacion" | "recordatorio";
 
 export interface InviteSigner {
@@ -29,7 +31,15 @@ export function greeting(contactName: string | null | undefined, razonSocial: st
 }
 
 function firma(s: InviteSigner): string[] {
-  return [s.nombre.trim(), `${s.cargo.trim()} · ${SIGNATURE_COMPANY}`, ...(s.celular ? [`Celular: ${s.celular}`] : [])].filter(Boolean);
+  return [s.nombre.trim(), s.cargo.trim() ? `${s.cargo.trim()} · ${SIGNATURE_COMPANY}` : "", ...(s.celular ? [`Celular: ${s.celular}`] : [])].filter(Boolean);
+}
+
+/**
+ * Corrida M: la invitación la firma el área de postventa ("Dpto. de Postventa · 360 Tyres"), nunca el vendedor: el
+ * cliente debe poder opinar sin sentir que le responde a su vendedor. Sin celular del vendedor.
+ */
+export function firmaSigner(f: SurveyFirma): InviteSigner {
+  return { nombre: firmaLine(f), cargo: "", celular: null };
 }
 
 /**

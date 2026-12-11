@@ -27,6 +27,9 @@ export interface CreateSurveyOptions {
   /** Si se pasa, no crea nada (null) cuando la empresa ya tiene una encuesta que cuenta desde esa fecha (atómico). */
   onlyIfNoneSince?: Date;
   env?: Env;
+  /** Corrida M: línea de la firma con que sale (firmaLine) y vendedor dueño de la empresa (atribución de la atención). */
+  firma?: string | null;
+  vendedorId?: number | null;
 }
 
 export async function createSurveyLink(store: PortalStore, opts: CreateSurveyOptions): Promise<CreatedSurvey | null> {
@@ -34,7 +37,17 @@ export async function createSurveyLink(store: PortalStore, opts: CreateSurveyOpt
   const days = opts.expiresDays ?? loadPortalConfig().surveys.expiresDays;
   const { token, tokenHash } = newSurveyToken();
   const survey = await store.createSurvey(
-    { companyId: opts.companyId, contactId: opts.contactId ?? null, tokenHash, canal: opts.canal, createdBy: opts.createdBy ?? null, expiresAt: addDays(now, days), createdAt: now },
+    {
+      companyId: opts.companyId,
+      contactId: opts.contactId ?? null,
+      tokenHash,
+      canal: opts.canal,
+      createdBy: opts.createdBy ?? null,
+      expiresAt: addDays(now, days),
+      createdAt: now,
+      firma: opts.firma ?? null,
+      vendedorId: opts.vendedorId ?? null,
+    },
     { onlyIfNoneSince: opts.onlyIfNoneSince },
   );
   if (!survey) return null;
@@ -67,13 +80,23 @@ export type SubmitResult =
   | { ok: false; reason: "invalida" | "vencida" | "respondida" }
   | { ok: false; reason: "datos"; errors: SurveyFieldError[] };
 
-/** Valida el formulario y guarda la respuesta (una sola vez: la segunda se rechaza con "respondida"). */
-export async function submitSurvey(store: PortalStore, token: string | null | undefined, form: SurveyFormLike, now: Date = new Date()): Promise<SubmitResult> {
+/**
+ * Valida el formulario y guarda la respuesta (una sola vez: la segunda se rechaza con "respondida"). `pruebaMotivo`
+ * ("sesion" o "parametro"): respuesta de prueba, no cuenta en resultados ni dispara avisos externos.
+ */
+export async function submitSurvey(
+  store: PortalStore,
+  token: string | null | undefined,
+  form: SurveyFormLike,
+  now: Date = new Date(),
+  opts: { pruebaMotivo?: string | null } = {},
+): Promise<SubmitResult> {
   const open = await openSurvey(store, token, now);
   if (open.status !== "abierta") return { ok: false, reason: open.status };
   const parsed = parseSurveyForm(form);
   if (!parsed.ok) return { ok: false, reason: "datos", errors: parsed.errors };
-  const r = await store.answerSurvey(open.survey.id, parsed.answer, now);
+  const prueba = opts.pruebaMotivo ?? null;
+  const r = await store.answerSurvey(open.survey.id, { ...parsed.answer, esPrueba: prueba !== null, pruebaMotivo: prueba }, now);
   if (!r.ok) return { ok: false, reason: r.reason === "no_existe" ? "invalida" : r.reason };
   return { ok: true, survey: r.survey, answer: r.answer };
 }

@@ -20,6 +20,7 @@ import { loadPortalConfig, type PortalSurveysConfig } from "../config";
 import type { Company, Contact, PortalStore, PortalUser } from "../store/types";
 import type { WhatsAppClient } from "../../whatsapp/client";
 import { isEmail, sendSurveyEmail, surveyEmailReady, surveyRedirectTo, type SurveyEmailSender } from "./email";
+import { firmaLine, loadSurveyFirma, surveyReplyTo } from "./encuestas-config";
 import { forwardText, invitationEmail, sellerNotice, sellerTaskText, type InvitationInput } from "./messages";
 import { isRealSale, lastRealSale, selectSurveyCandidates } from "./select";
 import { createSurveyLink, type CreatedSurvey } from "./service";
@@ -92,10 +93,10 @@ export async function deliverByEmail(
   inv: InvitationInput,
   env: Env,
   now: Date,
-  opts: { sendEmail?: SurveyEmailSender; replyTo?: string | null; userId?: number | null } = {},
+  opts: { sendEmail?: SurveyEmailSender; replyTo?: string | null; userId?: number | null; fromName?: string | null } = {},
 ): Promise<{ sent: boolean; to: string; error?: string }> {
   const msg = invitationEmail(inv);
-  const res = await (opts.sendEmail ?? sendSurveyEmail)({ ...msg, to: contact.email!, replyTo: opts.replyTo ?? null }, env);
+  const res = await (opts.sendEmail ?? sendSurveyEmail)({ ...msg, to: contact.email!, replyTo: opts.replyTo ?? null, fromName: opts.fromName ?? null }, env);
   if (!res.sent) return { sent: false, to: res.to, error: res.error };
   await store.markSurveySent(created.survey.id, now, "email");
   await store.addActivity({
@@ -190,6 +191,10 @@ export async function runSurveyInvites(input: RunSurveyInvitesInput): Promise<Su
   }
 
   const emailReady = surveyEmailReady(env);
+  // corrida M: la firma de postventa (nunca el vendedor) y a dónde responde el cliente
+  const firma = await loadSurveyFirma(store);
+  const reply = surveyReplyTo(env);
+  const pie = reply.kind === "sin_buzon" ? reply.pie : null;
   for (const { company, lastSale } of sel.candidates) {
     const base = { companyId: company.id, razonSocial: company.razonSocial, ultimaVenta: lastSale.fecha };
     const push = (status: InviteStatus, detalle?: string) => report.resultados.push({ ...base, status, ...(detalle ? { detalle } : {}) });
@@ -217,18 +222,24 @@ export async function runSurveyInvites(input: RunSurveyInvitesInput): Promise<Su
         expiresDays: cfg.expiresDays,
         onlyIfNoneSince: sel.cooldownSince,
         env,
+        firma: firmaLine(firma),
+        vendedorId: company.ownerUserId,
       });
       if (!created) {
         report.yaEncuestadas++;
         push("ya_encuestada");
         continue;
       }
-      const inv: InvitationInput = { razonSocial: company.razonSocial, url: created.url, expiresAt: created.survey.expiresAt, contactName: contact?.nombre ?? null, sellerName: owner?.nombre ?? null };
+      const inv: InvitationInput = { razonSocial: company.razonSocial, url: created.url, expiresAt: created.survey.expiresAt, contactName: contact?.nombre ?? null, firma, pie };
       // entre crear y entregar: si algo lanza, la encuesta queda vencida sin enviar (no cuenta) y no bloquea 6 meses
       try {
         let emailError: string | undefined;
         if (byEmail) {
-          const r = await deliverByEmail(store, company, contact!, created, inv, env, now, { sendEmail: input.sendEmail });
+          const r = await deliverByEmail(store, company, contact!, created, inv, env, now, {
+            sendEmail: input.sendEmail,
+            replyTo: reply.kind === "reply_to" ? reply.email : null,
+            fromName: firma.remitente,
+          });
           if (r.sent) {
             report.correos++;
             push("correo", r.to);

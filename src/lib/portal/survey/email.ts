@@ -40,6 +40,26 @@ export function isEmail(v: string | null | undefined): v is string {
 export interface SurveyEmailInput extends EmailMessage {
   to: string;
   replyTo?: string | null;
+  /** Corrida M: nombre visible del remitente ("Postventa 360 Tyres"); la dirección es siempre la de EMAIL_FROM. */
+  fromName?: string | null;
+}
+
+/** EMAIL_FROM con otro nombre visible: "Postventa 360 Tyres <cotizaciones@dominio.pe>" (misma dirección y dominio). */
+export function fromWithName(emailFrom: string, name: string | null | undefined): string {
+  const from = emailFrom.trim();
+  const n = (name ?? "").replace(/["<>\r\n]/g, "").trim();
+  if (!n) return from;
+  const m = /<([^<>\s]+@[^<>\s]+)>/.exec(from);
+  const addr = m ? m[1]! : from;
+  return `${n} <${addr}>`;
+}
+
+/** Dirección de EMAIL_FROM (sin el nombre visible), o null. */
+export function emailFromAddress(env: Env = process.env): string | null {
+  const from = (env.EMAIL_FROM ?? "").trim();
+  if (!from) return null;
+  const m = /<([^<>\s]+@[^<>\s]+)>/.exec(from);
+  return m ? m[1]! : from;
 }
 
 export interface SurveyEmailResult {
@@ -59,7 +79,7 @@ export const sendSurveyEmail: SurveyEmailSender = async (msg, env) => {
   const { Resend } = await import("resend");
   const resend = new Resend(env.RESEND_API_KEY);
   const { data, error } = await resend.emails.send({
-    from: env.EMAIL_FROM!.trim(),
+    from: fromWithName(env.EMAIL_FROM!, msg.fromName),
     to: [to],
     replyTo: msg.replyTo || undefined,
     subject: msg.subject,

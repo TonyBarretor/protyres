@@ -4,11 +4,14 @@
  * formulario que llega aquí y vuelve con redirect (funciona sin JavaScript). op: "empezar" (inicio o paso 0 del general),
  * "paso" (guardar una pregunta: dir = siguiente/atras/saltar), "nueva" (otra persona de la misma empresa).
  * Límite de intentos y Content-Length: src/proxy.ts (survey/valor/gate.ts); aquí el tamaño real del formulario.
+ * Corrida M: al completarse, aviso de respuesta nueva (onSurveyCompleted) después de responder al navegador.
  */
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { SESSION_COOKIE } from "@/lib/portal/auth/constants";
 import { getPortalStore } from "@/lib/portal/store";
+import { notifySurveyCompletedSafe, valorEvent } from "@/lib/portal/survey/notify";
 import { isSurveyTokenShape } from "@/lib/portal/survey/tokens";
 import { resumeStep, valorFormTooLarge } from "@/lib/portal/survey/valor/questions";
 import {
@@ -66,6 +69,10 @@ export async function valorAction(formData: FormData): Promise<void> {
     // enlace revocado o sin respuesta en este teléfono (cookie borrada): al inicio del enlace
     redirect(valorStepUrl(ref, { prueba }));
   }
-  if (r.next === "fin") redirect(valorPath(ref));
+  if (r.next === "fin") {
+    // corrida M: aviso de respuesta nueva (las de prueba solo dejan una línea en el registro)
+    if (r.completed) after(() => notifySurveyCompletedSafe(store, () => valorEvent(store, r.response)));
+    redirect(valorPath(ref));
+  }
   redirect(valorStepUrl(ref, { p: r.next, prueba }));
 }

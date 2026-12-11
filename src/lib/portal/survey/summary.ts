@@ -3,7 +3,7 @@
  *
  * NPS = % promotores (9–10) − % detractores (0–6), de −100 a 100; los pasivos (7–8) solo cuentan en el total.
  */
-import type { PortalStore, SurveyResponse } from "../store/types";
+import type { PortalStore, Survey, SurveyResponse } from "../store/types";
 import { valoraLabel } from "./questions";
 
 export interface SurveySummary {
@@ -86,4 +86,60 @@ export async function loadSurveySummary(
   const ids = [...new Set(s.comentarios.map((c) => c.companyId))];
   const names = new Map((ids.length ? await store.getCompaniesByIds(ids) : []).map((c) => [c.id, c.razonSocial]));
   return { ...s, months, comentariosEmpresa: s.comentarios.map((c) => ({ ...c, empresa: names.get(c.companyId) ?? `empresa ${c.companyId}` })) };
+}
+
+// ── corrida M: resultados de la encuesta de entrega como indicadores ──
+
+/** Con menos respuestas, los indicadores llevan la nota "muestra pequeña (n)" en lugar de presentarse como conclusión. */
+export const MUESTRA_MINIMA_ENTREGA = 5;
+
+export interface FirmaRate {
+  /** Línea de la firma; SIN_FIRMA para las enviadas antes de la corrida M. */
+  firma: string;
+  enviadas: number;
+  respondidas: number;
+  /** % de respondidas sobre enviadas (null sin enviadas). */
+  tasa: number | null;
+}
+
+export interface EntregaResults {
+  enviadas: number;
+  respondidas: number;
+  tasa: number | null;
+  muestraPequena: boolean;
+  summary: SurveySummary;
+  /** % de las respuestas que autorizan ser referencia. */
+  pctReferencia: number | null;
+  porFirma: FirmaRate[];
+}
+
+export const SIN_FIRMA = "Sin firma registrada";
+
+/** Puro: encuestas del período (enviadas y su firma) y respuestas reales del mismo alcance. */
+export function entregaResults(
+  surveys: Pick<Survey, "enviadaAt" | "estado" | "firma">[],
+  responses: SurveyResponse[],
+  opts: { maxComentarios?: number } = {},
+): EntregaResults {
+  const sent = surveys.filter((s) => s.enviadaAt || s.estado === "respondida");
+  const summary = summarizeSurveys(responses, { maxComentarios: opts.maxComentarios ?? 10 });
+  const by = new Map<string, FirmaRate>();
+  for (const s of sent) {
+    const k = s.firma?.trim() || SIN_FIRMA;
+    const row = by.get(k) ?? { firma: k, enviadas: 0, respondidas: 0, tasa: null };
+    row.enviadas++;
+    if (s.estado === "respondida") row.respondidas++;
+    by.set(k, row);
+  }
+  const porFirma = [...by.values()].map((r) => ({ ...r, tasa: r.enviadas ? Math.round((r.respondidas / r.enviadas) * 100) : null })).sort((a, b) => b.enviadas - a.enviadas);
+  const respondidas = sent.filter((s) => s.estado === "respondida").length;
+  return {
+    enviadas: sent.length,
+    respondidas,
+    tasa: sent.length ? Math.round((respondidas / sent.length) * 100) : null,
+    muestraPequena: summary.respuestas < MUESTRA_MINIMA_ENTREGA,
+    summary,
+    pctReferencia: summary.respuestas ? Math.round((summary.referencias / summary.respuestas) * 100) : null,
+    porFirma,
+  };
 }

@@ -12,6 +12,7 @@ import { parseCompetitors } from "@/lib/portal/survey/valor/competitors";
 import { canSeeValorCompany } from "@/lib/portal/survey/valor/dataset";
 import { cargoDe } from "@/lib/portal/survey/valor/themes";
 import { formatLimaShort } from "@/lib/portal/ui/time";
+import { ATENCION_LABELS, canSeeAtencionDetail, destacaLabel, mejorarLabel, stripValorAtencion } from "@/lib/portal/survey/atencion";
 import "../../encuestas/resultados/resultados.css";
 
 const GROUP = { promotor: "promotor", pasivo: "pasivo", detractor: "detractor" };
@@ -21,13 +22,19 @@ export interface ValueSurveyBlockData {
   responses: ValueSurveyResponse[];
   /** false: solo cuántas respuestas hay. */
   detalle: boolean;
+  /** Corrida M: cuándo se invitó a la empresa (la primera invitación registrada), y si ve la atención del asesor. */
+  invitadaAt?: Date | null;
+  atencion?: boolean;
 }
 
 /** null si la empresa no tiene respuestas reales (las de prueba no cuentan). */
-export async function loadValueSurveyBlock(store: Pick<PortalStore, "listValueResponses">, company: Company, user: PortalUser): Promise<ValueSurveyBlockData | null> {
-  const responses = await store.listValueResponses({ companyId: company.id });
-  if (!responses.length) return null;
-  return { company, responses, detalle: canSeeValorCompany(user, company) || company.ownerUserId === null };
+export async function loadValueSurveyBlock(store: Pick<PortalStore, "listValueResponses" | "listValueInvites">, company: Company, user: PortalUser): Promise<ValueSurveyBlockData | null> {
+  const [raw, invites] = await Promise.all([store.listValueResponses({ companyId: company.id }), store.listValueInvites({ companyIds: [company.id] }).catch(() => [])]);
+  if (!raw.length) return null;
+  // corrida M: la atención del asesor de cada respuesta solo la ven supervisor y administrador
+  const atencion = canSeeAtencionDetail(user);
+  const responses = atencion ? raw : raw.map((r) => ({ ...r, answers: stripValorAtencion(r.answers) }));
+  return { company, responses, detalle: canSeeValorCompany(user, company) || company.ownerUserId === null, invitadaAt: invites[0]?.createdAt ?? null, atencion };
 }
 
 export function ValueSurveyBlock({ data }: { data: ValueSurveyBlockData | null }) {
@@ -39,6 +46,7 @@ export function ValueSurveyBlock({ data }: { data: ValueSurveyBlockData | null }
     <div className="pt-section-head">
       <h2 id="encuesta-valor-title">Encuesta de valor</h2>
       <span className="pt-muted pt-small">
+        {data.invitadaAt ? `Invitada el ${formatLimaShort(data.invitadaAt)} · ` : ""}
         {responses.length} persona{responses.length === 1 ? "" : "s"} · {completas} completa{completas === 1 ? "" : "s"}
       </span>
     </div>
@@ -77,6 +85,17 @@ export function ValueSurveyBlock({ data }: { data: ValueSurveyBlockData | null }
                 <>
                   <dt>Le importa menos</dt>
                   <dd>{a.menos.map((id) => atributoLabel(id, cfg)).join(" · ")}</dd>
+                </>
+              ) : null}
+              {data.atencion && typeof a.atencion === "number" ? (
+                <>
+                  <dt>Atención del asesor</dt>
+                  <dd>
+                    <strong>{a.atencion}/5</strong> ({ATENCION_LABELS[a.atencion]})
+                    {a.atencionDestaca?.length ? ` · destaca: ${a.atencionDestaca.map(destacaLabel).join(", ")}` : ""}
+                    {a.atencionMejorar?.length ? ` · debería mejorar: ${a.atencionMejorar.map(mejorarLabel).join(", ")}` : ""}
+                    {a.atencionComentario ? ` · «${a.atencionComentario}»` : ""}
+                  </dd>
                 </>
               ) : null}
               {typeof a.nps === "number" ? (

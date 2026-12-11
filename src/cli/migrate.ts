@@ -833,6 +833,32 @@ export const STATEMENTS = [
   // corrida R: versión de la caché de Match (matchVersion: max(updated_at) por índice, sin recorrer la tabla)
   `create index if not exists companies_updated_at_idx on companies (updated_at)`,
   `create index if not exists sunat_padron_updated_at_idx on sunat_padron (updated_at)`,
+  // Corrida M (encuestas): con qué firma salió cada encuesta y a qué vendedor se atribuye la atención (dueño al crearla);
+  // la pregunta sobre la atención del asesor (opcional; las respuestas anteriores quedan sin ella) y la marca de prueba.
+  `alter table surveys add column if not exists firma text`,
+  `alter table surveys add column if not exists vendedor_id integer`,
+  `alter table survey_answers add column if not exists atencion integer`,
+  `alter table survey_answers add column if not exists atencion_destaca jsonb not null default '[]'::jsonb`,
+  `alter table survey_answers add column if not exists atencion_mejorar jsonb not null default '[]'::jsonb`,
+  `alter table survey_answers add column if not exists atencion_comentario text`,
+  `alter table survey_answers add column if not exists es_prueba boolean not null default false`,
+  `alter table survey_answers add column if not exists prueba_motivo text`,
+  `alter table value_survey_invites add column if not exists firma text`,
+  // Corrida M (encuestas): respuestas ya vistas por cada usuario (globo de "Encuestas" y tarjeta de la Agenda) y ajustes
+  // editables desde el portal sin desplegar (por ahora la firma de las encuestas).
+  `create table if not exists survey_seen (
+    user_id integer not null,
+    kind text not null,
+    response_id integer not null,
+    seen_at timestamptz not null default now(),
+    primary key (user_id, kind, response_id)
+  )`,
+  `create table if not exists portal_settings (
+    key text primary key,
+    value jsonb not null,
+    updated_by integer,
+    updated_at timestamptz not null default now()
+  )`,
 ];
 
 /** Desde aquí empiezan las sentencias del portal: antes de ejecutarlas se pasa la guardia (migrate-guard.ts). */

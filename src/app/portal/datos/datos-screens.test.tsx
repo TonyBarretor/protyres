@@ -102,4 +102,25 @@ describe("/portal/datos", () => {
     expect(html).not.toContain("dt-card");
     expect(html).not.toContain("subir-stock");
   });
+
+  it("corrida M: tarjeta Correo en lenguaje llano y 'Enviar aviso de prueba' solo para el administrador", async () => {
+    const prev = { ...process.env };
+    try {
+      Object.assign(process.env, { RESEND_API_KEY: "re_test", EMAIL_FROM: "Cotizaciones <cotizaciones@envios.example-360.pe>", EMAIL_REDIRECT_TO: "pruebas@example.pe" });
+      delete process.env.SURVEY_NOTIFY_TO;
+      user = admin;
+      const html = await render();
+      const text = visible(html).replace(/\s+/g, " ");
+      expect(html).toContain('id="correo"');
+      expect(text).toContain("El envío de correo está activo. Sale desde cotizaciones@envios.example-360.pe");
+      expect(text).toContain("Desviado a pruebas@example.pe");
+      expect(text).toContain("Avisos de encuesta por correo: sin destinatarios");
+      expect(text).toContain("Enviar aviso de prueba");
+      const card = html.slice(html.indexOf('id="correo"'), html.indexOf("</article>", html.indexOf('id="correo"')));
+      expect(hasTechText(visible(card))).toBe(false);
+    } finally {
+      for (const k of ["RESEND_API_KEY", "EMAIL_FROM", "EMAIL_REDIRECT_TO"]) if (prev[k] === undefined) delete process.env[k];
+      Object.assign(process.env, prev);
+    }
+  });
 });

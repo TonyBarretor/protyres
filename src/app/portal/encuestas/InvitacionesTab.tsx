@@ -22,12 +22,13 @@ import {
   FLOTA_TRAMOS,
   INVITE_ESTADOS,
   inviteProgress,
-  inviteSigner,
   loadInviteData,
   parseInviteFilter,
   type InviteRow,
 } from "@/lib/portal/survey/valor/invites";
 import { generalSurveyUrl } from "@/lib/portal/survey/valor/tokens";
+import { firmaSubject, loadSurveyFirma } from "@/lib/portal/survey/encuestas-config";
+import { firmaSigner } from "@/lib/portal/survey/valor/invite-texts";
 import { formatLimaShort } from "@/lib/portal/ui/time";
 import { canSeeAll } from "@/lib/portal/auth/permissions";
 import { TIPO_CLIENTE_LABEL } from "@/lib/portal/centro/tipo-cliente";
@@ -95,9 +96,11 @@ export async function InvitacionesTab({ user, searchParams }: { user: PortalUser
     a[1].localeCompare(b[1], "es"),
   );
   const deps = [...new Set(data.rows.map((r) => r.departamento).filter((d): d is string => !!d))].sort((a, b) => a.localeCompare(b, "es"));
-  const signer = inviteSigner(user, cfg);
+  // corrida M: firma de postventa (nunca el vendedor), también en el asunto
+  const firma = await loadSurveyFirma(store);
+  const signer = firmaSigner(firma);
   const tipo = recordatorio ? "recordatorio" : "invitacion";
-  const subject = recordatorio ? cfg.invitaciones.asuntoRecordatorio : cfg.invitaciones.asunto;
+  const subject = firmaSubject(firma, recordatorio ? cfg.invitaciones.asuntoRecordatorio : cfg.invitaciones.asunto);
   const hasFilter = !!(f.vendedor || f.flota || f.compra || f.departamento || f.estado || f.q || f.tipo);
 
   return (
