@@ -340,7 +340,7 @@ describe("reporte por voz con el centro de compra", () => {
 describe("sondeo", () => {
   it("`sondeo` muestra el indicador y lo que falta; *falta* pregunta una por una (botones en sí/no) y guarda cada respuesta", async () => {
     const out = await say("sondeo zeta bus");
-    expect(out).toContain("📋 *Sondeo de TRANSPORTES ZETA BUS* — Sondeo 0 de 11 · faltan 3 clave");
+    expect(out).toContain("📋 *Sondeo de TRANSPORTES ZETA BUS* — Sondeo 0 de 12 · faltan 3 clave");
     expect(out).toContain("• Medidas que usan _(clave)_");
     const q1 = await say(press("Completar sondeo"));
     expect(q1).toContain("*Medidas que usan* _(clave)_");
@@ -358,7 +358,7 @@ describe("sondeo", () => {
     expect(det).toContain("¿Cuánto les sale?");
     await say("0.03 dólares por km");
     const end = await say("listo");
-    expect(end).toContain("✔ Listo (4 respuestas guardadas). Sondeo 4 de 11 · falta 1 clave");
+    expect(end).toContain("✔ Listo (4 respuestas guardadas). Sondeo 4 de 12 · falta 1 clave");
     const r = await portal.listSondeoRespuestas(ids[ZETA]);
     expect(r.map((x) => x.valor)).toContainEqual({ tipo: "si_no", si: true, detalle: "0.03 dólares por km" });
     expect(r.every((x) => x.origen === "bot")).toBe(true);
@@ -380,7 +380,7 @@ describe("sondeo", () => {
     expect(fixed).toContain("• Medidas que usan: 12R22.5");
     const ok = await say(press("Sí, guardar"));
     expect(ok).toContain("✔ Sondeo de *TRANSPORTES ZETA BUS* guardado: 6 respuestas y 1 nota.");
-    expect(ok).toContain("Sondeo 6 de 11 · claves completas");
+    expect(ok).toContain("Sondeo 6 de 12 · claves completas");
     const preguntas = await ensureSondeoPreguntas(portal);
     const vol = preguntas.find((p) => p.clave === "volumen")!;
     const r = await portal.listSondeoRespuestas(ids[ZETA]);

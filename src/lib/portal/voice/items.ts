@@ -93,7 +93,7 @@ export type LineRefMark = UbMark;
 // ── placa dictada (corrida J) ──
 
 /** Letras dichas por su nombre ("a be ce", "doble ve", "i griega") y cifras que spokenToDigits dejó en palabras ("uno"). */
-const LETTER_NAMES: Record<string, string> = {
+export const LETTER_NAMES: Record<string, string> = {
   a: "A", be: "B", b: "B", ce: "C", c: "C", se: "C", de: "D", d: "D", e: "E", efe: "F", f: "F", ge: "G", g: "G", hache: "H", h: "H", i: "I",
   jota: "J", j: "J", ka: "K", k: "K", ele: "L", l: "L", eme: "M", m: "M", ene: "N", n: "N", o: "O", pe: "P", p: "P", cu: "Q", q: "Q", erre: "R",
   ere: "R", r: "R", ese: "S", s: "S", te: "T", t: "T", u: "U", ve: "V", uve: "V", v: "V", w: "W", equis: "X", x: "X", ye: "Y", y: "Y", zeta: "Z", seta: "Z", z: "Z",

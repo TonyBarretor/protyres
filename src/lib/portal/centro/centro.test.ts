@@ -115,7 +115,7 @@ describe("sondeo", () => {
   it("siembra una vez, indicador con claves, desactivar no borra respuestas, medidas confirmadas y llantas al año", async () => {
     const { s, A } = await world();
     const preguntas = await ensureSondeoPreguntas(s);
-    expect(preguntas.filter((p) => p.juego === "principal")).toHaveLength(11);
+    expect(preguntas.filter((p) => p.juego === "principal")).toHaveLength(12);
     expect(await ensureSondeoPreguntas(s)).toHaveLength(preguntas.length);
     const q = (c: string) => preguntas.find((p) => p.juego === "principal" && p.clave === c)!;
     const v1 = validarValor(q("medidas"), { tipo: "medida", medidas: [{ medida: "12 R 22.5", unidades: 20 }, { medida: "12R22.5", unidades: null }] });
@@ -127,11 +127,11 @@ describe("sondeo", () => {
       { companyId: A, preguntaId: q("pago").id, valor: { tipo: "texto", texto: "30 días" }, origen: "voz" },
     ]);
     let estado = sondeoEstado(await s.listSondeoPreguntas(), await s.listSondeoRespuestas(A), "principal");
-    expect(estado.indicador).toBe("Sondeo 3 de 11 · falta 1 clave");
+    expect(estado.indicador).toBe("Sondeo 3 de 12 · falta 1 clave");
     expect(estado.faltanClave.map((p) => p.clave)).toEqual(["proveedor"]);
     await s.updateSondeoPregunta(q("pago").id, { activa: false });
     estado = sondeoEstado(await s.listSondeoPreguntas(), await s.listSondeoRespuestas(A), "principal");
-    expect(estado.indicador).toBe("Sondeo 2 de 10 · falta 1 clave");
+    expect(estado.indicador).toBe("Sondeo 2 de 11 · falta 1 clave");
     expect(await s.listSondeoRespuestas(A)).toHaveLength(3);
     const conf = sondeoConfirmado(await s.listSondeoPreguntas({ incluirInactivas: true }), await s.listSondeoRespuestas(A));
     expect(conf).toMatchObject({ medidas: [{ medida: "12R22.5", unidades: 20 }], llantasAnio: 480 });

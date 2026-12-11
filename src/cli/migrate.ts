@@ -833,6 +833,39 @@ export const STATEMENTS = [
   // corrida R: versión de la caché de Match (matchVersion: max(updated_at) por índice, sin recorrer la tabla)
   `create index if not exists companies_updated_at_idx on companies (updated_at)`,
   `create index if not exists sunat_padron_updated_at_idx on sunat_padron (updated_at)`,
+  // corrida M (sección 12): modelo del vehículo por placa (aparte de fleet_vehicles: reimportar o podar el padrón no lo
+  // borra) y tabla modelo -> medida de equipo original. Las claves (placa sin guion; marca y modelo solo letras y cifras)
+  // las calcula src/lib/portal/vehiculo/keys.ts al guardar.
+  `create table if not exists vehicle_models (
+    placa_key text primary key,
+    placa text not null,
+    marca text,
+    marca_key text,
+    modelo text not null,
+    modelo_key text not null,
+    modelo_origen text not null,
+    probable boolean not null default false,
+    medida text,
+    posicion text,
+    user_id integer,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  )`,
+  `create index if not exists vehicle_models_modelo_idx on vehicle_models (marca_key, modelo_key)`,
+  `create table if not exists modelo_medidas (
+    id serial primary key,
+    marca text not null,
+    marca_key text not null,
+    modelo text not null,
+    modelo_key text not null,
+    medida_oe text not null,
+    alternativas text[] not null default '{}',
+    fuente text,
+    updated_by integer,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  )`,
+  `create unique index if not exists modelo_medidas_key_idx on modelo_medidas (marca_key, modelo_key)`,
 ];
 
 /** Desde aquí empiezan las sentencias del portal: antes de ejecutarlas se pasa la guardia (migrate-guard.ts). */

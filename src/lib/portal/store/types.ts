@@ -2338,7 +2338,153 @@ export interface DataInventoryRepo {
   lastDataLoads(): Promise<DataLoad[]>;
 }
 
-export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo, DataInventoryRepo, PlaceRepo, SondeoRepo {
+// ── Corrida M: modelo del vehículo (sección 12) ──
+
+/**
+ * De dónde salió el modelo: la lista de flota del cliente, una consulta en SUNARP hecha por un usuario (el portal nunca
+ * consulta solo), una inspección en el patio o un dictado por el bot.
+ */
+export const MODELO_ORIGENES = ["lista_cliente", "sunarp_usuario", "inspeccion", "dictado"] as const;
+export type ModeloOrigen = (typeof MODELO_ORIGENES)[number];
+
+/**
+ * Modelo de un vehículo, por placa (tabla vehicle_models; aparte de fleet_vehicles: una reimportación o poda del padrón no
+ * lo toca). `probable`: se aplicó a todo su grupo (marca + clase + año + ejes) desde otra placa consultada; uno confirmado
+ * (probable false) nunca se pisa con uno probable.
+ */
+export interface VehicleModel {
+  /** Placa comparable: mayúsculas, sin guion ni espacios ("ABC123"). */
+  placaKey: string;
+  placa: string;
+  marca: string | null;
+  /** Marca comparable (mayúsculas, solo letras y cifras: "MERCEDES BENZ" = "Mercedes-Benz" = "MERCEDESBENZ"). */
+  marcaKey: string | null;
+  modelo: string;
+  /** Modelo comparable ("O 500" = "O500" = "o-500"). */
+  modeloKey: string;
+  origen: ModeloOrigen;
+  probable: boolean;
+  /** Medida declarada en la lista del cliente (canónica); manda sobre la de la tabla de modelos y la inferida. */
+  medida: string | null;
+  /** Posición declarada en la lista ("direccional", "tracción"...), tal cual. */
+  posicion: string | null;
+  userId: number | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface VehicleModelInput {
+  placa: string;
+  marca: string | null;
+  modelo: string;
+  origen: ModeloOrigen;
+  probable?: boolean;
+  medida?: string | null;
+  posicion?: string | null;
+  userId?: number | null;
+  at?: Date;
+}
+
+/** Tabla modelo -> medida de equipo original (y alternativas). La editan supervisor y administrador. */
+export interface ModeloMedida {
+  id: number;
+  marca: string;
+  marcaKey: string;
+  modelo: string;
+  modeloKey: string;
+  /** Medida de equipo original (canónica, "295/80R22.5"). */
+  medidaOe: string;
+  alternativas: string[];
+  /** Fuente pública (ficha técnica del fabricante) o nota del área técnica. */
+  fuente: string | null;
+  updatedBy: number | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface ModeloMedidaInput {
+  marca: string;
+  modelo: string;
+  medidaOe: string;
+  alternativas?: string[];
+  fuente?: string | null;
+  userId?: number | null;
+  at?: Date;
+}
+
+/** Un vehículo del padrón de la empresa con su modelo (si lo hay) y la medida que da la tabla de modelos. */
+export interface FleetModelVehicle {
+  id: number;
+  placa: string;
+  /** Marca normalizada (normMarca). */
+  marca: string | null;
+  clase: string | null;
+  anio: number | null;
+  ejes: number | null;
+  /** Dato MTC (null si no se encontró). */
+  llantas: number | null;
+  /** La inferida (config/tyre-inference.json). */
+  medidaInferida: string | null;
+  confianzaInferida: Confianza | null;
+  modelo: VehicleModel | null;
+  /** Medida de la tabla modelo -> medida para su marca y modelo (null si el modelo no está o no hay modelo). */
+  medidaModelo: string | null;
+}
+
+/** Modelo ya registrado para una marca (sugerencias del campo "Modelo"), con cuántos vehículos lo tienen. */
+export interface ModelSuggestion {
+  marcaKey: string;
+  modelo: string;
+  vehiculos: number;
+}
+
+/** Fila agregada para el tablero de modelos: vehículos con modelo por empresa, modelo y medida inferida. */
+export interface ModelStatsRow {
+  companyId: number;
+  marca: string | null;
+  marcaKey: string | null;
+  modelo: string;
+  modeloKey: string;
+  medidaInferida: string | null;
+  medidaOe: string | null;
+  alternativas: string[];
+  vehiculos: number;
+}
+
+export interface ModelStatsData {
+  rows: ModelStatsRow[];
+  /** Vehículos del padrón (sin los cargados a mano) y de cuántas empresas. */
+  totalVehiculos: number;
+  /** Vehículos del padrón por empresa, solo de las empresas con algún modelo. */
+  flotas: { companyId: number; razonSocial: string; vehiculos: number }[];
+}
+
+export interface VehicleModelRepo {
+  /**
+   * Guarda el modelo de esas placas (una por placa; la última gana). Con `keepConfirmed`, no pisa una placa que ya tiene
+   * un modelo confirmado (probable false): así se aplica "a todo el grupo". Devuelve cuántas guardó y cuántas saltó.
+   */
+  saveVehicleModels(rows: VehicleModelInput[], opts?: { keepConfirmed?: boolean }): Promise<{ saved: number; skipped: number }>;
+  /** Los modelos de esas placas (sin guion ni mayúsculas que importen). */
+  listVehicleModels(placas: string[]): Promise<VehicleModel[]>;
+  /** El padrón de la empresa (sin los cargados a mano) con su modelo y la medida por modelo, por placa. Una consulta. */
+  fleetModelView(companyId: number): Promise<FleetModelVehicle[]>;
+  /**
+   * Modelos ya registrados (en cualquier empresa) y los de la tabla de medidas, para las marcas de la flota de esa empresa;
+   * por marca, de más a menos vehículos. Una consulta (no espera a la flota: va en la misma ronda de la ficha).
+   */
+  modelSuggestions(companyId: number): Promise<ModelSuggestion[]>;
+  listModeloMedidas(): Promise<ModeloMedida[]>;
+  /** Crea o actualiza por (marca, modelo) comparables. */
+  saveModeloMedida(input: ModeloMedidaInput): Promise<ModeloMedida>;
+  deleteModeloMedida(id: number): Promise<boolean>;
+  /** Empresas con algún vehículo de ese modelo (para recalcular Match y el puntaje al cambiar su medida). */
+  companiesWithModel(marcaKey: string, modeloKey: string): Promise<number[]>;
+  /** Lo que necesita el tablero de modelos (model-stats.ts lo resume). */
+  modelStatsData(): Promise<ModelStatsData>;
+}
+
+export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo, DataInventoryRepo, PlaceRepo, SondeoRepo, VehicleModelRepo {
   /** Escribe lo pendiente (JSON); no-op en Postgres. Los CLI la llaman antes de salir. */
   flush(): Promise<void>;
   close(): Promise<void>;

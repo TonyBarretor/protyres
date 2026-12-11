@@ -7,6 +7,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CLOSED_STAGES, isClosedStage, stageProbability } from "../stages";
+import { canonicalTyre, cleanModelo, marcaKey as vMarcaKey, medidaEfectiva, modeloKey as vModeloKey, placaKey as vPlacaKey } from "../vehiculo/keys";
+import { altList, modelSuggestionList } from "../vehiculo/store-helpers";
 import {
   btrim,
   companyNameKey,
@@ -143,6 +145,14 @@ import type {
   MatchVisit,
   MatchVisitFilter,
   MatchVisitInput,
+  Confianza,
+  FleetModelVehicle,
+  ModelStatsData,
+  ModelSuggestion,
+  ModeloMedida,
+  ModeloMedidaInput,
+  VehicleModel,
+  VehicleModelInput,
 } from "./types";
 
 interface StoredLoginToken extends LoginToken {
@@ -204,6 +214,9 @@ interface FileData {
   places?: CompanyPlace[];
   sondeoPreguntas?: SondeoPregunta[];
   sondeoRespuestas?: SondeoRespuesta[];
+  /** Corrida M: modelo por placa y tabla modelo -> medida. */
+  vehicleModels?: VehicleModel[];
+  modeloMedidas?: ModeloMedida[];
 }
 
 /** Campos Date por colección (JSON los guarda como texto ISO). */
@@ -244,6 +257,8 @@ const DATE_FIELDS: Record<string, string[]> = {
   places: ["visitadoAt", "createdAt", "updatedAt"],
   sondeoPreguntas: ["createdAt", "updatedAt"],
   sondeoRespuestas: ["createdAt"],
+  vehicleModels: ["createdAt", "updatedAt"],
+  modeloMedidas: ["createdAt", "updatedAt"],
 };
 
 const DEBOUNCE_MS = 300;
@@ -410,6 +425,9 @@ export class JsonPortalStore implements PortalStore {
   private places = new Map<number, CompanyPlace>();
   private sondeoPreguntas = new Map<number, SondeoPregunta>();
   private sondeoRespuestas: SondeoRespuesta[] = [];
+  /** Corrida M: modelo por placa (clave sin guion) y tabla modelo -> medida. */
+  private vehicleModels = new Map<string, VehicleModel>();
+  private modeloMedidas = new Map<number, ModeloMedida>();
   /**
    * Límite de intentos (corrida E, punto 5): solo en memoria, no va al archivo (el store JSON es de un proceso; en
    * producción manda la tabla rate_limit_hits de Postgres). Clave `bucket|ventana`.
@@ -523,6 +541,8 @@ export class JsonPortalStore implements PortalStore {
     for (const pl of revive("places", raw.places)) this.places.set(pl.id, pl);
     for (const q of revive("sondeoPreguntas", raw.sondeoPreguntas)) this.sondeoPreguntas.set(q.id, q);
     this.sondeoRespuestas = revive("sondeoRespuestas", raw.sondeoRespuestas);
+    for (const m of revive("vehicleModels", raw.vehicleModels)) this.vehicleModels.set(m.placaKey, m);
+    for (const m of revive("modeloMedidas", raw.modeloMedidas)) this.modeloMedidas.set(m.id, m);
     this.migrateOperacionPlaces();
   }
 
@@ -581,6 +601,8 @@ export class JsonPortalStore implements PortalStore {
       places: [...this.places.values()],
       sondeoPreguntas: [...this.sondeoPreguntas.values()],
       sondeoRespuestas: this.sondeoRespuestas,
+      vehicleModels: [...this.vehicleModels.values()],
+      modeloMedidas: [...this.modeloMedidas.values()],
     };
   }
 
@@ -877,8 +899,10 @@ export class JsonPortalStore implements PortalStore {
     if (opts.withMedidas) {
       for (const r of page) {
         const counts = new Map<string, number>();
+        const eff = this.medidaDe();
         for (const key of this.fleetByCompany.get(r.id) ?? []) {
-          const m = this.fleet.get(key)?.medidaProbable;
+          const v = this.fleet.get(key);
+          const m = v ? eff(v).medida : null;
           if (m) counts.set(m, (counts.get(m) ?? 0) + 1);
         }
         r.medidas = topMedidas(counts);
@@ -1033,13 +1057,16 @@ export class JsonPortalStore implements PortalStore {
 
   async fleetByBrand(companyId: number): Promise<FleetGroup[]> {
     const agg = new Map<string, FleetAggRow>();
+    const eff = this.medidaDe();
     for (const key of this.fleetByCompany.get(companyId) ?? []) {
       const v = this.fleet.get(key)!;
       if (v.origen === "manual") continue;
       const marca = v.marca ? normMarca(v.marca) : null;
-      const k = [marca, v.clase, v.medidaProbable, v.confianza].join("\u0000");
+      // corrida M: con modelo (o medida declarada en la lista del cliente) vale esa medida
+      const { medida, confianza } = eff(v);
+      const k = [marca, v.clase, medida, confianza].join("\u0000");
       let r = agg.get(k);
-      if (!r) agg.set(k, (r = { marca, clase: v.clase, medida: v.medidaProbable, confianza: v.confianza, unidades: 0, anioMin: null, anioMax: null, llantas: 0, unidadesConLlantas: 0 }));
+      if (!r) agg.set(k, (r = { marca, clase: v.clase, medida, confianza, unidades: 0, anioMin: null, anioMax: null, llantas: 0, unidadesConLlantas: 0 }));
       r.unidades++;
       if (v.anio !== null) {
         r.anioMin = r.anioMin === null ? v.anio : Math.min(r.anioMin, v.anio);
@@ -2652,6 +2679,7 @@ export class JsonPortalStore implements PortalStore {
       const prev = lost.get(o.companyId);
       if (!prev || o.closedAt > prev) lost.set(o.companyId, o.closedAt);
     }
+    const eff = this.medidaDe();
     for (const c of [...this.companies.values()].sort((a, b) => a.id - b.id)) {
       if (ids && !ids.has(c.id)) continue;
       const medidas: Record<string, number> = {};
@@ -2659,7 +2687,8 @@ export class JsonPortalStore implements PortalStore {
       for (const key of this.fleetByCompany.get(c.id) ?? []) {
         const v = this.fleet.get(key);
         if (!v) continue;
-        if (v.medidaProbable) medidas[v.medidaProbable] = (medidas[v.medidaProbable] ?? 0) + 1;
+        const medida = eff(v).medida;
+        if (medida) medidas[medida] = (medidas[medida] ?? 0) + 1;
         const m = normMarca(v.marca);
         if (m && prefs.has(m)) marcasPreferidas[m] = (marcasPreferidas[m] ?? 0) + 1;
       }
@@ -2770,6 +2799,7 @@ export class JsonPortalStore implements PortalStore {
   async matchInputs(companyIds?: number[]): Promise<MatchCompanyInput[]> {
     const out: MatchCompanyInput[] = [];
     const only = companyIds ? new Set(companyIds) : null;
+    const eff = this.medidaDe();
     for (const c of [...this.companies.values()].sort((a, b) => a.id - b.id)) {
       if (only && !only.has(c.id)) continue;
       const medidas: Record<string, MatchFleetSize> = {};
@@ -2778,8 +2808,9 @@ export class JsonPortalStore implements PortalStore {
         const v = this.fleet.get(key);
         if (!v) continue;
         if (v.clase) clases[v.clase] = (clases[v.clase] ?? 0) + 1;
-        if (!v.medidaProbable) continue;
-        const m = (medidas[v.medidaProbable] ??= { unidades: 0, llantas: 0, sinLlantas: {} });
+        const medida = eff(v).medida;
+        if (!medida) continue;
+        const m = (medidas[medida] ??= { unidades: 0, llantas: 0, sinLlantas: {} });
         m.unidades++;
         if (v.llantas !== null) m.llantas += v.llantas;
         else {
@@ -3060,5 +3091,190 @@ export class JsonPortalStore implements PortalStore {
       [...this.companies.values()].map((c) => ({ company: c, sunat: this.sunatOf(c.ruc) })),
       q.departamento,
     );
+  }
+
+  // ── corrida M: modelo del vehículo ──
+
+  /** La medida que vale para cada vehículo (vehiculo/keys.ts medidaEfectiva), con la tabla de modelos leída una vez. */
+  private medidaDe(): (v: FleetVehicle) => { medida: string | null; confianza: Confianza | null } {
+    const plain = (v: FleetVehicle) => ({ medida: v.medidaProbable, confianza: v.medidaProbable ? v.confianza : null });
+    if (!this.vehicleModels.size) return plain;
+    const table = this.medidaTable();
+    return (v) => {
+      const m = this.vehicleModels.get(vPlacaKey(v.placa));
+      if (!m) return plain(v);
+      const mm = m.marcaKey ? table.get(`${m.marcaKey}|${m.modeloKey}`) : undefined;
+      const e = medidaEfectiva({ medidaInferida: v.medidaProbable, confianzaInferida: v.confianza, medidaDeclarada: m.medida, medidaModelo: mm?.medidaOe ?? null, probable: m.probable });
+      return { medida: e.medida, confianza: e.confianza };
+    };
+  }
+
+  private medidaTable(): Map<string, ModeloMedida> {
+    return new Map([...this.modeloMedidas.values()].map((m) => [`${m.marcaKey}|${m.modeloKey}`, m]));
+  }
+
+  async saveVehicleModels(rows: VehicleModelInput[], opts: { keepConfirmed?: boolean } = {}): Promise<{ saved: number; skipped: number }> {
+    let saved = 0;
+    let skipped = 0;
+    // una por placa: la última gana
+    const last = new Map<string, VehicleModelInput>();
+    for (const r of rows) last.set(vPlacaKey(r.placa) || `?${last.size}`, r);
+    for (const r of last.values()) {
+      const key = vPlacaKey(r.placa);
+      const modelo = cleanModelo(r.modelo);
+      if (!key || !modelo) {
+        skipped++;
+        continue;
+      }
+      const prev = this.vehicleModels.get(key);
+      const probable = r.probable ?? false;
+      if (opts.keepConfirmed && prev && !prev.probable && probable) {
+        skipped++;
+        continue;
+      }
+      const at = r.at ?? new Date();
+      // con medida o posición (lista del cliente) se guardan las dos; sin ellas se conservan las que había
+      const detail = r.medida !== undefined || r.posicion !== undefined;
+      this.vehicleModels.set(key, {
+        placaKey: key,
+        placa: r.placa.trim().toUpperCase(),
+        marca: r.marca ? normMarca(r.marca) : null,
+        marcaKey: vMarcaKey(r.marca),
+        modelo,
+        modeloKey: vModeloKey(modelo),
+        origen: r.origen,
+        probable,
+        // la medida y la posición de la lista no se pierden si luego se corrige solo el modelo
+        medida: detail ? canonicalTyre(r.medida) : (prev?.medida ?? null),
+        posicion: detail ? r.posicion?.trim().slice(0, 60) || null : (prev?.posicion ?? null),
+        userId: r.userId ?? null,
+        createdAt: prev?.createdAt ?? at,
+        updatedAt: at,
+      });
+      saved++;
+    }
+    if (saved) this.changed();
+    return { saved, skipped };
+  }
+
+  async listVehicleModels(placas: string[]): Promise<VehicleModel[]> {
+    const keys = [...new Set(placas.map(vPlacaKey).filter(Boolean))].sort();
+    return keys.flatMap((k) => {
+      const m = this.vehicleModels.get(k);
+      return m ? [{ ...m }] : [];
+    });
+  }
+
+  async fleetModelView(companyId: number): Promise<FleetModelVehicle[]> {
+    const table = this.medidaTable();
+    const out: FleetModelVehicle[] = [];
+    for (const key of this.fleetByCompany.get(companyId) ?? []) {
+      const v = this.fleet.get(key)!;
+      if (v.origen === "manual") continue;
+      const m = this.vehicleModels.get(vPlacaKey(v.placa)) ?? null;
+      const mm = m?.marcaKey ? table.get(`${m.marcaKey}|${m.modeloKey}`) : undefined;
+      out.push({
+        id: v.id,
+        placa: v.placa,
+        marca: v.marca ? normMarca(v.marca) || null : null,
+        clase: v.clase,
+        anio: v.anio,
+        ejes: v.ejes,
+        llantas: v.llantas,
+        medidaInferida: v.medidaProbable,
+        confianzaInferida: v.medidaProbable ? v.confianza : null,
+        modelo: m ? { ...m } : null,
+        medidaModelo: mm?.medidaOe ?? null,
+      });
+    }
+    return out.sort((a, b) => a.placa.localeCompare(b.placa) || a.id - b.id);
+  }
+
+  async modelSuggestions(companyId: number): Promise<ModelSuggestion[]> {
+    const want = new Set<string>();
+    for (const key of this.fleetByCompany.get(companyId) ?? []) {
+      const mk = vMarcaKey(this.fleet.get(key)?.marca);
+      if (mk) want.add(mk);
+    }
+    if (!want.size) return [];
+    const agg = new Map<string, { marcaKey: string; forms: Map<string, number>; vehiculos: number }>();
+    const add = (mk: string, modeloK: string, modelo: string, n: number) => {
+      const k = `${mk}|${modeloK}`;
+      const e = agg.get(k) ?? { marcaKey: mk, forms: new Map<string, number>(), vehiculos: 0 };
+      e.forms.set(modelo, (e.forms.get(modelo) ?? 0) + 1);
+      e.vehiculos += n;
+      agg.set(k, e);
+    };
+    for (const m of this.vehicleModels.values()) if (m.marcaKey && want.has(m.marcaKey)) add(m.marcaKey, m.modeloKey, m.modelo, 1);
+    for (const m of this.modeloMedidas.values()) if (want.has(m.marcaKey)) add(m.marcaKey, m.modeloKey, m.modelo, 0);
+    return modelSuggestionList([...agg.values()]);
+  }
+
+  async listModeloMedidas(): Promise<ModeloMedida[]> {
+    return [...this.modeloMedidas.values()]
+      .map((m) => ({ ...m, alternativas: [...m.alternativas] }))
+      .sort((a, b) => a.marcaKey.localeCompare(b.marcaKey) || a.modeloKey.localeCompare(b.modeloKey) || a.id - b.id);
+  }
+
+  async saveModeloMedida(input: ModeloMedidaInput): Promise<ModeloMedida> {
+    const mk = vMarcaKey(input.marca);
+    const modelo = cleanModelo(input.modelo);
+    const medida = canonicalTyre(input.medidaOe);
+    if (!mk || !modelo || !medida) throw new Error("Faltan la marca, el modelo o una medida válida");
+    const at = input.at ?? new Date();
+    const prev = [...this.modeloMedidas.values()].find((m) => m.marcaKey === mk && m.modeloKey === vModeloKey(modelo));
+    const id = prev?.id ?? Math.max(0, ...this.modeloMedidas.keys()) + 1;
+    const row: ModeloMedida = {
+      id,
+      marca: normMarca(input.marca),
+      marcaKey: mk,
+      modelo,
+      modeloKey: vModeloKey(modelo),
+      medidaOe: medida,
+      alternativas: altList(input.alternativas, medida),
+      fuente: input.fuente?.trim() || null,
+      updatedBy: input.userId ?? null,
+      createdAt: prev?.createdAt ?? at,
+      updatedAt: at,
+    };
+    this.modeloMedidas.set(id, row);
+    this.changed();
+    return { ...row, alternativas: [...row.alternativas] };
+  }
+
+  async deleteModeloMedida(id: number): Promise<boolean> {
+    const ok = this.modeloMedidas.delete(id);
+    if (ok) this.changed();
+    return ok;
+  }
+
+  async companiesWithModel(marcaKey: string, modeloKey: string): Promise<number[]> {
+    const placas = new Set([...this.vehicleModels.values()].filter((m) => m.marcaKey === marcaKey && m.modeloKey === modeloKey).map((m) => m.placaKey));
+    if (!placas.size) return [];
+    const ids = new Set<number>();
+    for (const v of this.fleet.values()) if (placas.has(vPlacaKey(v.placa))) ids.add(v.companyId);
+    return [...ids].sort((a, b) => a - b);
+  }
+
+  async modelStatsData(): Promise<ModelStatsData> {
+    const table = this.medidaTable();
+    const rows = new Map<string, ModelStatsData["rows"][number]>();
+    const byCompany = new Map<number, number>();
+    let total = 0;
+    for (const v of this.fleet.values()) {
+      if (v.origen === "manual") continue;
+      total++;
+      byCompany.set(v.companyId, (byCompany.get(v.companyId) ?? 0) + 1);
+      const m = this.vehicleModels.get(vPlacaKey(v.placa));
+      if (!m) continue;
+      const mm = m.marcaKey ? table.get(`${m.marcaKey}|${m.modeloKey}`) : undefined;
+      const k = [v.companyId, m.marca, m.marcaKey, m.modelo, m.modeloKey, v.medidaProbable].join("\u0000");
+      const r = rows.get(k) ?? { companyId: v.companyId, marca: m.marca, marcaKey: m.marcaKey, modelo: m.modelo, modeloKey: m.modeloKey, medidaInferida: v.medidaProbable, medidaOe: mm?.medidaOe ?? null, alternativas: mm ? [...mm.alternativas] : [], vehiculos: 0 };
+      r.vehiculos++;
+      rows.set(k, r);
+    }
+    const ids = [...new Set([...rows.values()].map((r) => r.companyId))].sort((a, b) => a - b);
+    const flotas = ids.map((id) => ({ companyId: id, razonSocial: this.companies.get(id)?.razonSocial ?? `#${id}`, vehiculos: byCompany.get(id) ?? 0 }));
+    return { rows: [...rows.values()], totalVehiculos: total, flotas };
   }
 }

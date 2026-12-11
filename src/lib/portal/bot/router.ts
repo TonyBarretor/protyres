@@ -69,6 +69,7 @@ import { looksLikePriceMessage } from "../../ingest/whatsapp-text";
 import { findBrandInText, fold } from "../../tyre/brands";
 import { findTyreSizes } from "../../tyre/spec";
 import { isOffTopic } from "../../guard/off-topic";
+import { VEHICLE_BRAND_RE_SOURCE } from "../vehiculo/marcas";
 
 export type Intent = "portal_command" | "portal_flow" | "quote" | "report" | "ambiguous" | "passthrough" | "route_choice";
 
@@ -121,7 +122,7 @@ export interface ClassifyInput {
 
 // ── comandos explícitos del portal ──
 
-export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion" | "encuesta" | "encuestas" | "datos" | "centro" | "lugar" | "decisor" | "sondeo" | "tipo_cliente";
+export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion" | "encuesta" | "encuestas" | "datos" | "centro" | "lugar" | "decisor" | "sondeo" | "tipo_cliente" | "modelo" | "modelo_grupo";
 
 interface CommandSpec {
   name: PortalCommandName;
@@ -186,6 +187,19 @@ const DECISOR_RE = /^(?:decisor|quien\s+decide\s+en)\s+\S.*$/;
 const SONDEO_RE = /^sondeo\s+\S.*$/;
 const TIPO_CLIENTE_RE = /^tipo(?:\s+de\s+cliente)?\s+\S.*\s(?:flota|revendedor|reventa|leasing|banco|taller|insumos|ocasional|clasificar)$|^tipo\s+de\s+cliente\s+\S.*$/;
 
+/**
+ * Corrida M: `modelo ZBUSS` (grupos sin modelo), `modelo de la placa ABC-123: Volkswagen 17.230`. "modelo: …" es un campo
+ * del cotizador (FIELD_TAIL); con medida o cantidad es un pedido. Lo escrito que no nombra una empresa ni una placa vuelve al
+ * cotizador (commands/modelo.ts).
+ */
+// "modelo 2" es la respuesta a la lista de modelos de `oc` (botón con id "modelo N"), no este comando
+const MODELO_RE = /^(?:el\s+)?modelos?\s+(?!\d{1,2}$)\S.*$/;
+/**
+ * Corrida M: "los buses Mercedes de ZBUSS son O500", "las unidades Volvo de Prisma son modelo FH 440": con una marca de
+ * vehículo (vehiculo/marcas.ts) y "son"/"es"; sin marca ("los camiones de ZBUSS son nuevos") es un reporte.
+ */
+const MODELO_GRUPO_RE = new RegExp(`^(?:(?:y\\s+)?todos\\s+)?(?:los|las)\\s+(?:\\S+\\s+)?(?:${VEHICLE_BRAND_RE_SOURCE})(?![a-z0-9])(?:\\s+\\S+){0,8}?\\s+(?:son|es)\\s+\\S+(?:\\s+\\S+){0,3}$`);
+
 const COMMANDS: CommandSpec[] = [
   { name: "portal", re: /^portal$/ },
   // hotfix login 2: cierra las sesiones del portal en todos los teléfonos y anula los enlaces (teléfono perdido, enlace
@@ -235,6 +249,9 @@ const COMMANDS: CommandSpec[] = [
   { name: "decisor", re: DECISOR_RE },
   { name: "sondeo", re: SONDEO_RE, allowsSize: true },
   { name: "tipo_cliente", re: TIPO_CLIENTE_RE },
+  // corrida M: modelo del vehículo (una placa, la empresa, o todos los de una marca)
+  { name: "modelo", re: MODELO_RE, noQty: true },
+  { name: "modelo_grupo", re: MODELO_GRUPO_RE, noQty: true },
 ];
 
 /** La palabra del comando en el texto original ("Empresa", "asignarme", "pre-propuesta"...). */
@@ -276,6 +293,9 @@ const RAW_HEAD: Record<PortalCommandName, RegExp> = {
   decisor: /^[¿¡\s]*(?:decisor|qui[eé]n\s+decide\s+en)(?![\p{L}\d])/iu,
   sondeo: /^[¿¡\s]*sondeo(?![\p{L}\d])/iu,
   tipo_cliente: /^[¿¡\s]*tipo(?:\s+de\s+cliente)?(?![\p{L}\d])/iu,
+  modelo: /^[¿¡\s]*(?:el\s+)?modelos?(?![\p{L}\d])/iu,
+  // la frase entera es el argumento (marca, empresa y modelo)
+  modelo_grupo: /^/,
   direccion:
     /^[¿¡\s]*(?:(?:la\s+)?direcci[oó]n(?:es)?(?:\s+(?:de|del))?(?:\s+(?:la\s+)?empresa)?|(?:d[oó]nde|ad[oó]nde)\s+(?:queda|quedan|se\s+ubica|est[aá]\s+ubicad[ao])|c[oó]mo\s+llego\s+(?:a|al|donde)|ubicaci[oó]n\s+del?)(?![\p{L}\d])/iu,
 };

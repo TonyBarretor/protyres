@@ -22,6 +22,8 @@ import { DemoTag } from "../_components/bits";
 import { HBar, Legend, ProgressBar, WeekBars } from "./charts";
 import { RankingSummary } from "./RankingSummary";
 import { MatchSummary } from "./MatchSummary";
+import { ModelosSummary } from "./ModelosSummary";
+import { modelStats } from "@/lib/portal/vehiculo/model-stats";
 import { loadMatchProgress } from "@/lib/portal/ui/match-progress";
 import { SurveySummary } from "./SurveySummary";
 import { UsageSummary } from "./UsageSummary";
@@ -407,6 +409,13 @@ export default async function TableroPage({ searchParams }: { searchParams: Prom
         </Suspense>
       )}
 
+      {/* Corrida M: modelos de vehículo (flotas con modelo, acierto de la inferencia; nada sin modelos). */}
+      {all && (
+        <Suspense fallback={null}>
+          <ModelosBlock />
+        </Suspense>
+      )}
+
       {/* C3: resumen de encuestas (no renderiza nada sin datos). Vendedor: sus empresas; supervisor: todas o las del elegido. */}
       <Suspense fallback={null}>
         <SurveyBlock ownerUserId={scope.kind === "usuario" ? scope.userId : undefined} />
@@ -440,6 +449,11 @@ function BlockLoading({ title }: { title: string }) {
 
 async function MatchBlock() {
   return <MatchSummary rows={await loadMatchProgress(await getPortalStore()).catch(() => null)} />;
+}
+
+async function ModelosBlock() {
+  const data = await (await getPortalStore()).modelStatsData().catch(() => null);
+  return <ModelosSummary s={data ? modelStats(data) : null} />;
 }
 
 async function SurveyBlock({ ownerUserId }: { ownerUserId?: number }) {

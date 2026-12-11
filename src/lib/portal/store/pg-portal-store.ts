@@ -38,6 +38,9 @@ import { JUEGOS_SONDEO, PAPELES_COMPRA } from "./types";
 import type { CentroResumen, CompanyPlace, PapelCompra, PlaceInput, PlaceOrigen, PlacePatch, PlaceTipo, SondeoJuego, SondeoOrigen, SondeoPregunta, SondeoPreguntaInput, SondeoPreguntaPatch, SondeoRespuesta, SondeoRespuestaInput, SondeoTipo, SondeoValor, TipoCliente } from "./types";
 import { foldPlace, lookupUbigeo } from "../sunat/ubigeo";
 import { fold } from "../../tyre/brands";
+import type { FleetModelVehicle, ModelStatsData, ModelSuggestion, ModeloMedida, ModeloMedidaInput, ModeloOrigen, VehicleModel, VehicleModelInput } from "./types";
+import { canonicalTyre, cleanModelo, marcaKey as vMarcaKey, modeloKey as vModeloKey, placaKey as vPlacaKey } from "../vehiculo/keys";
+import { altList, modelSuggestionList } from "../vehiculo/store-helpers";
 import type { TipoClienteReglas } from "./types";
 import type { BestCompaniesQuery, BestCompany, Nivel, RankingValidation, RankingValidationInput, ScoreDetail, ScoreInput, ScoreInputQuery, ScoreRun, ScoreRunInput, ScoreUpdate, ValidationAnswer } from "./types";
 import type {
@@ -161,6 +164,54 @@ const num = (v: unknown): number | null => (v === null || v === undefined ? null
 const str = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
 /** Corrida R: lo contado del padrón y SUNAT en "Datos" (staticCounts) se suelta en esta instancia cuando ella misma los escribe. */
 const padronChanged = (): void => invalidateVersioned("datos:padron");
+
+/**
+ * Corrida M: el modelo de cada vehículo (por placa sin guion, la misma expresión que fleet_vehicles_placa_key_idx) y la
+ * medida de su modelo. La flota se llama `f`.
+ */
+const vmJoin = (sql: Sql): Fragment => sql`
+  left join vehicle_models vm on vm.placa_key = upper(replace(replace(f.placa, '-', ''), ' ', ''))
+  left join modelo_medidas mm on mm.marca_key = vm.marca_key and mm.modelo_key = vm.modelo_key`;
+/** La medida que vale: la declarada en la lista del cliente, la de su modelo, la inferida (vehiculo/keys.ts medidaEfectiva). */
+const medidaEf = (sql: Sql): Fragment => sql`coalesce(vm.medida, mm.medida_oe, f.medida_probable)`;
+const confianzaEf = (sql: Sql): Fragment => sql`(case
+  when vm.medida is not null then 'alta'
+  when mm.medida_oe is not null then (case when vm.probable then 'media' else 'alta' end)
+  when f.medida_probable is not null then f.confianza end)`;
+
+function toVehicleModel(r: Row): VehicleModel {
+  return {
+    placaKey: String(r.placa_key),
+    placa: String(r.placa),
+    marca: str(r.marca),
+    marcaKey: str(r.marca_key),
+    modelo: String(r.modelo),
+    modeloKey: String(r.modelo_key),
+    origen: String(r.modelo_origen) as ModeloOrigen,
+    probable: Boolean(r.probable),
+    medida: str(r.medida),
+    posicion: str(r.posicion),
+    userId: num(r.user_id),
+    createdAt: date(r.created_at)!,
+    updatedAt: date(r.updated_at)!,
+  };
+}
+
+function toModeloMedida(r: Row): ModeloMedida {
+  return {
+    id: Number(r.id),
+    marca: String(r.marca),
+    marcaKey: String(r.marca_key),
+    modelo: String(r.modelo),
+    modeloKey: String(r.modelo_key),
+    medidaOe: String(r.medida_oe),
+    alternativas: ((r.alternativas as string[] | null) ?? []).map(String),
+    fuente: str(r.fuente),
+    updatedBy: num(r.updated_by),
+    createdAt: date(r.created_at)!,
+    updatedAt: date(r.updated_at)!,
+  };
+}
 
 const date = (v: unknown): Date | null => (v === null || v === undefined ? null : v instanceof Date ? v : new Date(String(v)));
 
@@ -837,9 +888,10 @@ export class PgPortalStore implements PortalStore {
     const companies = await sql`
       select id, ruc, unidades, llantas_piso, sector, departamento, antiguedad_media, es_cliente from companies
       where true ${onlyIds("id")} order by id`;
+    // corrida M: la medida que vale (lista del cliente > tabla de modelos > inferida)
     const medidas = await sql`
-      select company_id, medida_probable as medida, count(*)::int as n from fleet_vehicles
-      where medida_probable is not null ${onlyIds("company_id")} group by 1, 2`;
+      select f.company_id, ${medidaEf(sql)} as medida, count(*)::int as n from fleet_vehicles f ${vmJoin(sql)}
+      where ${medidaEf(sql)} is not null ${onlyIds("f.company_id")} group by 1, 2`;
     const marcas = q.marcas.length
       ? await sql`
       select company_id, upper(trim(marca)) as marca, count(*)::int as n from fleet_vehicles
@@ -1156,9 +1208,10 @@ export class PgPortalStore implements PortalStore {
     const out = rows.map((r): CompanyRow => ({ ...toCompany(r), participacion: Number(r.participacion), participacionDemo: Boolean(r.participacion_demo), sunat: toSunatBrief(r) }));
     if (opts.withMedidas && out.length) {
       // solo las empresas de la página, con el índice (company_id, medida_probable): no recorre la flota entera
+      // corrida M: la medida que vale (lista del cliente > tabla de modelos > inferida)
       const med = await sql`
-        select company_id, medida_probable as medida, count(*)::int as n from fleet_vehicles
-        where company_id in ${sql(out.map((r) => r.id))} and medida_probable is not null
+        select f.company_id, ${medidaEf(sql)} as medida, count(*)::int as n from fleet_vehicles f ${vmJoin(sql)}
+        where f.company_id in ${sql(out.map((r) => r.id))} and ${medidaEf(sql)} is not null
         group by 1, 2`;
       const counts = new Map<number, Map<string, number>>();
       for (const m of med) {
@@ -1322,10 +1375,10 @@ export class PgPortalStore implements PortalStore {
 
   async fleetByBrand(companyId: number): Promise<FleetGroup[]> {
     const rows = await this.sql`
-      select upper(trim(marca)) as marca, clase, medida_probable as medida, confianza, count(*)::int as unidades,
-        min(anio)::int as anio_min, max(anio)::int as anio_max, coalesce(sum(llantas), 0)::int as llantas, count(llantas)::int as con_llantas
-      from fleet_vehicles where company_id = ${companyId} and origen <> 'manual'
-      group by 1, clase, medida_probable, confianza`;
+      select upper(trim(f.marca)) as marca, f.clase, ${medidaEf(this.sql)} as medida, ${confianzaEf(this.sql)} as confianza, count(*)::int as unidades,
+        min(f.anio)::int as anio_min, max(f.anio)::int as anio_max, coalesce(sum(f.llantas), 0)::int as llantas, count(f.llantas)::int as con_llantas
+      from fleet_vehicles f ${vmJoin(this.sql)} where f.company_id = ${companyId} and f.origen <> 'manual'
+      group by 1, 2, 3, 4`;
     const agg: FleetAggRow[] = rows.map((r) => ({
       marca: r.marca === null ? null : String(r.marca).replace(/\s+/g, " ") || null,
       clase: str(r.clase),
@@ -2842,9 +2895,9 @@ export class PgPortalStore implements PortalStore {
         to_jsonb(c) ->> 'tipo_cliente' as tipo_cliente
       from companies c left join company_credit cc on cc.company_id = c.id ${onlyC} order by c.id`;
     const medidas = await sql`
-      select company_id, medida_probable as medida, ejes, count(*)::int as n, coalesce(sum(llantas), 0)::int as llantas,
-        (count(*) filter (where llantas is null))::int as sin
-      from fleet_vehicles where medida_probable is not null ${onlyF} group by 1, 2, 3`;
+      select f.company_id, ${medidaEf(sql)} as medida, f.ejes, count(*)::int as n, coalesce(sum(f.llantas), 0)::int as llantas,
+        (count(*) filter (where f.llantas is null))::int as sin
+      from fleet_vehicles f ${vmJoin(sql)} where ${medidaEf(sql)} is not null ${onlyF} group by 1, 2, 3`;
     const clases = await sql`select company_id, clase, count(*)::int as n from fleet_vehicles where clase is not null ${onlyF} group by 1, 2`;
     const med = new Map<number, Record<string, MatchFleetSize>>();
     for (const m of medidas) {
@@ -3217,6 +3270,179 @@ export class PgPortalStore implements PortalStore {
       rows.map((r) => ({ company: { departamento: str(r.departamento), provincia: str(r.provincia), distrito: str(r.distrito) }, sunat: brief(r), n: Number(r.n) })),
       q.departamento,
     );
+  }
+
+  // ── corrida M: modelo del vehículo (vehicle_models, modelo_medidas) ──
+
+  async saveVehicleModels(rows: VehicleModelInput[], opts: { keepConfirmed?: boolean } = {}): Promise<{ saved: number; skipped: number }> {
+    const last = new Map<string, VehicleModelInput>();
+    for (const r of rows) last.set(vPlacaKey(r.placa) || `?${last.size}`, r);
+    const valid = [...last.values()].filter((r) => vPlacaKey(r.placa) && cleanModelo(r.modelo));
+    let saved = 0;
+    // con medida o posición (lista del cliente) se guardan las dos; sin ellas se conservan las que había
+    for (const detail of [false, true]) {
+      const part = valid.filter((r) => (r.medida !== undefined || r.posicion !== undefined) === detail);
+      for (let i = 0; i < part.length; i += BATCH) {
+        const chunk = part.slice(i, i + BATCH).map((r) => {
+          const modelo = cleanModelo(r.modelo);
+          const at = r.at ?? new Date();
+          return {
+            placa_key: vPlacaKey(r.placa),
+            placa: r.placa.trim().toUpperCase(),
+            marca: r.marca ? normMarca(r.marca) : null,
+            marca_key: vMarcaKey(r.marca),
+            modelo,
+            modelo_key: vModeloKey(modelo),
+            modelo_origen: r.origen,
+            probable: r.probable ?? false,
+            medida: detail ? canonicalTyre(r.medida) : null,
+            posicion: detail ? r.posicion?.trim().slice(0, 60) || null : null,
+            user_id: r.userId ?? null,
+            created_at: at,
+            updated_at: at,
+          };
+        });
+        const keep = opts.keepConfirmed ? this.sql`where vehicle_models.probable or not excluded.probable` : this.sql``;
+        const r = await this.sql`
+          insert into vehicle_models ${this.sql(chunk)}
+          on conflict (placa_key) do update set
+            placa = excluded.placa, marca = excluded.marca, marca_key = excluded.marca_key, modelo = excluded.modelo, modelo_key = excluded.modelo_key,
+            modelo_origen = excluded.modelo_origen, probable = excluded.probable, user_id = excluded.user_id, updated_at = excluded.updated_at
+            ${detail ? this.sql`, medida = excluded.medida, posicion = excluded.posicion` : this.sql``}
+          ${keep}`;
+        saved += r.count;
+      }
+    }
+    return { saved, skipped: last.size - saved };
+  }
+
+  async listVehicleModels(placas: string[]): Promise<VehicleModel[]> {
+    const keys = [...new Set(placas.map(vPlacaKey).filter(Boolean))];
+    if (!keys.length) return [];
+    const rows = await this.sql`select * from vehicle_models where placa_key in ${this.sql(keys)} order by placa_key`;
+    return rows.map(toVehicleModel);
+  }
+
+  async fleetModelView(companyId: number): Promise<FleetModelVehicle[]> {
+    const rows = await this.sql`
+      select f.id, f.placa, upper(trim(f.marca)) as f_marca, f.clase, f.anio, f.ejes, f.llantas, f.medida_probable, f.confianza, mm.medida_oe,
+        vm.placa_key, vm.placa as vm_placa, vm.marca as vm_marca, vm.marca_key, vm.modelo, vm.modelo_key, vm.modelo_origen, vm.probable,
+        vm.medida as vm_medida, vm.posicion, vm.user_id, vm.created_at, vm.updated_at
+      from fleet_vehicles f ${vmJoin(this.sql)}
+      where f.company_id = ${companyId} and f.origen <> 'manual'
+      order by f.placa, f.id`;
+    return rows.map((r) => ({
+      id: Number(r.id),
+      placa: String(r.placa),
+      marca: r.f_marca === null ? null : String(r.f_marca).replace(/\s+/g, " ") || null,
+      clase: str(r.clase),
+      anio: num(r.anio),
+      ejes: num(r.ejes),
+      llantas: num(r.llantas),
+      medidaInferida: str(r.medida_probable),
+      confianzaInferida: r.medida_probable === null ? null : ((r.confianza as Confianza | null) ?? null),
+      modelo: r.placa_key === null ? null : toVehicleModel({ ...r, placa: r.vm_placa, marca: r.vm_marca, medida: r.vm_medida }),
+      medidaModelo: str(r.medida_oe),
+    }));
+  }
+
+  async modelSuggestions(companyId: number): Promise<ModelSuggestion[]> {
+    // las marcas de su flota con la misma clave que vehiculo/keys.ts textKey (sin tildes, solo letras y cifras)
+    const rows = await this.sql`
+      with k as (
+        select distinct regexp_replace(translate(upper(marca), 'ÁÀÄÂÉÈËÊÍÌÏÎÓÒÖÔÚÙÜÛÑ', 'AAAAEEEEIIIIOOOOUUUUN'), '[^A-Z0-9]+', '', 'g') as mk
+        from fleet_vehicles where company_id = ${companyId} and marca is not null
+      )
+      select marca_key, modelo_key, modelo, count(*)::int as forms, sum(n)::int as n from (
+        select marca_key, modelo_key, modelo, 1 as n from vehicle_models where marca_key in (select mk from k)
+        union all
+        select marca_key, modelo_key, modelo, 0 as n from modelo_medidas where marca_key in (select mk from k)
+      ) x group by 1, 2, 3`;
+    const agg = new Map<string, { marcaKey: string; forms: Map<string, number>; vehiculos: number }>();
+    for (const r of rows) {
+      const k = `${r.marca_key}|${r.modelo_key}`;
+      const e = agg.get(k) ?? { marcaKey: String(r.marca_key), forms: new Map<string, number>(), vehiculos: 0 };
+      e.forms.set(String(r.modelo), (e.forms.get(String(r.modelo)) ?? 0) + Number(r.forms));
+      e.vehiculos += Number(r.n);
+      agg.set(k, e);
+    }
+    return modelSuggestionList([...agg.values()]);
+  }
+
+  async listModeloMedidas(): Promise<ModeloMedida[]> {
+    const rows = await this.sql`select * from modelo_medidas order by marca_key, modelo_key, id`;
+    return rows.map(toModeloMedida);
+  }
+
+  async saveModeloMedida(input: ModeloMedidaInput): Promise<ModeloMedida> {
+    const mk = vMarcaKey(input.marca);
+    const modelo = cleanModelo(input.modelo);
+    const medida = canonicalTyre(input.medidaOe);
+    if (!mk || !modelo || !medida) throw new Error("Faltan la marca, el modelo o una medida válida");
+    const at = input.at ?? new Date();
+    const [r] = await this.sql`
+      insert into modelo_medidas (marca, marca_key, modelo, modelo_key, medida_oe, alternativas, fuente, updated_by, created_at, updated_at)
+      values (${normMarca(input.marca)}, ${mk}, ${modelo}, ${vModeloKey(modelo)}, ${medida}, ${this.sql.array(altList(input.alternativas, medida))}::text[],
+        ${input.fuente?.trim() || null}, ${input.userId ?? null}, ${at}, ${at})
+      on conflict (marca_key, modelo_key) do update set
+        marca = excluded.marca, modelo = excluded.modelo, medida_oe = excluded.medida_oe, alternativas = excluded.alternativas, fuente = excluded.fuente,
+        updated_by = excluded.updated_by, updated_at = excluded.updated_at
+      returning *`;
+    return toModeloMedida(r);
+  }
+
+  async deleteModeloMedida(id: number): Promise<boolean> {
+    const r = await this.sql`delete from modelo_medidas where id = ${id}`;
+    return r.count > 0;
+  }
+
+  async companiesWithModel(marcaKey: string, modeloKey: string): Promise<number[]> {
+    const rows = await this.sql`
+      select distinct f.company_id from vehicle_models vm
+      join fleet_vehicles f on upper(replace(replace(f.placa, '-', ''), ' ', '')) = vm.placa_key
+      where vm.marca_key = ${marcaKey} and vm.modelo_key = ${modeloKey} order by 1`;
+    return rows.map((r) => Number(r.company_id));
+  }
+
+  async modelStatsData(): Promise<ModelStatsData> {
+    // una sola consulta (el Tablero la pide en su bloque): lo agrupado por empresa y modelo, el total del padrón y el tamaño
+    // de las flotas que tienen algún modelo, cada parte como JSON
+    const [r] = await this.sql`
+      with g as (
+        select f.company_id, vm.marca, vm.marca_key, vm.modelo, vm.modelo_key, f.medida_probable, mm.medida_oe, mm.alternativas, count(*)::int as n
+        from fleet_vehicles f join vehicle_models vm on vm.placa_key = upper(replace(replace(f.placa, '-', ''), ' ', ''))
+        left join modelo_medidas mm on mm.marca_key = vm.marca_key and mm.modelo_key = vm.modelo_key
+        where f.origen <> 'manual'
+        group by 1, 2, 3, 4, 5, 6, 7, 8
+      ),
+      fl as (
+        select f.company_id, c.razon_social, count(*)::int as n
+        from fleet_vehicles f left join companies c on c.id = f.company_id
+        where f.origen <> 'manual' and f.company_id in (select company_id from g)
+        group by 1, 2
+      )
+      select
+        (select count(*)::int from fleet_vehicles where origen <> 'manual') as total,
+        (select coalesce(json_agg(g), '[]'::json) from g) as rows,
+        (select coalesce(json_agg(fl), '[]'::json) from fl) as flotas`;
+    const parse = (v: unknown): Row[] => (typeof v === "string" ? (JSON.parse(v) as Row[]) : ((v as Row[] | null) ?? []));
+    return {
+      rows: parse(r.rows).map((x) => ({
+        companyId: Number(x.company_id),
+        marca: str(x.marca),
+        marcaKey: str(x.marca_key),
+        modelo: String(x.modelo),
+        modeloKey: String(x.modelo_key),
+        medidaInferida: str(x.medida_probable),
+        medidaOe: str(x.medida_oe),
+        alternativas: ((x.alternativas as string[] | null) ?? []).map(String),
+        vehiculos: Number(x.n),
+      })),
+      totalVehiculos: Number(r.total),
+      flotas: parse(r.flotas)
+        .map((x) => ({ companyId: Number(x.company_id), razonSocial: String(x.razon_social ?? `#${x.company_id}`), vehiculos: Number(x.n) }))
+        .sort((a, b) => a.companyId - b.companyId),
+    };
   }
 }
 

@@ -26,13 +26,13 @@ import { requestStore } from "@/lib/portal/store/request-memo";
 import type { Company, PortalStore, PortalUser, SunatRecord } from "@/lib/portal/store/types";
 import { SkCard } from "../../_components/EsqueletoVendedor";
 import { defaultSince } from "@/lib/portal/store/shared";
-import { groupByBrand, yearRange } from "@/lib/portal/ui/fleet";
-import { TEMPERATURAS, confianzaLabel, fmtInt, fmtMoney, rolLabel, sectorLabel } from "@/lib/portal/ui/labels";
+import { groupByBrand } from "@/lib/portal/ui/fleet";
+import { TEMPERATURAS, fmtInt, fmtMoney, rolLabel, sectorLabel } from "@/lib/portal/ui/labels";
 import { canAssignSelf, canEditOpportunity, canReassign } from "@/lib/portal/ui/permissions";
 import { canEditManualFleet } from "@/lib/portal/ui/empresa-nueva";
 import { formatLimaDateTime, toLimaLocalInput } from "@/lib/portal/ui/time";
 import { assignCompany, moveOpportunityStage, releaseCompany, setNextAction, setTemperatura } from "../../actions";
-import { DemoTag, Flash, InferidaTag, MANUAL_LEGEND, ManualTag, MTC_LEGEND, MtcTag, TempChip } from "../../_components/bits";
+import { DemoTag, Flash, MANUAL_LEGEND, ManualTag, MTC_LEGEND, MtcTag, TempChip } from "../../_components/bits";
 import { CreditBlock } from "../../_components/CreditBlock";
 import { loadSalesHistory, SalesHistory } from "./SalesHistory";
 import { SurveyBlock } from "./SurveyBlock";
@@ -52,6 +52,9 @@ import { SondeoBlock } from "./SondeoBlock";
 import { OportunidadBlock } from "./OportunidadBlock";
 import { DireccionFicha } from "../../_components/Direccion";
 import { addManualVehicleAction, removeManualVehicleAction } from "./vehicle-actions";
+import { FlotaBlock } from "./FlotaBlock";
+import { canEditModelo, canEditModeloMedida } from "@/lib/portal/vehiculo/service";
+import { fleetGroupsFromView } from "@/lib/portal/vehiculo/muestreo";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -107,8 +110,10 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
 
   // corrida R: todo lo de la empresa en una ronda, y lugares, personas y sondeo a la vez (antes esperaban a la flota, a
   // SUNAT, al historial de etapas, a las ventas y a Match, en serie). Ventas, Match, encuestas y crédito llegan después.
+  // corrida M: el padrón con sus modelos se lee una vez; los grupos de "Flota por marca" salen de ahí (= fleetByBrand)
+  const fleetViewP = store.fleetModelView(id);
   const base = Promise.all([
-    store.fleetByBrand(id),
+    fleetViewP.then(fleetGroupsFromView),
     store.listManualVehicles(id),
     // corrida L: más que las 30 que se muestran, para saber quién escribió la dirección de operación
     store.listActivities({ companyId: id, limit: company.direccion ? 200 : 30 }),
@@ -117,6 +122,9 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
     store.participation([company.ruc], defaultSince()),
     store.getSunat(company.ruc),
     store.listSunatLocales(company.ruc),
+    // corrida M: modelo de cada vehículo y sugerencias de modelos para sus marcas (en la misma ronda)
+    fleetViewP,
+    store.modelSuggestions(id),
   ]);
   const historyP = base.then(([, , , opp]) => (opp ? store.stageHistory(opp.id) : []));
   // corrida P: lugares, personas, sondeo y oportunidad (nada de eso si es de otro vendedor)
@@ -132,7 +140,7 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
     })),
     { prices: ownStockSource() },
   );
-  const [[fleet, manualFleet, recentActivities, opp, users, part, sunat, sunatLocales], history, centro] = await Promise.all([base, historyP, centroP]);
+  const [[fleet, manualFleet, recentActivities, opp, users, part, sunat, sunatLocales, fleetModels, modelSugs], history, centro] = await Promise.all([base, historyP, centroP]);
   const locales = sunatLocales.length ? localesUi(sunatLocales, company.departamento, { todos: todosLocales }) : null;
   const activities = recentActivities.filter((a) => centro.visible || !esActividadDelCentro(a)).slice(0, 30);
   const brands = groupByBrand(fleet);
@@ -232,59 +240,8 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
             <MatchBlockAsync store={store} user={user} company={company} sunat={sunat} />
           </Suspense>
 
-          <section className="pt-card" aria-labelledby="flota-title">
-            <div className="pt-section-head">
-              <h2 id="flota-title">Flota por marca</h2>
-              <span className="pt-muted pt-small">{brands.length} marca{brands.length === 1 ? "" : "s"}</span>
-            </div>
-            {brands.length === 0 ? (
-              <p className="pt-muted">{manual ? "Sin vehículos del padrón: la flota de esta empresa no viene del MTC." : "Sin vehículos en el padrón."}</p>
-            ) : (
-              <div className="pt-table-wrap">
-                <table className="pt-table">
-                  <thead>
-                    <tr>
-                      <th>Marca / clase</th>
-                      <th>Años</th>
-                      <th className="pt-num">Unidades</th>
-                      <th className="pt-num">
-                        Llantas <MtcTag label="dato MTC" />
-                      </th>
-                      <th>
-                        Medida probable <InferidaTag />
-                      </th>
-                      <th>Confianza</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {brands.map((b) => [
-                      <tr className="pt-brand-row" key={b.marca}>
-                        <td>{b.marca}</td>
-                        <td>{yearRange(b.anioMin, b.anioMax)}</td>
-                        <td className="pt-num">{fmtInt(b.unidades)}</td>
-                        <td className="pt-num">{fmtInt(b.llantas)}</td>
-                        <td />
-                        <td />
-                      </tr>,
-                      ...b.clases.map((g) => (
-                        <tr key={`${b.marca}|${g.clase ?? ""}`}>
-                          <td style={{ paddingLeft: "1.4rem" }}>{g.clase ?? "Sin clase"}</td>
-                          <td>{yearRange(g.anioMin, g.anioMax)}</td>
-                          <td className="pt-num">{fmtInt(g.unidades)}</td>
-                          <td className="pt-num">
-                            {fmtInt(g.llantas)}
-                            {g.unidadesConLlantas < g.unidades && <div className="pt-muted pt-small">{fmtInt(g.unidadesConLlantas)} con dato</div>}
-                          </td>
-                          <td className="pt-mono">{g.medidaProbable ?? "—"}</td>
-                          <td>{confianzaLabel(g.confianza)}</td>
-                        </tr>
-                      )),
-                    ])}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+          {/* corrida M: columna Modelo, indicador de modelos conocidos, asistente de consulta y lista de flota del cliente */}
+          <FlotaBlock company={company} brands={brands} vehicles={fleetModels} sugerencias={modelSugs} canEdit={canEditModelo(user, company)} canTabla={canEditModeloMedida(user)} />
 
           {(manual || manualFleet.length > 0) && (
             <section className="pt-card" id="vehiculos" aria-labelledby="vehiculos-title">
