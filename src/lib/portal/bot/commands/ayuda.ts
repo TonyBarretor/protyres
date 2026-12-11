@@ -16,6 +16,7 @@ export const PORTAL_HELP = [
   "• *decisor ZBUSS* — marca quién decide la compra",
   "• *sondeo ZBUSS* — cómo va el sondeo y qué falta (*falta* para responderlo una por una); o todo junto: _sondeo de ZBUSS: usan 12R22.5, compran 40 al mes…_",
   "• *tipo VIZACON revendedor* — tipo de cliente (flota, revendedor, leasing, taller, ocasional)",
+  "• *modelo ZBUSS* — grupos de su flota sin modelo y qué placa consultar en SUNARP; *modelo de la placa ABC-123: Volkswagen 17.230* o _los buses Mercedes de ZBUSS son O500_ (también por voz) — guarda el modelo",
   "• *hoy* — acciones y citas pendientes",
   "• *mejores* — tus 5 mejores flotas para trabajar (estimación), para asignártelas; *más* trae otras 5",
   "• *match* (o por voz: _¿a quién le vendo mi stock?_) — tus llantas prioritarias y cuántas empresas hacen match",

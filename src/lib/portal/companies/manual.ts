@@ -348,7 +348,7 @@ export function checkVehicle(f: VehicleForm): VehicleCheck {
 export type AddVehicleResult = { ok: true; vehicle: FleetVehicle; updated: boolean } | { ok: false; error: string };
 
 /** Unidades y llantas en piso de una empresa creada a mano, según lo cargado (unidades: nunca menos de lo declarado). */
-async function syncManualCounts(store: PortalStore, company: Company): Promise<void> {
+export async function syncManualCounts(store: PortalStore, company: Company): Promise<void> {
   if (company.origen !== "manual") return;
   const fleet = await store.listManualVehicles(company.id);
   const llantas = fleet.reduce((n, v) => n + (v.llantas ?? 0), 0);

@@ -1,0 +1,38 @@
+# Guion del modelo del vehículo (corrida M, sección 12) para el simulador:
+#   npm run portal:simulate -- --as frank --script scripts/guion-modelo.txt
+# Empresa real del padrón MTC: ZBUSS S.A.C. (85 unidades). El bot nunca consulta SUNARP: dice qué placa consultar y guarda
+# lo que el vendedor encontró. @voz inyecta la transcripción; @audio usa Deepgram de verdad (DEEPGRAM_API_KEY; sin ella se
+# salta con aviso). Los audios de scripts/fixtures/modelo-*.wav los generó la voz del sistema (say), no son de clientes.
+
+# 0. Empezar limpio
+cancelar
+
+# 1. Qué falta: grupos sin modelo, de mayor a menor, con la placa a consultar y cuántas consultas bastan
+modelo zbuss
+
+# 2. Por texto: una placa con su modelo (se aplica como probable a su grupo)
+modelo de la placa Y1S-303: Volvo B12R
+
+# 3. Por texto: falta el modelo -> pregunta solo eso
+modelo de la placa F6M-966
+ZK6122
+
+# 4. Por texto: todos los de una marca; sin empresa -> pregunta solo la empresa
+los buses Mercedes de Zbuss son O500
+los Hyundai son Universe
+zbuss
+
+# 5. Por voz (transcripción inyectada)
+@voz Modelo de la placa ce erre ce cuatro cuatro cero, zeta ka seis uno dos dos.
+@voz Los Volkswagen de Zbuss son diecisiete doscientos treinta.
+
+# 6. Por voz real (Deepgram): dos audios por caso
+@audio scripts/fixtures/modelo-placa-1.wav
+@audio scripts/fixtures/modelo-placa-2.wav
+ZK6122
+@audio scripts/fixtures/modelo-grupo-1.wav
+@audio scripts/fixtures/modelo-grupo-2.wav
+zbuss
+
+# 7. Cómo quedó
+modelo zbuss

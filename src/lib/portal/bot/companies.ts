@@ -343,7 +343,7 @@ registerPendingHandler("company_not_found", searchAgainStep);
 registerPendingHandler("company_search", searchAgainStep);
 
 /** Para qué se elegía la empresa (recordatorio de la pausa). */
-const ACTION_LABEL: Record<string, string> = { empresa: "ver su ficha", asignarme: "asignártela", contacto: "el contacto", contacto_sin_nombre: "el contacto", cita: "la cita", cita_sin_fecha: "la cita", oc: "la orden de compra", prepropuesta: "la pre-propuesta", estado: "ver su estado" };
+const ACTION_LABEL: Record<string, string> = { empresa: "ver su ficha", asignarme: "asignártela", contacto: "el contacto", contacto_sin_nombre: "el contacto", cita: "la cita", cita_sin_fecha: "la cita", oc: "la orden de compra", prepropuesta: "la pre-propuesta", estado: "ver su estado", modelo: "ver sus modelos", modelo_grupo: "guardar el modelo" };
 
 /** En pausa (corrida D, punto 7): "elegir la empresa para la cita (falta elegir…)"; *Continuar* repite la lista. */
 registerPausable("choose_company", {

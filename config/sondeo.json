@@ -12,6 +12,7 @@
     { "juego": "principal", "clave": "como_compran", "texto": "¿Cómo compran?", "tipo": "opciones", "opciones": ["Orden de compra", "Correo", "WhatsApp", "Licitación"], "detalle": "¿Cada cuánto?" },
     { "juego": "principal", "clave": "pago", "texto": "Condición de pago que esperan", "tipo": "texto" },
     { "juego": "principal", "clave": "proxima_compra", "texto": "¿Cuándo calculan su próxima compra?", "ayuda": "Fecha aproximada.", "tipo": "texto" },
+    { "juego": "principal", "clave": "relacion_flota", "texto": "¿Nos puede compartir su relación de flota?", "ayuda": "Excel con placa, marca, modelo y año (y medida de llanta si la tienen): súbelo en la ficha, Flota por marca → Importar lista de flota del cliente.", "tipo": "si_no", "detalle": "¿Cuándo la envía?" },
 
     { "juego": "revendedor", "clave": "marcas_mueve", "texto": "¿Qué marcas mueve?", "tipo": "marca", "esClave": true },
     { "juego": "revendedor", "clave": "volumen_mes", "texto": "Volumen mensual", "tipo": "numero", "unidad": "llantas al mes", "esClave": true },

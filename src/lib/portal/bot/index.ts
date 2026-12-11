@@ -624,6 +624,18 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
   if (isAudio && msg.media && quoteStep === "idle" && deepgramKeyFromEnv(ctx.env)) {
     const heard = await fetchVoice(ctx, { id: msg.media.id, mimeType: msg.media.mimeType });
     if (heard.ok) {
+      // corrida M: un comando dictado se reconoce en lo literal, antes de pasar los números a cifras y medidas: "modelo de la
+      // placa … zeta ka seis uno dos dos" no es un pedido de 6.00-12 (un pedido dictado no empieza con un comando del portal)
+      const dictated = live ? null : parsePortalCommand(heard.text.replace(/^[\s¿¡]+|[\s.!?¡¿]+$/g, ""));
+      const dictatedHandler = dictated ? getPortalCommand(dictated.name) : undefined;
+      if (dictated && dictatedHandler) {
+        // lo mismo que transcribeVoice (report.ts) cuando el comando dictado llegaba por el reporte
+        await logTranscript(ctx, heard.text);
+        await ctx.reply(`🎙️ Entendí: «${clip(heard.text, 400)}»`);
+        if (pending) await leave(pending, "command");
+        await dictatedHandler(ctx, dictated.args);
+        return finish(true, "comando", `comando dictado: ${dictated.name}`);
+      }
       const spoken = await spokenForRouting(ctx, heard.text);
       const vd = routeIntent({ text: spoken, state: "idle", isPortalUser: true, pendingPortalStep: live, mentionsKnownCompany: false, now });
       if (vd.intent === "passthrough" && !live && fold(spoken).split(" ").filter(Boolean).length <= 2) {

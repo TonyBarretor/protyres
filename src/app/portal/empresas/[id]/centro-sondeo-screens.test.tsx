@@ -237,7 +237,7 @@ describe("paso 2: sondeo y oportunidad", () => {
   it("indicador, lo propuesto con su origen (confirmar guarda con origen sistema) y responder por tipo; medidas recalculan Match Venta", async () => {
     user = frank;
     let { t } = await ficha(A);
-    expect(t).toContain("Sondeo 0 de 11 · faltan 3 clave");
+    expect(t).toContain("Sondeo 0 de 12 · faltan 3 clave");
     expect(t).toContain("propuesto 11R22.5 (12 unid.) Inferidas de la flota del padrón");
     expect(t).toContain("propuesto Carga Según el padrón del MTC (sector carga)");
     expect(t).toContain("Responde las preguntas clave del sondeo");
@@ -256,7 +256,7 @@ describe("paso 2: sondeo y oportunidad", () => {
     await act(responderSondeoAction, { companyId: A, preguntaId: q("servicio").id, opcion: "Mina" });
     expect(await act(responderSondeoAction, { companyId: A, preguntaId: q("operacion").id })).toContain("error=«Tipo de operación»: elige una opción.");
     t = (await ficha(A)).t;
-    expect(t).toContain("Sondeo 6 de 11 · falta 1 clave");
+    expect(t).toContain("Sondeo 6 de 12 · falta 1 clave");
     expect(t).toContain("Llantas que compran clave 40 al mes Frank Rodríguez");
     expect(t).toContain("¿Reencauchan? Sí (Con Reencauchadora Sur, 2 veces)");
     expect(t).toContain("Medidas que usan clave 11R22.5 (12 unid.) Frank Rodríguez");
@@ -276,7 +276,7 @@ describe("paso 2: sondeo y oportunidad", () => {
     const r = await ficha(A);
     html = r.html;
     const t = r.t;
-    expect(t).toContain("Sondeo 7 de 11 · claves completas");
+    expect(t).toContain("Sondeo 7 de 12 · claves completas");
     // qué ofrecer: exacto y migración marcada; la prioritaria primero; la ancha no
     expect(t).toContain("Qué ofrecer 295/80R22.5 Fenixway Flama 66 · 60 disponibles prioritario migración desde 11R22.5 11R22.5 Fenixway Valor 87 · 24 disponibles");
     expect(t).not.toContain("385/65R22.5 Fenixway Ancha");
@@ -307,7 +307,7 @@ describe("paso 2: sondeo y oportunidad", () => {
     const reenc = (await store.listSondeoPreguntas({ juego: "principal" })).find((p) => p.clave === "reencauche")!;
     await store.updateSondeoPregunta(reenc.id, { activa: false });
     const { t } = await ficha(A);
-    expect(t).toContain("Sondeo 6 de 10 · claves completas");
+    expect(t).toContain("Sondeo 6 de 11 · claves completas");
     expect(t).toContain("Otras respuestas guardadas (1): preguntas desactivadas o de otro juego ¿Reencauchan? (desactivada) Sí (Con Reencauchadora Sur, 2 veces)");
     await store.updateSondeoPregunta(reenc.id, { activa: true });
   });
