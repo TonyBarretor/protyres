@@ -2477,6 +2477,8 @@ export interface NextActionFilter {
   pendientesOCerradasDesde?: Date;
   /** due_at < dueBefore */
   dueBefore?: Date;
+  /** Tablero (avance de Match Venta): solo las de ese origen ("match"). */
+  origen?: string;
   limit?: number;
 }
 

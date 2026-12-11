@@ -3225,7 +3225,8 @@ export class JsonPortalStore implements PortalStore {
           (f.esPaso === undefined || a.esPaso === f.esPaso) &&
           (!appts || (a.appointmentId !== null && appts.has(a.appointmentId))) &&
           (!f.pendientesOCerradasDesde || a.estado === "pendiente" || a.updatedAt.getTime() >= f.pendientesOCerradasDesde.getTime()) &&
-          (!f.dueBefore || a.dueAt.getTime() < f.dueBefore.getTime()),
+          (!f.dueBefore || a.dueAt.getTime() < f.dueBefore.getTime()) &&
+          (f.origen === undefined || a.origen === f.origen),
       )
       .sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime() || a.id - b.id)
       .map((a) => ({ ...a }));

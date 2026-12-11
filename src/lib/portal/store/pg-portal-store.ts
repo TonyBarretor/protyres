@@ -3421,6 +3421,7 @@ export class PgPortalStore implements PortalStore {
     if (f.appointmentIds) conds.push(f.appointmentIds.length ? sql`appointment_id = any(${sql.array(f.appointmentIds)}::int[])` : sql`false`);
     if (f.pendientesOCerradasDesde) conds.push(sql`(estado = 'pendiente' or updated_at >= ${f.pendientesOCerradasDesde})`);
     if (f.dueBefore) conds.push(sql`due_at < ${f.dueBefore}`);
+    if (f.origen !== undefined) conds.push(sql`origen = ${f.origen}`);
     try {
       const rows = f.limit
         ? await sql`select * from next_actions where ${where(sql, conds)} order by due_at asc, id asc limit ${f.limit}`

@@ -2,6 +2,7 @@
  * Tablero de cumplimiento y proyección (bloque C2). El vendedor ve lo suyo; supervisor y admin ven el equipo (total y una
  * fila por vendedor) y pueden abrir el de cada vendedor con ?vendedor=<id>. Cifras: src/lib/portal/dashboard/*.
  * "DEMO" donde intervienen ventas demo; "Meta de ejemplo" mientras config/portal.json tenga goals._ejemplo = true.
+ * Corrida M: bloque "Contactos y visitas" (ContactosSummary, ?semana=AAAA-MM-DD) con el mismo alcance.
  */
 import Link from "next/link";
 import { cache, Suspense } from "react";
@@ -30,6 +31,8 @@ import { AtencionBlock } from "../encuestas/EntregaBlocks";
 import { loadAtencionByQuarter } from "@/lib/portal/survey/atencion";
 import "../encuestas/encuestas.css";
 import { UsageSummary } from "./UsageSummary";
+import { ContactosSummary, type TableroQuery } from "./ContactosSummary";
+import { loadContactosDashboard } from "@/lib/portal/dashboard/contactos-load";
 import "./tablero.css";
 
 export const metadata = { title: "Tablero · Portal 360 Tyres" };
@@ -211,6 +214,11 @@ export default async function TableroPage({ searchParams }: { searchParams: Prom
           </div>
         </section>
       )}
+
+      {/* Corrida M: contactos y visitas por vendedor y semana, efectivo, sin próximo paso, atrasadas y embudo (llega después). */}
+      <Suspense fallback={<BlockLoading title="Contactos y visitas" />}>
+        <ContactosBlock scope={scope} users={all ? usersP : []} semana={str(sp.semana) ?? null} q={{ vendedor: picked?.id ?? null, tipo: tipoFiltro.valor }} />
+      </Suspense>
 
       {/* ── Proyección ── */}
       <section className="pt-card" aria-labelledby="proyeccion-title">
@@ -484,6 +492,11 @@ async function surveyStore(ownerUserId?: number) {
 async function ModelosBlock() {
   const data = await (await getPortalStore()).modelStatsData().catch(() => null);
   return <ModelosSummary s={data ? modelStats(data) : null} />;
+}
+
+async function ContactosBlock({ scope, users, semana, q }: { scope: DashboardScope; users: PortalUser[] | Promise<PortalUser[]>; semana: string | null; q: TableroQuery }) {
+  const d = await loadContactosDashboard(await getPortalStore(), { scope, users, semana }).catch(() => null);
+  return d ? <ContactosSummary d={d} q={q} /> : null;
 }
 
 async function SurveyBlock({ ownerUserId }: { ownerUserId?: number }) {

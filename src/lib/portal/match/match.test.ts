@@ -7,6 +7,7 @@ import { loadPortalConfig } from "../config";
 import type { StockDeduction } from "../../store/types";
 import { noticesOf } from "../bot/state";
 import { JsonPortalStore } from "../store/json-portal-store";
+import { completeNextAction, scheduleNextAction } from "../agenda";
 import {
   analyzeFleets,
   companyMatchBlock,
@@ -432,6 +433,29 @@ describe("avance y análisis", () => {
     const r = rows.find((x) => x.code === "T0433")!;
     expect(r).toMatchObject({ disponible: 100, cotizado: 12, pedido: 10, restante: 90, visitas: { agendadas: 1, hechas: 0, conCotizacion: 0, conPedido: 0 } });
     expect(progressText(rows)).toContain("Visitas: 1 agendadas");
+  });
+
+  it("corrida M: el avance suma los contactos agendados desde Match Venta (llamadas, WhatsApp, correos) además de las visitas", async () => {
+    const w = await world();
+    await load(w);
+    const co = w.ids["20000000001"];
+    const otra = w.ids["20000000002"];
+    const user = { id: w.frank.id, nombre: w.frank.nombre, rol: w.frank.rol };
+    // 1.er intento sin respuesta y el siguiente (hereda origen y producto) con respuesta; después, cotización
+    const s1 = await scheduleNextAction(w.store, { companyId: co, tipo: "llamar", user, dueAt: new Date("2026-11-24T14:00:00Z"), origen: "match", origenRef: "T0433", now: NOW });
+    if (!s1.ok) throw new Error(s1.text);
+    const c1 = await completeNextAction(w.store, { actionId: s1.action.id, user, resultado: "no_contesto", siguiente: { tipo: "llamar", dueAt: new Date("2026-11-25T14:00:00Z") }, now: new Date("2026-11-24T15:00:00Z") });
+    if (!c1.ok || !c1.siguiente?.ok) throw new Error("no agendó el siguiente");
+    await completeNextAction(w.store, { actionId: c1.siguiente.action.id, user, resultado: "contesto", now: new Date("2026-11-25T15:00:00Z") });
+    await w.store.addActivity({ companyId: co, userId: w.frank.id, tipo: "cotizacion", texto: "cotización", occurredAt: new Date("2026-11-26T15:00:00Z") });
+    // otra empresa: WhatsApp pendiente; y un contacto que no es de Match no cuenta
+    await scheduleNextAction(w.store, { companyId: otra, tipo: "whatsapp", user, dueAt: new Date("2026-11-27T14:00:00Z"), origen: "match", origenRef: "T0433", now: NOW });
+    await scheduleNextAction(w.store, { companyId: w.ids["20000000003"], tipo: "llamar", user, dueAt: new Date("2026-11-27T14:00:00Z"), origen: "agenda", now: NOW });
+    const stock = ownStockProducts(STOCK, [], defaultMatchConfig());
+    const r = (await matchProgress(w.store, { stock })).find((x) => x.code === "T0433")!;
+    expect(r.contactos).toEqual({ agendados: 3, hechos: 2, efectivos: 1, empresas: 2, conCotizacion: 1, conPedido: 0 });
+    expect(r.visitas.agendadas).toBe(0);
+    expect(progressText([r])).toContain("Contactos: 3 agendados · 2 hechos · 1 efectivos · 2 empresas");
   });
 
   it("análisis por tamaño de flota con muestras y sin conclusiones con menos de 5 clientes", async () => {
