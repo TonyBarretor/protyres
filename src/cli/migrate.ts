@@ -833,6 +833,39 @@ export const STATEMENTS = [
   // corrida R: versión de la caché de Match (matchVersion: max(updated_at) por índice, sin recorrer la tabla)
   `create index if not exists companies_updated_at_idx on companies (updated_at)`,
   `create index if not exists sunat_padron_updated_at_idx on sunat_padron (updated_at)`,
+  // corrida M: próxima acción con tipo (tareas de la Agenda). Una fila por tarea, pendiente o cerrada (el historial no se
+  // borra); a lo más un paso (contacto) pendiente por empresa: índice único parcial, atómico aunque dos agenden a la vez
+  `create table if not exists next_actions (
+    id serial primary key,
+    company_id integer,
+    opportunity_id integer,
+    contact_id integer,
+    user_id integer,
+    tipo text not null,
+    es_paso boolean not null default false,
+    due_at timestamptz not null,
+    con_hora boolean not null default false,
+    nota text,
+    origen text not null default 'agenda',
+    origen_ref text,
+    appointment_id integer,
+    estado text not null default 'pendiente',
+    resultado text,
+    motivo text,
+    intento integer not null default 1,
+    done_at timestamptz,
+    done_by integer,
+    created_by integer,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    reemplazada_por integer
+  )`,
+  `create unique index if not exists next_actions_paso_pendiente_idx on next_actions (company_id) where estado = 'pendiente' and es_paso`,
+  `create index if not exists next_actions_user_idx on next_actions (user_id, estado, due_at)`,
+  `create index if not exists next_actions_company_idx on next_actions (company_id, created_at)`,
+  `create index if not exists next_actions_appointment_idx on next_actions (appointment_id) where appointment_id is not null`,
+  `create index if not exists next_actions_updated_idx on next_actions (user_id, updated_at)`,
+  `alter table opportunities add column if not exists motivo_perdida text`,
 ];
 
 /** Desde aquí empiezan las sentencias del portal: antes de ejecutarlas se pasa la guardia (migrate-guard.ts). */

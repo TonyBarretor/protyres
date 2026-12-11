@@ -191,6 +191,32 @@ async function scenario(s: PortalStore, trace: (label: string, v: unknown) => vo
   trace("appt.listCompanies", (await s.listAppointments({ companyIds: [A, B] })).map((a) => [a.companyId, a.estado]));
   trace("appt.listCompaniesNone", await s.listAppointments({ companyIds: [] }));
 
+  // ── corrida M: próxima acción con tipo y motivo de pérdida ──
+  const na1 = await s.createNextAction({ companyId: A, opportunityId: op.id, userId: frank.id, tipo: "llamar", dueAt: day(1), nota: "jefe de flota", origen: "agenda", createdBy: frank.id, at: at(200) });
+  trace("na.create", na1);
+  trace("na.noReplace", await s.createNextAction({ companyId: A, userId: frank.id, tipo: "whatsapp", dueAt: day(2), origen: "agenda", at: at(201) }));
+  const na2 = await s.createNextAction({ companyId: A, userId: frank.id, tipo: "visita", dueAt: day(3), conHora: true, origen: "match", origenRef: "P0001", appointmentId: ap.id, intento: 2, createdBy: frank.id, at: at(202) }, { replacePending: true });
+  trace("na.replace", na2);
+  trace("na.tarea", await s.createNextAction({ companyId: A, userId: frank.id, tipo: "cotizacion", dueAt: day(1), origen: "sistema", origenRef: "act:1", at: at(203) }));
+  trace("na.libre", await s.createNextAction({ companyId: null, userId: frank.id, tipo: "libre", dueAt: day(0), nota: "llevar muestras", origen: "bot", at: at(204) }));
+  trace("na.otraEmpresa", await s.createNextAction({ companyId: B, userId: juan.id, tipo: "correo", dueAt: day(4), origen: "pipeline", at: at(205) }));
+  trace("na.get", await s.getNextAction(na1.action!.id));
+  trace("na.getMissing", await s.getNextAction(99999));
+  trace("na.close", await s.updateNextAction(na2.action!.id, { estado: "hecha", resultado: "realizada", doneAt: at(210), doneBy: frank.id, motivo: null }, { onlyIfEstado: "pendiente" }));
+  trace("na.closeAgain", await s.updateNextAction(na2.action!.id, { estado: "hecha" }, { onlyIfEstado: "pendiente" }));
+  trace("na.move", await s.updateNextAction(na1.action!.id, { dueAt: day(5), conHora: true, nota: "otra nota", contactId: ct.id }));
+  trace("na.updateMissing", await s.updateNextAction(99999, { estado: "cancelada" }));
+  trace("na.listAll", await s.listNextActions());
+  trace("na.listUser", (await s.listNextActions({ userId: frank.id, estado: "pendiente" })).map((x) => x.id));
+  trace("na.listEstados", (await s.listNextActions({ estado: ["hecha", "reemplazada"] })).map((x) => [x.id, x.estado]));
+  trace("na.listCompanies", (await s.listNextActions({ companyIds: [A, B], esPaso: true })).map((x) => [x.companyId, x.tipo]));
+  trace("na.listCompaniesNone", await s.listNextActions({ companyIds: [] }));
+  trace("na.listAppts", (await s.listNextActions({ appointmentIds: [ap.id] })).map((x) => x.id));
+  trace("na.listApptsNone", await s.listNextActions({ appointmentIds: [] }));
+  trace("na.listDue", (await s.listNextActions({ dueBefore: day(2), limit: 2 })).map((x) => x.id));
+  trace("na.listVentana", (await s.listNextActions({ userId: frank.id, pendientesOCerradasDesde: day(-1) })).map((x) => [x.id, x.estado]));
+  trace("opp.motivoPerdida", await s.updateOpportunity(op2.id, { motivoPerdida: "precio" }));
+
   // ── conversación del bot del portal ──
   await s.setPortalConversation("+51 900 000 001", { pending: { kind: "report", draft: { texto: "hola", n: 1 } } });
   trace("conv.get", (await s.getPortalConversation("51900000001"))?.state);

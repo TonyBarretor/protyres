@@ -22,7 +22,7 @@ export async function companyStatus(ctx: PortalContext, company: Company, note =
   for (const s of steps) lines.push(`${MARK[s.state]} ${s.n}. ${s.name} — ${s.state}`);
   // próxima acción: la de la oportunidad abierta (con su fecha), si no la próxima cita, y si no el siguiente paso
   const opp = facts.opportunity && !facts.opportunity.closedAt ? facts.opportunity : null;
-  const appts = (await store.listAppointments({ companyId: company.id, from: now })).filter((a) => a.estado !== "cancelada").sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  const appts = (await store.listAppointments({ companyId: company.id, from: now })).filter((a) => a.estado !== "cancelada" && a.estado !== "reprogramada" && a.estado !== "no_realizada").sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
   const next = nextStep(steps);
   // los 7 pasos hechos: proceso completo (una cita que siga en agenda se muestra como tal, no como próxima acción)
   if (!next && !opp) lines.push("", `Proceso completo.${appts[0] ? ` Cita en agenda: ${formatLimaDateTime(appts[0].startsAt)}.` : ""}`);

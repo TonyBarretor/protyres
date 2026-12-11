@@ -40,6 +40,8 @@ import {
 } from "./shared";
 import { avanceDe } from "../centro/avance";
 import { tipoSugerido } from "../centro/tipo-cliente";
+import { NEXT_ACTION_PASOS } from "./types";
+import type { NextAction, NextActionFilter, NextActionInput, NextActionPatch, NextActionEstado } from "./types";
 import type {
   Activity,
   ActivityFilter,
@@ -204,6 +206,8 @@ interface FileData {
   places?: CompanyPlace[];
   sondeoPreguntas?: SondeoPregunta[];
   sondeoRespuestas?: SondeoRespuesta[];
+  /** Corrida M: próxima acción con tipo (tareas de la Agenda). */
+  nextActions?: NextAction[];
 }
 
 /** Campos Date por colección (JSON los guarda como texto ISO). */
@@ -244,6 +248,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   places: ["visitadoAt", "createdAt", "updatedAt"],
   sondeoPreguntas: ["createdAt", "updatedAt"],
   sondeoRespuestas: ["createdAt"],
+  nextActions: ["dueAt", "doneAt", "createdAt", "updatedAt"],
 };
 
 const DEBOUNCE_MS = 300;
@@ -410,6 +415,7 @@ export class JsonPortalStore implements PortalStore {
   private places = new Map<number, CompanyPlace>();
   private sondeoPreguntas = new Map<number, SondeoPregunta>();
   private sondeoRespuestas: SondeoRespuesta[] = [];
+  private nextActions = new Map<number, NextAction>();
   /**
    * Límite de intentos (corrida E, punto 5): solo en memoria, no va al archivo (el store JSON es de un proceso; en
    * producción manda la tabla rate_limit_hits de Postgres). Clave `bucket|ventana`.
@@ -481,7 +487,7 @@ export class JsonPortalStore implements PortalStore {
     for (const t of revive("loginTokens", raw.loginTokens)) this.loginTokens.set(t.tokenHash, t);
     for (const s of revive("sessions", raw.sessions)) this.sessions.set(s.id, s);
     for (const c of revive("contacts", raw.contacts)) this.contacts.set(c.id, { ...c, lugarId: c.lugarId ?? null, papeles: c.papeles ?? [], decisorPrincipal: c.decisorPrincipal ?? false });
-    for (const o of revive("opportunities", raw.opportunities)) this.opportunities.set(o.id, o);
+    for (const o of revive("opportunities", raw.opportunities)) this.opportunities.set(o.id, { ...o, motivoPerdida: o.motivoPerdida ?? null });
     this.stageHistoryRows = revive("stageHistory", raw.stageHistory);
     this.activities = revive("activities", raw.activities);
     for (const a of revive("appointments", raw.appointments)) this.appointments.set(a.id, a);
@@ -523,6 +529,7 @@ export class JsonPortalStore implements PortalStore {
     for (const pl of revive("places", raw.places)) this.places.set(pl.id, pl);
     for (const q of revive("sondeoPreguntas", raw.sondeoPreguntas)) this.sondeoPreguntas.set(q.id, q);
     this.sondeoRespuestas = revive("sondeoRespuestas", raw.sondeoRespuestas);
+    for (const a of revive("nextActions", raw.nextActions)) this.nextActions.set(a.id, a);
     this.migrateOperacionPlaces();
   }
 
@@ -581,6 +588,7 @@ export class JsonPortalStore implements PortalStore {
       places: [...this.places.values()],
       sondeoPreguntas: [...this.sondeoPreguntas.values()],
       sondeoRespuestas: this.sondeoRespuestas,
+      nextActions: [...this.nextActions.values()],
     };
   }
 
@@ -2016,6 +2024,7 @@ export class JsonPortalStore implements PortalStore {
       createdAt: at,
       updatedAt: at,
       closedAt: isClosedStage(etapa) ? at : null,
+      motivoPerdida: null,
     };
     this.opportunities.set(o.id, o);
     this.stageHistoryRows.push({ id: this.nextId("stageHistory"), opportunityId: o.id, etapa, enteredAt: at, leftAt: null, changedBy: input.createdBy ?? null });
@@ -3060,5 +3069,93 @@ export class JsonPortalStore implements PortalStore {
       [...this.companies.values()].map((c) => ({ company: c, sunat: this.sunatOf(c.ruc) })),
       q.departamento,
     );
+  }
+
+  // ── corrida M: próxima acción con tipo ──
+
+  async createNextAction(input: NextActionInput, opts: { replacePending?: boolean } = {}): Promise<{ action: NextAction | null; replaced: NextAction | null; existing: NextAction | null }> {
+    // sin await entre la búsqueda del paso pendiente y la inserción: atómico en el event loop
+    const esPaso = input.esPaso ?? (NEXT_ACTION_PASOS as readonly string[]).includes(input.tipo);
+    const at = input.at ?? new Date();
+    const pending =
+      esPaso && input.companyId !== null ? ([...this.nextActions.values()].find((a) => a.companyId === input.companyId && a.esPaso && a.estado === "pendiente") ?? null) : null;
+    if (pending && !opts.replacePending) return { action: null, replaced: null, existing: { ...pending } };
+    const id = Math.max(0, ...this.nextActions.keys()) + 1;
+    const a: NextAction = {
+      id,
+      companyId: input.companyId,
+      opportunityId: input.opportunityId ?? null,
+      contactId: input.contactId ?? null,
+      userId: input.userId,
+      tipo: input.tipo,
+      esPaso,
+      dueAt: input.dueAt,
+      conHora: input.conHora ?? false,
+      nota: input.nota ?? null,
+      origen: input.origen,
+      origenRef: input.origenRef ?? null,
+      appointmentId: input.appointmentId ?? null,
+      estado: "pendiente",
+      resultado: null,
+      motivo: null,
+      intento: input.intento ?? 1,
+      doneAt: null,
+      doneBy: null,
+      createdBy: input.createdBy ?? null,
+      createdAt: at,
+      updatedAt: at,
+      reemplazadaPor: null,
+    };
+    let replaced: NextAction | null = null;
+    if (pending) {
+      pending.estado = "reemplazada";
+      pending.reemplazadaPor = id;
+      pending.updatedAt = at;
+      replaced = { ...pending };
+    }
+    this.nextActions.set(id, a);
+    this.changed();
+    return { action: { ...a }, replaced, existing: null };
+  }
+
+  async getNextAction(id: number): Promise<NextAction | null> {
+    const a = this.nextActions.get(id);
+    return a ? { ...a } : null;
+  }
+
+  async updateNextAction(id: number, patch: NextActionPatch, opts: { onlyIfEstado?: NextActionEstado } = {}): Promise<NextAction | null> {
+    const a = this.nextActions.get(id);
+    if (!a) return null;
+    if (opts.onlyIfEstado && a.estado !== opts.onlyIfEstado) return null;
+    // volver a pendiente un paso cuando la empresa ya tiene otro: lo mismo que el índice único de Postgres
+    if (patch.estado === "pendiente" && a.estado !== "pendiente" && a.esPaso && a.companyId !== null) {
+      if ([...this.nextActions.values()].some((x) => x.id !== id && x.companyId === a.companyId && x.esPaso && x.estado === "pendiente")) throw new Error("updateNextAction: la empresa ya tiene un paso pendiente");
+    }
+    for (const [k, v] of Object.entries(patch)) if (v !== undefined) (a as unknown as Record<string, unknown>)[k] = v;
+    a.updatedAt = new Date();
+    this.changed();
+    return { ...a };
+  }
+
+  async listNextActions(f: NextActionFilter = {}): Promise<NextAction[]> {
+    if (f.companyIds && !f.companyIds.length) return [];
+    const ids = f.companyIds ? new Set(f.companyIds) : null;
+    const appts = f.appointmentIds ? new Set(f.appointmentIds) : null;
+    const estados = f.estado === undefined ? null : new Set<string>(Array.isArray(f.estado) ? f.estado : [f.estado]);
+    const rows = [...this.nextActions.values()]
+      .filter(
+        (a) =>
+          (f.userId === undefined || a.userId === f.userId) &&
+          (f.companyId === undefined || a.companyId === f.companyId) &&
+          (!ids || (a.companyId !== null && ids.has(a.companyId))) &&
+          (!estados || estados.has(a.estado)) &&
+          (f.esPaso === undefined || a.esPaso === f.esPaso) &&
+          (!appts || (a.appointmentId !== null && appts.has(a.appointmentId))) &&
+          (!f.pendientesOCerradasDesde || a.estado === "pendiente" || a.updatedAt.getTime() >= f.pendientesOCerradasDesde.getTime()) &&
+          (!f.dueBefore || a.dueAt.getTime() < f.dueBefore.getTime()),
+      )
+      .sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime() || a.id - b.id)
+      .map((a) => ({ ...a }));
+    return f.limit ? rows.slice(0, f.limit) : rows;
   }
 }

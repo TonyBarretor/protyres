@@ -5,6 +5,7 @@ import { ScoringSchema } from "./scoring/config";
 import { MatchSchema } from "./match/config";
 import { SunatSchema } from "./sunat/config";
 import { DatosSchema } from "./datos/config";
+import { ProximaAccionSchema } from "./agenda/config";
 
 /** Portal settings (config/portal.json). Other blocks add their own keys here; unknown keys are kept. */
 const ImportSchema = z.object({
@@ -240,6 +241,8 @@ export const PortalConfigSchema = z.looseObject({
   sunat: SunatSchema.prefault({}),
   /** Corrida O: semáforo de los datos del sistema (src/lib/portal/datos/config.ts). */
   datos: DatosSchema.prefault({}),
+  /** Corrida M: próxima acción con tipo y Agenda (src/lib/portal/agenda/config.ts). */
+  proximaAccion: ProximaAccionSchema.prefault({}),
 });
 
 export type PortalConfig = z.infer<typeof PortalConfigSchema>;

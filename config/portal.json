@@ -225,5 +225,56 @@
     "umbralesDias": { "stock": 7, "ventas": 35, "precios": 30, "listaPropia": 60, "proveedores": 180, "mtc": 400, "sunat": 45, "match": 7, "puntajes": 35 },
     "avisoStock": true,
     "stockParcialMinPct": 70
+  },
+  "proximaAccion": {
+    "_comment": "Corrida M — próxima acción con tipo y Agenda (src/lib/portal/agenda/config.ts). tipos: paso=true son contactos (a lo más uno pendiente por empresa); los demás son tareas. resultados: los botones de «¿Cómo te fue?» por tipo. efectivos: cuentan como contacto efectivo. sinRespuesta: suman un intento a la racha del mismo canal. siguiente: resultado -> siguiente paso propuesto ({tipo, enDias}; tipo «mismo» = el mismo canal) o «elegir» (opcionesElegir). maxIntentos: tras esos intentos sin respuesta se SUGIERE cambiar de canal o soltar la empresa (nunca automático). topeDiario: llamadas/WhatsApp/correos por día al planificar varios. horaSinHora: hora con que se guarda una tarea sin hora (Lima).",
+    "tipos": [
+      { "id": "llamar", "etiqueta": "Llamar", "icono": "📞", "paso": true },
+      { "id": "whatsapp", "etiqueta": "WhatsApp", "icono": "💬", "paso": true },
+      { "id": "correo", "etiqueta": "Correo", "icono": "✉️", "paso": true },
+      { "id": "visita", "etiqueta": "Visita", "icono": "📍", "paso": true },
+      { "id": "otro", "etiqueta": "Otro", "icono": "📝", "paso": true },
+      { "id": "cotizacion", "etiqueta": "Enviar cotización", "icono": "🧾", "paso": false },
+      { "id": "seguimiento_cotizacion", "etiqueta": "Seguimiento de cotización", "icono": "🔁", "paso": false },
+      { "id": "pedido", "etiqueta": "Registrar pedido", "icono": "📦", "paso": false },
+      { "id": "sondeo", "etiqueta": "Completar sondeo", "icono": "🧭", "paso": false },
+      { "id": "libre", "etiqueta": "Tarea", "icono": "✅", "paso": false },
+      { "id": "encuesta", "etiqueta": "Llamar por encuesta", "icono": "⭐", "paso": false }
+    ],
+    "resultados": {
+      "llamar": [{ "id": "contesto", "etiqueta": "Contestó" }, { "id": "no_contesto", "etiqueta": "No contestó" }, { "id": "numero_equivocado", "etiqueta": "Número equivocado" }, { "id": "llamar_despues", "etiqueta": "Pidió que llame después" }],
+      "whatsapp": [{ "id": "enviado", "etiqueta": "Enviado" }, { "id": "respondio", "etiqueta": "Respondió" }, { "id": "sin_respuesta", "etiqueta": "Sin respuesta" }],
+      "correo": [{ "id": "enviado", "etiqueta": "Enviado" }, { "id": "respondio", "etiqueta": "Respondió" }, { "id": "sin_respuesta", "etiqueta": "Sin respuesta" }],
+      "visita": [{ "id": "realizada", "etiqueta": "Realizada" }, { "id": "no_me_recibieron", "etiqueta": "No me recibieron" }, { "id": "reprogramada", "etiqueta": "Reprogramada" }],
+      "otro": [{ "id": "hecha", "etiqueta": "Hecho" }]
+    },
+    "efectivos": ["contesto", "respondio", "realizada"],
+    "sinRespuesta": ["no_contesto", "sin_respuesta"],
+    "siguiente": {
+      "no_contesto": { "tipo": "mismo", "enDias": 1 },
+      "llamar_despues": { "tipo": "llamar", "enDias": 1 },
+      "numero_equivocado": { "tipo": "whatsapp", "enDias": 0 },
+      "enviado": { "tipo": "mismo", "enDias": 2 },
+      "sin_respuesta": { "tipo": "llamar", "enDias": 1 },
+      "contesto": "elegir",
+      "respondio": "elegir",
+      "realizada": "elegir",
+      "no_me_recibieron": { "tipo": "visita", "enDias": 7 },
+      "reprogramada": { "tipo": "visita", "enDias": 1 },
+      "hecha": "elegir"
+    },
+    "opcionesElegir": [
+      { "id": "visita", "etiqueta": "Agendar visita", "tipo": "visita", "enDias": 2 },
+      { "id": "cotizacion", "etiqueta": "Enviar cotización", "tipo": "cotizacion", "enDias": 0 },
+      { "id": "llamar_7", "etiqueta": "Llamar en 7 días", "tipo": "llamar", "enDias": 7 },
+      { "id": "sin_interes", "etiqueta": "Sin interés", "sinInteres": true }
+    ],
+    "maxIntentos": 4,
+    "topeDiario": 15,
+    "horaSinHora": "09:00",
+    "maxTareasSondeo": 5,
+    "diasFuiste": 30,
+    "motivosPerdida": [{ "id": "precio", "etiqueta": "Precio" }, { "id": "ya_tiene_proveedor", "etiqueta": "Ya tiene proveedor" }, { "id": "marca", "etiqueta": "Marca" }, { "id": "credito", "etiqueta": "Crédito" }, { "id": "no_usa_medida", "etiqueta": "No usa esa medida" }, { "id": "otro", "etiqueta": "Otro" }],
+    "motivosNoFui": [{ "id": "cliente_cancelo", "etiqueta": "El cliente canceló" }, { "id": "no_me_recibieron", "etiqueta": "No me recibieron" }, { "id": "no_llegue", "etiqueta": "No llegué" }, { "id": "otro", "etiqueta": "Otro" }]
   }
 }

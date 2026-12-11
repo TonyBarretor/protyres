@@ -72,7 +72,7 @@ export function selectToday(opps: Opportunity[], appointments: Appointment[], no
   const todayKey = limaDateKey(now);
   const byDay = new Map<string, Appointment[]>();
   for (const a of [...appointments].sort((x, y) => x.startsAt.getTime() - y.startsAt.getTime() || x.id - y.id)) {
-    if (a.estado === "cancelada") continue;
+    if (a.estado === "cancelada" || a.estado === "reprogramada" || a.estado === "no_realizada") continue; // corrida M: las reprogramadas y no realizadas son historial
     const t = a.startsAt.getTime();
     if (t < from.getTime() || t >= to.getTime()) continue;
     const key = limaDateKey(a.startsAt);

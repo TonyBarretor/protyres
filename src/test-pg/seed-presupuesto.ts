@@ -55,6 +55,15 @@ export async function seedPresupuesto(store: PgPortalStore): Promise<SeedPresupu
       await store.addActivity({ companyId, userId: vendedor.id, tipo: "nota" as never, texto: "Visita a la oficina" });
     }
   }
+  // corrida M: pasos tipados del vendedor (Agenda): llamadas, WhatsApp y correos de ayer, hoy y la semana, uno hecho hoy y
+  // una tarea libre; las empresas 8 a 11 no tienen oportunidad (Sin próximo paso / pasos sin espejo)
+  const day0 = new Date();
+  const tipos = ["llamar", "whatsapp", "correo", "llamar"] as const;
+  for (let i = 8; i < 12; i++) {
+    const r = await store.createNextAction({ companyId: list[i], userId: vendedor.id, tipo: tipos[i - 8], dueAt: new Date(day0.getTime() + (i - 9) * 86_400_000), conHora: i % 2 === 0, origen: "agenda", createdBy: vendedor.id });
+    if (i === 11 && r.action) await store.updateNextAction(r.action.id, { estado: "hecha", resultado: "contesto", doneAt: day0, doneBy: vendedor.id });
+  }
+  await store.createNextAction({ companyId: null, userId: vendedor.id, tipo: "libre", dueAt: day0, nota: "llevar muestras", origen: "agenda", createdBy: vendedor.id });
   await seedDemoSales(store, { count: 10, seed: 7 }).catch(() => undefined);
   // corrida R: un cálculo de Match Venta guardado (2 productos prioritarios con stock, cada empresa con match), para que
   // Match, Hoy y la ficha recorran sus caminos con resultados

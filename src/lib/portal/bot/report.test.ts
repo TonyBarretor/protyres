@@ -187,6 +187,10 @@ describe("reporte por voz con confirmación", () => {
     expect(opp.etapa).toBe("visita_realizada");
     expect(opp.proximaAccion).toBe("Enviar cotización");
     expect(opp.proximaAccionAt?.toISOString()).toBe("2026-11-12T15:00:00.000Z");
+    // corrida M: también como paso tipado (el texto no nombra canal: "otro"), sin tocar el texto de la oportunidad
+    const [paso] = await portal.listNextActions({ companyId: ids[RUC_ZETA], estado: "pendiente" });
+    expect(paso).toMatchObject({ tipo: "otro", esPaso: true, nota: "Enviar cotización", origen: "bot", opportunityId: opp.id, conHora: true });
+    expect(paso.dueAt.toISOString()).toBe("2026-11-12T15:00:00.000Z");
     const hist = await portal.stageHistory(opp.id);
     expect(hist.map((h) => h.etapa)).toEqual(["prospecto", "cita_agendada", "visita_realizada"]);
     expect(hist[2]).toMatchObject({ changedBy: frankId, enteredAt: new Date("2026-11-10T21:00:00Z") });

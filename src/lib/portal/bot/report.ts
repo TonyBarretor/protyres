@@ -27,6 +27,7 @@ import { fixCatalogTerms } from "../voice/fuzzy";
 import { getStore } from "../../store";
 import type { MessageLogEntry } from "../../store/types";
 import { GraphWhatsAppClient, graphConfigFromEnv } from "../../whatsapp/client";
+import { scheduleFromText } from "../agenda/schedule";
 import { applyCorrection, draftToRecords, formatDraftSummary, isConfirmation, isRejection, lugarLine, makeDraft, nextQuestion, type DraftField, type ReportDraft } from "../report/draft";
 import { mezclarPropuestas, sondeoByRules, sondeoText, validarItems, type PreguntaRef, type SondeoPropuesta } from "../report/sondeo-extract";
 import { agregarLugar, guardarPersona, lugarDesdeSunat } from "../centro/service";
@@ -472,6 +473,13 @@ async function saveFull(ctx: PortalContext, draft: ReportDraft, company: Company
     lines.push(`• Etapa: ${stageLabel(opp.etapa)} (sin cambio)`);
   }
   if (rec.opportunityPatch) await store.updateOpportunity(rec.opportunityPatch.opportunityId, rec.opportunityPatch.patch);
+  // corrida M: la próxima acción dicha en el reporte queda como paso tipado (tipo inferido del texto; el texto de la
+  // oportunidad queda tal cual). Si falla, el reporte se guarda igual.
+  if (draft.proximaAccion?.texto) {
+    const at = rec.opportunityPatch?.patch.proximaAccionAt ?? rec.newOpportunity?.proximaAccionAt ?? null;
+    const sched = await scheduleFromText(store, { companyId: company.id, opportunityId: oppId, user, texto: draft.proximaAccion.texto, dueAt: at, origen: "bot", now, canal: draft.canal === "voz" ? "voz" : "whatsapp" });
+    if (sched.error) ctx.log(`portal: no pude guardar la próxima acción tipada de ${company.id}: ${sched.error}`);
+  }
   // corrida P: el lugar (propuesto como centro de compra), la visita a la oficina, la persona con su papel y el sondeo
   const centro = await saveCentro(ctx, draft, company, rec.activity.occurredAt);
   lines.push(...centro.lines);

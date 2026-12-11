@@ -20,6 +20,8 @@ import type { Appointment, Company, Contact, PortalUser } from "../../store/type
 import { companyUrl, leftover, resolveCompany, shortName, splitCompany, unusedNote } from "../companies";
 import { atLimaTime, formatCitaDate, parseSpanishDateTime, parseTimeOfDay } from "../dates";
 import { googleCalendarUrl, outlookWebUrl } from "../../calendar/links";
+import { cancelRowsForAppointment, followAppointmentMove } from "../../agenda/sync";
+import type { CalendarHook } from "../../agenda/reschedule";
 import { calendarEmailStatus, calendarMailerConfigured, parseFromAddress, sendCalendarInvite } from "../../calendar/mail";
 import { buildIcs, ICS_MIME, type IcsEvent, type IcsPerson } from "../ics";
 import { askAgain } from "../pause";
@@ -365,6 +367,13 @@ export async function createCita(ctx: PortalContext, company: Company, input: Ci
   const moved = stageIndex(fromStage) < stageIndex("cita_agendada");
   if (moved) opp = (await store.moveStage(opp.id, "cita_agendada", user.id, now)) ?? opp;
   opp = (await store.updateOpportunity(opp.id, { proximaAccion: "Visita", proximaAccionAt: input.date })) ?? opp;
+  // corrida M: la visita es la próxima acción tipada de la empresa (reemplaza el paso pendiente; el espejo ya quedó arriba)
+  await store
+    .createNextAction(
+      { companyId: company.id, opportunityId: opp.id, userId: company.ownerUserId ?? user.id, tipo: "visita", dueAt: input.date, conHora: true, nota: input.lugar, origen: "bot", appointmentId: appt.id, createdBy: user.id, at: now },
+      { replacePending: true },
+    )
+    .catch((err) => ctx.log(`portal: no pude crear la tarea de la cita ${appt.id}: ${(err as Error).message}`));
 
   const contacts = await store.listContacts(company.id);
   const notice = input.conTecnico ? await notifyTechLead(ctx, company, appt, contacts) : null;
@@ -406,6 +415,22 @@ export async function inviteForNewAppointment(ctx: PortalContext, company: Compa
   const invite = await sendCitaInvite(ctx, company, appt, contacts, "crear", 0);
   const lines = [...inviteLines(invite, "crear", loadPortalConfig().techLead.nombre), ...(await calendarLinkLines(ctx, company, appt, contacts))];
   return { lines, sendIcs: () => sendCitaIcs(ctx, company, appt, contacts) };
+}
+
+/**
+ * Corrida M: la invitación de calendario cuando la Agenda reprograma una visita (la cita vieja queda `reprogramada` y
+ * se crea otra: agenda/reschedule.ts) o la deja sin nueva fecha: cancelación (CANCEL) de la vieja y, si hay, invitación
+ * (REQUEST) de la nueva. Devuelve las líneas para el mensaje; nunca lanza (sendCitaInvite no lanza).
+ */
+export function calendarHookFor(ctx: PortalContext): CalendarHook {
+  return async (change) => {
+    const contacts = await ctx.store.listContacts(change.company.id);
+    const techName = loadPortalConfig().techLead.nombre;
+    const cancel = await sendCitaInvite(ctx, change.company, { ...change.anterior, estado: "cancelada" }, contacts, "cancelar", await nextSequence(ctx.store, change.anterior, ctx.now));
+    if (!change.nueva) return inviteLines(cancel, "cancelar", techName);
+    const invite = await sendCitaInvite(ctx, change.company, change.nueva, contacts, "crear", 0);
+    return inviteLines(invite, "reprogramar", techName);
+  };
 }
 
 // ── cita duplicada: reprogramar ──
@@ -455,6 +480,7 @@ async function rescheduleCita(ctx: PortalContext, company: Company, appt: Appoin
   const opp = appt.opportunityId ? await store.getOpportunity(appt.opportunityId).catch(() => null) : null;
   // la próxima acción solo sigue a la cita si apuntaba a ella (no se pisa una próxima acción posterior distinta)
   if (opp && opp.proximaAccion === "Visita" && opp.proximaAccionAt?.getTime() === from.getTime()) await store.updateOpportunity(opp.id, { proximaAccionAt: date });
+  await followAppointmentMove(store, appt.id, date).catch(() => undefined); // corrida M: la tarea sigue a la cita
   // mismo UID y SEQUENCE mayor: Outlook mueve la cita que ya tenía en vez de crear otra
   const sequence = await nextSequence(store, appt, now);
   const contacts = await store.listContacts(company.id);
@@ -655,6 +681,7 @@ async function cancelCita(ctx: PortalContext, company: Company, appt: Appointmen
   const cancelled = (await store.updateAppointment(appt.id, { estado: "cancelada" })) ?? { ...appt, estado: "cancelada" as const };
   const opp = appt.opportunityId ? await store.getOpportunity(appt.opportunityId).catch(() => null) : null;
   if (opp && opp.proximaAccion === "Visita" && opp.proximaAccionAt?.getTime() === appt.startsAt.getTime()) await store.updateOpportunity(opp.id, { proximaAccion: null, proximaAccionAt: null });
+  await cancelRowsForAppointment(store, appt.id, { userId: user.id, at: now }).catch(() => undefined); // corrida M
   const contacts = await store.listContacts(company.id);
   const invite = await sendCitaInvite(ctx, company, cancelled, contacts, "cancelar", await nextSequence(store, appt, now));
   const when = formatCitaDate(appt.startsAt);
