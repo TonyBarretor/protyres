@@ -215,6 +215,7 @@ async function scenario(s: PortalStore, trace: (label: string, v: unknown) => vo
   trace("na.listApptsNone", await s.listNextActions({ appointmentIds: [] }));
   trace("na.listDue", (await s.listNextActions({ dueBefore: day(2), limit: 2 })).map((x) => x.id));
   trace("na.listVentana", (await s.listNextActions({ userId: frank.id, pendientesOCerradasDesde: day(-1) })).map((x) => [x.id, x.estado]));
+  trace("na.listOrigen", (await s.listNextActions({ origen: "match" })).map((x) => [x.id, x.origen]));
   trace("opp.motivoPerdida", await s.updateOpportunity(op2.id, { motivoPerdida: "precio" }));
 
   // ── conversación del bot del portal ──

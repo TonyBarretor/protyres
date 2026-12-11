@@ -1,0 +1,33 @@
+/* Corrida M — Tablero: contactos y visitas (ContactosSummary). Filas etiqueta · barra · número; a 390 px la barra baja. */
+.ct h3 { margin: 1.1rem 0 0.4rem; }
+.ct-week { margin: 0.6rem 0 0.8rem; }
+.ct-kpis { margin-top: 0.2rem; }
+.ct-kpis .pt-kpi-value { font-size: 1.9rem; line-height: 1.15; }
+.ct-kpi-warn { border-color: #f5c46b; background: #fffaeb; }
+.ct-kpi-bad { border-color: #fecdca; background: #fef3f2; }
+.ct-kpi-bad .pt-kpi-value { color: var(--danger); }
+.ct-note { margin: 0.5rem 0 0; }
+.ct-small-tag { background: #eef0f3; color: #4a505a; text-transform: none; letter-spacing: 0; font-weight: 600; }
+.ct-tag-bad { background: #fef3f2; color: var(--danger); text-transform: none; letter-spacing: 0; }
+.ct-tag-warn { background: #fffaeb; color: #8a4b00; text-transform: none; letter-spacing: 0; }
+
+.ct-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.1rem; }
+.ct-rows li { display: grid; grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr) minmax(0, 6.5rem); gap: 0.2rem 0.7rem; align-items: center; padding: 0.35rem 0; border-bottom: 1px solid var(--line); font-size: 0.92rem; }
+.ct-row-label { min-width: 0; overflow-wrap: anywhere; }
+.ct-row-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ct-state::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 0.4rem; background: #c5c9d1; vertical-align: middle; }
+.ct-state.ct-ok::before { background: var(--ok); }
+.ct-state.ct-bad::before { background: var(--danger); }
+.ct-state.ct-warn::before { background: #dc8a00; }
+.ct-motivos { margin: 0.4rem 0 0; }
+.ct-weeks .ct-current { background: #f4f7fd; }
+.ct-weeks .ct-row-label { text-decoration: none; }
+.ct-vendor-nums { display: flex; gap: 0.3rem 1.1rem; flex-wrap: wrap; }
+.ct-sinpaso { margin-top: 0.9rem; }
+
+@media (max-width: 520px) {
+  .ct-rows li { grid-template-columns: minmax(0, 1fr) auto; }
+  .ct-rows .ct-row-bar { grid-column: 1 / -1; grid-row: 2; }
+  .ct-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.ct-week select { max-width: 18rem; }

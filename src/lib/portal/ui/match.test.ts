@@ -173,6 +173,9 @@ describe("avance y notas", () => {
   it("una línea de avance y las notas técnicas aparte", () => {
     expect(progressLine({ cotizado: 1, pedido: 0, visitas: { agendadas: 0, hechas: 0, conCotizacion: 0, conPedido: 0 } })).toBe("1 cotizada · 0 en pedidos · sin visitas todavía");
     expect(progressLine({ cotizado: 12, pedido: 4, visitas: { agendadas: 3, hechas: 1, conCotizacion: 1, conPedido: 0 } })).toBe("12 cotizadas · 4 en pedidos · 3 visitas (1 hecha, 1 con cotización, 0 con pedido)");
+    // corrida M: los contactos agendados desde Match Venta suman al avance
+    const contactos = { agendados: 5, hechos: 3, efectivos: 1, empresas: 2, conCotizacion: 0, conPedido: 0 };
+    expect(progressLine({ cotizado: 0, pedido: 0, visitas: { agendadas: 0, hechas: 0, conCotizacion: 0, conPedido: 0 }, contactos })).toBe("0 cotizadas · 0 en pedidos · sin visitas todavía · 5 contactos (3 hechos, 1 efectivo)");
     const n = splitNotes(["El padrón del MTC no dice…", "Requieren revisión técnica (mismo aro…): 245/65R17."]);
     expect(n).toEqual({ aviso: ["El padrón del MTC no dice…"], tecnicas: ["Requieren revisión técnica (mismo aro…): 245/65R17."] });
   });

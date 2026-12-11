@@ -348,11 +348,14 @@ export async function assignFromMatch(store: PortalStore, user: Pick<PortalUser,
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("es-PE")} ${n === 1 ? one : many}`;
 
-/** "3 cotizadas · 0 en pedidos · 2 visitas (1 hecha, 0 con cotización, 0 con pedido)" */
-export function progressLine(r: Pick<MatchProgressRow, "cotizado" | "pedido" | "visitas">): string {
+/** "3 cotizadas · 0 en pedidos · 2 visitas (1 hecha, 0 con cotización, 0 con pedido) · 5 contactos (3 hechos, 1 efectivo)" */
+export function progressLine(r: Pick<MatchProgressRow, "cotizado" | "pedido" | "visitas"> & { contactos?: MatchProgressRow["contactos"] }): string {
   const v = r.visitas;
   const visitas = v.agendadas ? `${plural(v.agendadas, "visita", "visitas")} (${plural(v.hechas, "hecha", "hechas")}, ${v.conCotizacion} con cotización, ${v.conPedido} con pedido)` : "sin visitas todavía";
-  return `${plural(r.cotizado, "cotizada", "cotizadas")} · ${r.pedido.toLocaleString("es-PE")} en pedidos · ${visitas}`;
+  // corrida M: llamadas, WhatsApp y correos agendados desde Match Venta por el producto
+  const c = r.contactos;
+  const contactos = c?.agendados ? ` · ${plural(c.agendados, "contacto", "contactos")} (${plural(c.hechos, "hecho", "hechos")}, ${plural(c.efectivos, "efectivo", "efectivos")})` : "";
+  return `${plural(r.cotizado, "cotizada", "cotizadas")} · ${r.pedido.toLocaleString("es-PE")} en pedidos · ${visitas}${contactos}`;
 }
 
 /** Notas del producto: las de "revisión técnica" van al detalle; el resto (padrón no permite inferir…) a la vista. */

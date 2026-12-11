@@ -132,7 +132,10 @@ const SECCIONES: { nombre: string; ruta: () => Promise<{ default: unknown }>; qu
   { nombre: "Match Venta producto", ruta: () => import("../app/portal/match/page"), quien: "vendedor", principal: 11, total: 12, searchParams: { p: "P9001" } },
   // gestión (corrida R): medido con seedGestion (30 clientes con ventas reales, 3 contactos cada uno, encuesta de valor),
   // primera vista (caché con versión vacía); presupuesto = lo medido + 2 (principal) / + 3 (total)
-  { nombre: "Tablero", ruta: () => import("../app/portal/tablero/page"), quien: "admin", principal: 9, total: 23 },
+  // corrida M: +7 en bloques (Suspense), no en el contenido principal: "Contactos y visitas" lee tareas, citas, actividades,
+  // oportunidades, empresas con dueño y órdenes en UNA tanda (1 en serie); el avance de Match lee los contactos de Match
+  // junto con productos y visitas (sin vuelta nueva)
+  { nombre: "Tablero", ruta: () => import("../app/portal/tablero/page"), quien: "admin", principal: 9, total: 30 },
   { nombre: "Tablero centro", ruta: () => import("../app/portal/tablero/centro/page"), quien: "admin", principal: 14, total: 15 },
   { nombre: "Ventas", ruta: () => import("../app/portal/ventas/lista/page"), quien: "admin", principal: 9, total: 10 },
   { nombre: "Encuestas", ruta: () => import("../app/portal/encuestas/page"), quien: "admin", principal: 10, total: 11 },
@@ -143,7 +146,8 @@ const SECCIONES: { nombre: string; ruta: () => Promise<{ default: unknown }>; qu
   { nombre: "Encuestas entrega", ruta: () => import("../app/portal/encuestas/page"), quien: "admin", principal: 5, total: 6, searchParams: { tab: "entrega" } },
   { nombre: "Encuestas (vendedor)", ruta: () => import("../app/portal/encuestas/page"), quien: "vendedor", principal: 10, total: 11 },
   { nombre: "Resumen de encuestas", ruta: () => import("../app/portal/encuestas/resumen/page"), quien: "admin", principal: 9, total: 10 },
-  { nombre: "Tablero (vendedor)", ruta: () => import("../app/portal/tablero/page"), quien: "vendedor", principal: 9, total: 11 },
+  // corrida M: +6 del bloque "Contactos y visitas" (una tanda, en un Suspense)
+  { nombre: "Tablero (vendedor)", ruta: () => import("../app/portal/tablero/page"), quien: "vendedor", principal: 9, total: 17 },
   { nombre: "Sondeo: preguntas", ruta: () => import("../app/portal/sondeo/preguntas/page"), quien: "admin", principal: 5, total: 6 },
   { nombre: "Validar ranking", ruta: () => import("../app/portal/validar-ranking/page"), quien: "vendedor", principal: 11, total: 12 },
   { nombre: "Ficha de empresa", ruta: () => import("../app/portal/empresas/[id]/page"), quien: "vendedor", principal: 20, total: 32, params: () => ({ id: String(empresaId) }) },
