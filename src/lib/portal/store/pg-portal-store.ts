@@ -131,8 +131,8 @@ import type {
 import { resolveCreditSave } from "../credit/changes";
 import type { CompanyCredit, CreditChanges, CreditEstado, CreditHistoryEntry, CreditPdf, CreditSaveInput } from "./types";
 
-import { ORPHAN_PENDING_MS, valoraList } from "./survey-shared";
-import type { Survey, SurveyAnswer, SurveyAnswerInput, SurveyAnswerResult, SurveyCanal, SurveyEstado, SurveyFilter, SurveyInput, SurveyResponse } from "./types";
+import { normAnswer, ORPHAN_PENDING_MS, valoraList } from "./survey-shared";
+import type { Survey, SurveyAnswer, SurveyAnswerInput, SurveyAnswerResult, SurveyCanal, SurveyEstado, SurveyFilter, SurveyInput, SurveyResponse, SurveySeenRef } from "./types";
 import type { ValueThemesEntry, ValueThemesInput } from "./types";
 import type {
   ValueInvite,
@@ -2527,9 +2527,9 @@ export class PgPortalStore implements PortalStore {
         if (dup) return null;
       }
       const [r] = await tx`
-        insert into surveys (company_id, contact_id, token_hash, estado, canal, created_by, expires_at, created_at)
+        insert into surveys (company_id, contact_id, token_hash, estado, canal, created_by, expires_at, created_at, firma, vendedor_id)
         values (${input.companyId}, ${input.contactId ?? null}, ${input.tokenHash}, 'pendiente', ${input.canal}, ${input.createdBy ?? null},
-          ${input.expiresAt}, ${input.createdAt ?? new Date()})
+          ${input.expiresAt}, ${input.createdAt ?? new Date()}, ${input.firma ?? null}, ${input.vendedorId ?? null})
         returning *`;
       return toSurvey(r);
     }) as Promise<Survey | null>;
@@ -2581,9 +2581,12 @@ export class PgPortalStore implements PortalStore {
       if (!s) return { ok: false, reason: "no_existe" };
       if (s.estado === "respondida") return { ok: false, reason: "respondida" };
       if (s.estado === "vencida" || date(s.expires_at)!.getTime() <= now.getTime()) return { ok: false, reason: "vencida" };
+      const n = normAnswer(answer);
       const [a] = await tx`
-        insert into survey_answers (survey_id, nps, valora, satisfaccion_entrega, mejorar, referencia, created_at)
-        values (${surveyId}, ${answer.nps}, ${tx.json(answer.valora)}::jsonb, ${answer.satisfaccionEntrega}, ${answer.mejorar}, ${answer.referencia}, ${now})
+        insert into survey_answers (survey_id, nps, valora, satisfaccion_entrega, mejorar, referencia, created_at,
+          atencion, atencion_destaca, atencion_mejorar, atencion_comentario, es_prueba, prueba_motivo)
+        values (${surveyId}, ${n.nps}, ${tx.json(n.valora)}::jsonb, ${n.satisfaccionEntrega}, ${n.mejorar}, ${n.referencia}, ${now},
+          ${n.atencion}, ${tx.json(n.atencionDestaca)}::jsonb, ${tx.json(n.atencionMejorar)}::jsonb, ${n.atencionComentario}, ${n.esPrueba}, ${n.pruebaMotivo})
         on conflict (survey_id) do nothing returning *`;
       if (!a) return { ok: false, reason: "respondida" };
       const [u] = await tx`update surveys set estado = 'respondida', respondida_at = ${now} where id = ${surveyId} returning *`;
@@ -2594,11 +2597,47 @@ export class PgPortalStore implements PortalStore {
   async listSurveyResponses(filter: SurveyFilter = {}): Promise<SurveyResponse[]> {
     const sql = this.sql;
     const conds = this.surveyConds(filter, sql`a.created_at`);
+    if (!filter.incluirPruebas) conds.push(sql`not a.es_prueba`);
     const rows = await sql`
-      select a.*, s.company_id, s.contact_id, s.canal from survey_answers a join surveys s on s.id = a.survey_id
+      select a.*, s.company_id, s.contact_id, s.canal, s.firma, s.vendedor_id, s.enviada_at from survey_answers a join surveys s on s.id = a.survey_id
       where ${where(sql, conds)} order by a.created_at desc, a.id desc
       ${filter.limit ? sql`limit ${filter.limit}` : sql``}`;
-    return rows.map((r) => ({ ...toSurveyAnswer(r), companyId: Number(r.company_id), contactId: num(r.contact_id), canal: r.canal as SurveyCanal }));
+    return rows.map((r) => ({
+      ...toSurveyAnswer(r),
+      companyId: Number(r.company_id),
+      contactId: num(r.contact_id),
+      canal: r.canal as SurveyCanal,
+      firma: str(r.firma),
+      vendedorId: num(r.vendedor_id),
+      enviadaAt: date(r.enviada_at),
+    }));
+  }
+
+  // ── corrida M: respuestas vistas y ajustes del portal ──
+
+  async markSurveySeen(userId: number, refs: SurveySeenRef[], at: Date = new Date()): Promise<void> {
+    if (!refs.length) return;
+    const values = refs.map((r) => ({ user_id: userId, kind: r.kind, response_id: r.responseId, seen_at: at }));
+    await this.sql`insert into survey_seen ${this.sql(values)} on conflict (user_id, kind, response_id) do nothing`;
+  }
+
+  async listSurveySeen(userId: number, refs: SurveySeenRef[]): Promise<SurveySeenRef[]> {
+    if (!refs.length) return [];
+    const ids = [...new Set(refs.map((r) => r.responseId))];
+    const rows = await this.sql`select kind, response_id from survey_seen where user_id = ${userId} and response_id in ${this.sql(ids)}`;
+    const seen = new Set(rows.map((r) => `${r.kind}:${Number(r.response_id)}`));
+    return refs.filter((r) => seen.has(`${r.kind}:${r.responseId}`)).map((r) => ({ kind: r.kind, responseId: r.responseId }));
+  }
+
+  async getPortalSetting(key: string): Promise<{ value: unknown; updatedBy: number | null; updatedAt: Date } | null> {
+    const [r] = await this.sql`select value, updated_by, updated_at from portal_settings where key = ${key}`;
+    return r ? { value: r.value as unknown, updatedBy: num(r.updated_by), updatedAt: date(r.updated_at)! } : null;
+  }
+
+  async setPortalSetting(key: string, value: unknown, userId: number | null, at: Date = new Date()): Promise<void> {
+    await this.sql`
+      insert into portal_settings (key, value, updated_by, updated_at) values (${key}, ${this.sql.json(value as postgres.JSONValue)}::jsonb, ${userId}, ${at})
+      on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`;
   }
 
   // ── encuesta de valor (corrida N) ──
@@ -2703,7 +2742,7 @@ export class PgPortalStore implements PortalStore {
   async recordValueInvites(rows: ValueInviteInput[]): Promise<ValueInvite[]> {
     if (!rows.length) return [];
     const now = new Date();
-    const values = rows.map((r) => ({ company_id: r.companyId, canal: r.canal, tipo: r.tipo, user_id: r.userId ?? null, created_at: r.at ?? now }));
+    const values = rows.map((r) => ({ company_id: r.companyId, canal: r.canal, tipo: r.tipo, user_id: r.userId ?? null, created_at: r.at ?? now, firma: r.firma ?? null }));
     const out = await this.sql`insert into value_survey_invites ${this.sql(values)} returning *`;
     return out.map(toValueInvite).sort((a, b) => a.id - b.id);
   }
@@ -3429,6 +3468,8 @@ function toSurvey(r: Row): Survey {
     respondidaAt: date(r.respondida_at),
     expiresAt: date(r.expires_at)!,
     createdAt: date(r.created_at)!,
+    firma: str(r.firma),
+    vendedorId: num(r.vendedor_id),
   };
 }
 
@@ -3480,6 +3521,7 @@ function toValueInvite(r: Row): ValueInvite {
     tipo: r.tipo as ValueInviteTipo,
     userId: num(r.user_id),
     createdAt: date(r.created_at)!,
+    firma: str(r.firma),
   };
 }
 
@@ -3493,6 +3535,12 @@ function toSurveyAnswer(r: Row): SurveyAnswer {
     mejorar: str(r.mejorar),
     referencia: r.referencia === null || r.referencia === undefined ? null : Boolean(r.referencia),
     createdAt: date(r.created_at)!,
+    atencion: num(r.atencion),
+    atencionDestaca: valoraList(r.atencion_destaca),
+    atencionMejorar: valoraList(r.atencion_mejorar),
+    atencionComentario: str(r.atencion_comentario),
+    esPrueba: Boolean(r.es_prueba),
+    pruebaMotivo: str(r.prueba_motivo),
   };
 }
 

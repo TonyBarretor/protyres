@@ -89,7 +89,11 @@ describe("tokens", () => {
 describe("parseSurveyForm", () => {
   it("acepta una respuesta válida y recorta el comentario", () => {
     const r = parseSurveyForm(form(GOOD));
-    expect(r).toEqual({ ok: true, answer: { nps: 9, valora: ["precio", "stock"], satisfaccionEntrega: 4, mejorar: "Más stock de 295/80", referencia: true } });
+    // corrida M: la atención del asesor es opcional (sin responder, vacía)
+    expect(r).toEqual({
+      ok: true,
+      answer: { nps: 9, valora: ["precio", "stock"], satisfaccionEntrega: 4, mejorar: "Más stock de 295/80", referencia: true, atencion: null, atencionDestaca: [], atencionMejorar: [], atencionComentario: null },
+    });
   });
   it(`rechaza más de ${MAX_VALORA} opciones, opciones desconocidas y ninguna`, () => {
     expect(parseSurveyForm(form({ ...GOOD, valora: ["precio", "stock", "credito", "posventa"] }))).toEqual({ ok: false, errors: ["valora_max"] });
@@ -456,8 +460,11 @@ describe("envío manual desde la ficha", () => {
   });
 
   it("el correo lleva la razón social, el enlace y la fecha de vencimiento", () => {
-    const m = invitationEmail({ razonSocial: "ALFA <S.A.C.>", url: "https://x/encuesta/abc", expiresAt: new Date("2026-12-11T13:00:00Z"), contactName: "Rosa", sellerName: "Frank Rodríguez" });
+    const m = invitationEmail({ razonSocial: "ALFA <S.A.C.>", url: "https://x/encuesta/abc", expiresAt: new Date("2026-12-11T13:00:00Z"), contactName: "Rosa" });
     expect(m.text).toContain("Estimado/a Rosa");
+    // corrida M: firmado por postventa, nunca por el vendedor
+    expect(m.text).toContain("Dpto. de Postventa");
+    expect(m.subject).toContain("Dpto. de Postventa · 360 Tyres");
     expect(m.text).toContain("11/12/2026");
     expect(m.html).toContain("ALFA &lt;S.A.C.&gt;");
     expect(m.html).not.toContain("<S.A.C.>");

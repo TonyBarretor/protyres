@@ -1471,6 +1471,10 @@ export interface Survey {
   respondidaAt: Date | null;
   expiresAt: Date;
   createdAt: Date;
+  /** Corrida M: firma con que salió ("Dpto. de Postventa · 360 Tyres"); null = antes de la corrida M. */
+  firma?: string | null;
+  /** Corrida M: vendedor dueño de la empresa al crearla (a quién se atribuye la calificación de la atención). */
+  vendedorId?: number | null;
 }
 
 export interface SurveyInput {
@@ -1482,6 +1486,8 @@ export interface SurveyInput {
   expiresAt: Date;
   /** Por defecto ahora. */
   createdAt?: Date;
+  firma?: string | null;
+  vendedorId?: number | null;
 }
 
 export interface SurveyAnswerInput {
@@ -1494,6 +1500,16 @@ export interface SurveyAnswerInput {
   mejorar: string | null;
   /** ¿Podemos citar su experiencia como referencia? */
   referencia: boolean | null;
+  /** Corrida M: "¿Cómo califica la atención de su asesor comercial?" 1–5 (opcional; null = no respondió o es anterior). */
+  atencion?: number | null;
+  /** Si 4–5: qué destaca (ids de survey/atencion.ts, hasta 2). */
+  atencionDestaca?: string[];
+  /** Si 1–3: qué debería mejorar (hasta 2) y una línea libre. */
+  atencionMejorar?: string[];
+  atencionComentario?: string | null;
+  /** Respuesta de prueba (sesión del portal o ?prueba=1): no cuenta en resultados ni dispara avisos. */
+  esPrueba?: boolean;
+  pruebaMotivo?: string | null;
 }
 
 export interface SurveyAnswer extends SurveyAnswerInput {
@@ -1507,6 +1523,11 @@ export interface SurveyResponse extends SurveyAnswer {
   companyId: number;
   contactId: number | null;
   canal: SurveyCanal;
+  /** Corrida M: de la encuesta (ver Survey). */
+  firma?: string | null;
+  vendedorId?: number | null;
+  /** Cuándo se envió la encuesta (null si nunca se marcó enviada). */
+  enviadaAt?: Date | null;
 }
 
 export interface SurveyFilter {
@@ -1516,6 +1537,8 @@ export interface SurveyFilter {
   /** created_at >= since (encuestas) / created_at de la respuesta >= since (respuestas). */
   since?: Date;
   limit?: number;
+  /** Respuestas: por defecto false (las de prueba no salen). */
+  incluirPruebas?: boolean;
 }
 
 export type SurveyAnswerResult = { ok: true; survey: Survey; answer: SurveyAnswer } | { ok: false; reason: "no_existe" | "respondida" | "vencida" };
@@ -1541,6 +1564,23 @@ export interface SurveyRepo {
   answerSurvey(surveyId: number, answer: SurveyAnswerInput, now: Date): Promise<SurveyAnswerResult>;
   /** Respuestas (más reciente primero) con su empresa. */
   listSurveyResponses(filter?: SurveyFilter): Promise<SurveyResponse[]>;
+}
+
+/** Corrida M: respuesta de encuesta (de entrega o de valor) vista por un usuario. */
+export type SurveySeenKind = "entrega" | "valor";
+export interface SurveySeenRef {
+  kind: SurveySeenKind;
+  responseId: number;
+}
+
+/** Corrida M: respuestas vistas por usuario y ajustes del portal editables sin desplegar (clave -> JSON). */
+export interface SurveyNoticeRepo {
+  /** Marca vistas (idempotente: la primera fecha queda). */
+  markSurveySeen(userId: number, refs: SurveySeenRef[], at?: Date): Promise<void>;
+  /** De `refs`, las que este usuario ya vio. */
+  listSurveySeen(userId: number, refs: SurveySeenRef[]): Promise<SurveySeenRef[]>;
+  getPortalSetting(key: string): Promise<{ value: unknown; updatedBy: number | null; updatedAt: Date } | null>;
+  setPortalSetting(key: string, value: unknown, userId: number | null, at?: Date): Promise<void>;
 }
 
 // ── Encuesta de valor (corrida N): una vez a toda la cartera; enlace personal por empresa y enlace general ──
@@ -1603,6 +1643,13 @@ export interface ValueSurveyAnswers {
   inspeccionNombre?: string;
   inspeccionCelular?: string;
   inspeccionHorario?: string;
+  /** Corrida M: atención del asesor comercial (opcional, al final). Ver survey/atencion.ts. */
+  atencion?: number;
+  atencionDestaca?: string[];
+  atencionMejorar?: string[];
+  atencionComentario?: string;
+  /** Vendedor dueño de la empresa al responder la atención (a quién se atribuye). */
+  atencionUserId?: number;
 }
 
 export type ValueResponseEstado = "parcial" | "completa";
@@ -1678,6 +1725,8 @@ export interface ValueInvite {
   tipo: ValueInviteTipo;
   userId: number | null;
   createdAt: Date;
+  /** Corrida M: firma con que salió la invitación (null = antes de la corrida M). */
+  firma?: string | null;
 }
 
 export interface ValueInviteInput {
@@ -1686,6 +1735,7 @@ export interface ValueInviteInput {
   tipo: ValueInviteTipo;
   userId?: number | null;
   at?: Date;
+  firma?: string | null;
 }
 
 export interface ValueSurveyRepo {
@@ -2444,7 +2494,7 @@ export interface NextActionRepo {
   listNextActions(filter?: NextActionFilter): Promise<NextAction[]>;
 }
 
-export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo, DataInventoryRepo, PlaceRepo, SondeoRepo, NextActionRepo {
+export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, SurveyNoticeRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo, DataInventoryRepo, PlaceRepo, SondeoRepo, NextActionRepo {
   /** Escribe lo pendiente (JSON); no-op en Postgres. Los CLI la llaman antes de salir. */
   flush(): Promise<void>;
   close(): Promise<void>;

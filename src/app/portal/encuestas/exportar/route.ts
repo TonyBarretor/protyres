@@ -30,7 +30,8 @@ export async function GET(req: Request): Promise<Response> {
   const seg = parseSegment(Object.fromEntries(new URL(req.url).searchParams));
   if (ds.scope === "propio") delete seg.vendedor;
   const items = applySegment(ds.items, seg);
-  const buf = await buildValorWorkbook(canExportCentro(user) ? items : items.map(sinPersonas), cfg, ds.users);
+  // corrida M: la atención del asesor solo en el Excel del supervisor y del administrador
+  const buf = await buildValorWorkbook(canExportCentro(user) ? items : items.map(sinPersonas), cfg, ds.users, { atencion: ds.scope === "todo" });
   return new Response(new Uint8Array(buf), {
     status: 200,
     headers: {

@@ -15,6 +15,10 @@ import { canSeeData } from "@/lib/portal/ui/permissions";
 import { formatLimaShort, formatLimaTime } from "@/lib/portal/ui/time";
 import { loadSettings } from "@/lib/settings";
 import { getStore } from "@/lib/store";
+import { correoStatus, type CorreoStatus } from "@/lib/portal/survey/correo-status";
+import { loadEncuestasConfig, loadSurveyFirma } from "@/lib/portal/survey/encuestas-config";
+import { Flash } from "../_components/bits";
+import { sendTestNoticeAction } from "./correo-actions";
 import { UploadData } from "./UploadData";
 import "./datos.css";
 
@@ -99,7 +103,39 @@ function Card({ f }: { f: FuenteDatos }) {
   );
 }
 
-export default async function DatosPage() {
+/**
+ * Corrida M: tarjeta "Correo" en lenguaje llano (envío activo, desde qué dirección, si está desviado a una dirección de
+ * prueba, quién recibe los avisos de encuesta y a dónde responde el cliente) y, para el administrador, "Enviar aviso de
+ * prueba".
+ */
+function CorreoCard({ c, admin }: { c: CorreoStatus; admin: boolean }) {
+  return (
+    <article className="pt-card dt-card" id="correo" data-estado={c.estado} aria-labelledby="dt-correo">
+      <div className="dt-head">
+        <h3 id="dt-correo">Correo</h3>
+        <span className="dt-badge" data-estado={c.estado}>
+          {c.estadoTexto}
+        </span>
+      </div>
+      <p className="dt-que">Cotizaciones, invitaciones de calendario, encuestas y avisos de encuesta.</p>
+      <ul className="dt-detalle" style={{ paddingLeft: "1.1rem", margin: "0.3rem 0" }}>
+        {c.lineas.map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+      </ul>
+      {admin && (
+        <form action={sendTestNoticeAction}>
+          <button className="pt-btn" style={{ minHeight: 44 }} type="submit">
+            Enviar aviso de prueba
+          </button>
+          <p className="dt-nota">Manda un correo y un WhatsApp de ejemplo (empresa de prueba) a los destinatarios de los avisos.</p>
+        </form>
+      )}
+    </article>
+  );
+}
+
+export default async function DatosPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   const user = await requireUser();
   if (!canSeeData(user)) {
     return (
@@ -117,6 +153,10 @@ export default async function DatosPage() {
   const now = new Date();
   const list = await loadInventory(await getStore(), await getPortalStore(), { customers: loadSettings().customers, umbrales: cfg.datos.umbralesDias, mtcCut: cfg.import.currentCut, now });
   const c = countByEstado(list);
+  const sp = (await searchParams) ?? {};
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const correo = correoStatus(process.env, loadEncuestasConfig(), await loadSurveyFirma(await getPortalStore()));
+  const admin = user.activo && user.rol === "admin";
 
   return (
     <div className="pt-stack">
@@ -124,6 +164,7 @@ export default async function DatosPage() {
         <h1>Datos del sistema</h1>
         <span className="pt-muted pt-small">Al {formatLimaShort(now)}</span>
       </div>
+      <Flash aviso={one(sp.aviso)} error={one(sp.error)} />
       <div className="dt-summary" aria-label="Resumen">
         <span className="dt-badge" data-estado="al_dia">
           {c.al_dia} al día
@@ -144,6 +185,13 @@ export default async function DatosPage() {
           </span>
         )}
       </div>
+
+      <section className="dt-group" aria-label="Correo">
+        <h2>Correo y avisos</h2>
+        <div className="dt-grid">
+          <CorreoCard c={correo} admin={admin} />
+        </div>
+      </section>
 
       {GRUPOS.map((g) => {
         const items = list.filter((f) => f.grupo === g);

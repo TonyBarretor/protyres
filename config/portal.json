@@ -49,6 +49,14 @@
     "cooldownMonths": 6,
     "expiresDays": 30
   },
+  "encuestas": {
+    "_comment": "Corrida M. firma: con qué firma salen las encuestas de entrega y de valor (mensaje de WhatsApp, correo, asunto y página); el administrador la cambia en Encuestas sin desplegar (se guarda en la base) y esto es el valor por defecto. avisarA: correos que reciben el aviso de cada respuesta (SURVEY_NOTIFY_TO en el entorno se suma). avisos: canales del aviso (correo a avisarA, WhatsApp al supervisor y al administrador). whatsappRespuestas: número (con 51) que se da al cliente si el correo no tiene a dónde responder; vacío = el del bot (access.botWhatsapp). diasAviso: respuestas de los últimos N días que cuentan como nuevas en el globo.",
+    "firma": { "nombre": "Dpto. de Postventa", "area": "360 Tyres", "remitente": "Postventa 360 Tyres" },
+    "avisarA": [],
+    "avisos": { "correo": true, "whatsapp": true },
+    "whatsappRespuestas": "",
+    "diasAviso": 30
+  },
   "holidays": [],
   "sales": {
     "_comment": "Subir ventas (.xlsx): para cada campo, encabezados posibles del Excel (sin importar mayúsculas, tildes ni espacios). Obligatorios: fecha, ruc, cantidad. Primer encabezado que coincide gana.",

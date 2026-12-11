@@ -5,6 +5,9 @@
  * comprobar en el servidor. `match`: "Match Venta" (corrida K) a vendedor, supervisor y admin. `encuestas`: "Encuestas"
  * (corrida N: invitaciones y resultados de la encuesta de valor, y la de cada entrega) a vendedor, supervisor y admin.
  * `datos`: "Datos" (corrida O: qué está cargado y de qué fecha, y subir archivos) a supervisor y admin.
+ * `encuestasNuevas` (corrida M): respuestas de encuesta sin ver por este usuario; > 0 muestra un globo con el número
+ * junto a "Encuestas". El menú lo vuelve a pedir (GET /portal/encuestas/nuevas) después de pintar y en cada cambio de
+ * sección: así no suma consultas al render de las páginas.
  *
  * Corrida R: la sección tocada se marca en el mismo toque (antes de que responda el servidor) y, mientras llega, una
  * barrita bajo su nombre (useLinkStatus) avisa que está cargando. `aria-current` sigue en la página que de verdad está
@@ -14,7 +17,7 @@
  */
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 
 const isLista = (p: string) => p.startsWith("/portal/ventas/lista");
 
@@ -36,6 +39,7 @@ const SUBIR = { href: "/portal/ventas", label: "Subir ventas", match: (p: string
 const MATCH = { href: "/portal/match", label: "Match Venta", match: (p: string) => p.startsWith("/portal/match") };
 const ENCUESTAS = { href: "/portal/encuestas", label: "Encuestas", match: (p: string) => p.startsWith("/portal/encuestas") };
 const VALIDAR = { href: "/portal/validar-ranking", label: "Validar", match: (p: string) => p.startsWith("/portal/validar-ranking") };
+const NUEVAS_URL = "/portal/encuestas/nuevas";
 const DATOS = { href: "/portal/datos", label: "Datos", match: (p: string) => p.startsWith("/portal/datos") };
 
 /** El toque pendiente: a qué enlace y desde qué dirección (al cambiar la dirección, deja de contar). */
@@ -67,9 +71,37 @@ function Cargando() {
   return <span aria-hidden="true" className={pending ? "pt-nav-wait is-pending" : "pt-nav-wait"} />;
 }
 
-export function Nav({ validar = false, ventas = false, match = false, encuestas = false, datos = false }: { validar?: boolean; ventas?: boolean; match?: boolean; encuestas?: boolean; datos?: boolean }) {
+export function Nav({
+  validar = false,
+  ventas = false,
+  match = false,
+  encuestas = false,
+  datos = false,
+  encuestasNuevas = 0,
+}: {
+  validar?: boolean;
+  ventas?: boolean;
+  match?: boolean;
+  encuestas?: boolean;
+  datos?: boolean;
+  encuestasNuevas?: number;
+}) {
   const pathname = usePathname() ?? "";
   const [eleccion, setEleccion] = useState<Eleccion | null>(null);
+  const [nuevas, setNuevas] = useState(encuestasNuevas);
+  useEffect(() => {
+    if (!encuestas) return;
+    let vivo = true;
+    fetch(NUEVAS_URL, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { count?: unknown } | null) => {
+        if (vivo && d && typeof d.count === "number") setNuevas(d.count);
+      })
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
+  }, [encuestas, pathname]);
   const links = [LINKS[0], ...(match ? [MATCH] : []), ...LINKS.slice(1), ...(ventas ? [VENTAS] : []), SUBIR, ...(encuestas ? [ENCUESTAS] : []), ...(validar ? [VALIDAR] : []), ...(datos ? [DATOS] : [])];
   const marks = navMarks(links, pathname, eleccion);
   return (
@@ -85,6 +117,11 @@ export function Nav({ validar = false, ventas = false, match = false, encuestas 
           }}
         >
           {l.label}
+          {l.href === ENCUESTAS.href && nuevas > 0 && (
+            <span className="pt-nav-badge" aria-label={`${nuevas} ${nuevas === 1 ? "respuesta nueva" : "respuestas nuevas"}`}>
+              {nuevas > 99 ? "99+" : nuevas}
+            </span>
+          )}
           <Cargando />
         </Link>
       ))}

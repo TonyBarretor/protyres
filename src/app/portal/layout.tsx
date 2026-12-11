@@ -28,6 +28,7 @@ export const viewport = { width: "device-width", initialScale: 1, themeColor: "#
 
 export default async function PortalLayout({ children }: { children: ReactNode }) {
   const user = await requireUser();
+  const encuestas = canUseValueInvites(user);
   return (
     <div className={`pt-shell ${inter.variable} ${spaceGrotesk.variable}`}>
       <header className="pt-top">
@@ -35,7 +36,7 @@ export default async function PortalLayout({ children }: { children: ReactNode }
           <a className="pt-brand" href="/portal">
             360 <span>Tyres</span>
           </a>
-          <Nav validar={canValidateRanking(user)} ventas={canSeeSalesHistory(user)} match={canUseMatch(user)} encuestas={canUseValueInvites(user)} datos={canSeeData(user)} />
+          <Nav validar={canValidateRanking(user)} ventas={canSeeSalesHistory(user)} match={canUseMatch(user)} encuestas={encuestas} datos={canSeeData(user)} />
           <form className="pt-user" action="/api/portal/logout" method="post">
             <span>
               {user.nombre} · {rolLabel(user.rol)}

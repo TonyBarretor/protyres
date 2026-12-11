@@ -9,6 +9,7 @@ import type { PortalUser } from "../../store/types";
 import { atributoLabel, opcionLabel, type ValorConfig } from "./config";
 import type { ValorItem } from "./dataset";
 import { npsGroup } from "../summary";
+import { destacaLabel, mejorarLabel } from "../atencion";
 import { flotaBucket, segmentValueLabel } from "./segments";
 
 export interface ExportColumn {
@@ -17,7 +18,8 @@ export interface ExportColumn {
   width: number;
 }
 
-export function valorExportColumns(cfg: ValorConfig): ExportColumn[] {
+/** `atencion`: columnas de la atención del asesor (solo supervisor y administrador; el vendedor nunca las recibe). */
+export function valorExportColumns(cfg: ValorConfig, opts: { atencion?: boolean } = {}): ExportColumn[] {
   const n = cfg.preguntas.mas.elegir;
   const m = cfg.preguntas.menos.elegir;
   const k = cfg.preguntas.masCompra.elegir;
@@ -55,6 +57,12 @@ export function valorExportColumns(cfg: ValorConfig): ExportColumn[] {
     { header: "Celular (inspección)", key: "inspeccionCelular", width: 14 },
     { header: "Horario (inspección)", key: "inspeccionHorario", width: 16 },
   );
+  if (opts.atencion)
+    cols.push(
+      { header: "Atención del asesor (1-5)", key: "atencion", width: 10 },
+      { header: "Atención: destaca / debería mejorar", key: "atencionTemas", width: 34 },
+      { header: "Comentario sobre el asesor", key: "atencionComentario", width: 30 },
+    );
   return cols;
 }
 
@@ -96,6 +104,9 @@ export function valorExportRows(items: ValorItem[], cfg: ValorConfig, users: Pic
         inspeccionNombre: a.inspeccionNombre?.trim() || null,
         inspeccionCelular: a.inspeccionCelular?.trim() || null,
         inspeccionHorario: a.inspeccionHorario?.trim() || null,
+        atencion: typeof a.atencion === "number" ? a.atencion : null,
+        atencionTemas: [...(a.atencionDestaca ?? []).map(destacaLabel), ...(a.atencionMejorar ?? []).map(mejorarLabel)].join(", ") || null,
+        atencionComentario: a.atencionComentario?.trim() || null,
       };
       (a.mas ?? []).forEach((id, i) => {
         row[`mas${i + 1}`] = atributoLabel(id, cfg);
@@ -112,11 +123,11 @@ export function valorExportRows(items: ValorItem[], cfg: ValorConfig, users: Pic
     });
 }
 
-export async function buildValorWorkbook(items: ValorItem[], cfg: ValorConfig, users: Pick<PortalUser, "id" | "nombre">[]): Promise<Buffer> {
+export async function buildValorWorkbook(items: ValorItem[], cfg: ValorConfig, users: Pick<PortalUser, "id" | "nombre">[], opts: { atencion?: boolean } = {}): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = "Portal 360 Tyres";
   const ws = wb.addWorksheet("Respuestas", { views: [{ state: "frozen", ySplit: 1 }] });
-  ws.columns = valorExportColumns(cfg).map((c) => ({ header: c.header, key: c.key, width: c.width }));
+  ws.columns = valorExportColumns(cfg, opts).map((c) => ({ header: c.header, key: c.key, width: c.width }));
   ws.getRow(1).font = { bold: true };
   for (const row of valorExportRows(items, cfg, users)) ws.addRow(row);
   for (const key of ["inicio", "fin"]) ws.getColumn(key).numFmt = "dd/mm/yyyy hh:mm";

@@ -24,6 +24,7 @@ import { limaDateKey } from "../../ui/time";
 import { isEmail, sendSurveyEmail, surveyEmailReady, type SurveyEmailSender } from "../email";
 import { hashSurveyToken } from "../tokens";
 import { loadValorConfig, type ValorConfig } from "./config";
+import { firmaLine, loadSurveyFirma, surveyReplyTo } from "../encuestas-config";
 import { fillTemplate, formatMobile, greeting, peruMobile, type InviteSigner, type InviteTipo } from "./invite-texts";
 import { ensureValueLink, valueLinkToken, valueLinkUrl, type CompanyValueLink } from "./tokens";
 
@@ -498,7 +499,11 @@ export async function markInvited(
     const had = new Set((await store.listValueInvites({ companyIds: ok })).filter((i) => i.tipo === "recordatorio").map((i) => i.companyId));
     targets = ok.filter((id) => !had.has(id));
   }
-  if (targets.length) await store.recordValueInvites(targets.map((companyId) => ({ companyId, canal: input.canal, tipo: input.tipo, userId: user.id, at: input.now })));
+  if (targets.length) {
+    // corrida M: con qué firma salió (para comparar la tasa de respuesta entre firmas)
+    const firma = firmaLine(await loadSurveyFirma(store));
+    await store.recordValueInvites(targets.map((companyId) => ({ companyId, canal: input.canal, tipo: input.tipo, userId: user.id, at: input.now, firma })));
+  }
   return { registradas: targets.length, omitidas: input.companyIds.length - targets.length };
 }
 
@@ -542,6 +547,8 @@ export async function sendDirectInvites(
   const rows = input.rows.filter((r) => inScope(user, r));
   const links = await ensureValueLinksBatch(store, rows.map((r) => r.companyId), { userId: user.id, now: input.now, env });
   const done: number[] = [];
+  const firma = await loadSurveyFirma(store);
+  const reply = surveyReplyTo(env);
   for (const r of rows) {
     const withEmail = r.contacts.filter((c) => c.email);
     if (!withEmail.length) {
@@ -551,7 +558,14 @@ export async function sendDirectInvites(
     let sent = false;
     for (const c of withEmail) {
       const text = fillTemplate(input.template, { saludo: greeting(c.nombre, r.razonSocial), empresa: r.razonSocial, enlace: links.get(r.companyId)!.url });
-      const res = await (input.sendEmail ?? sendSurveyEmail)({ to: c.email!, subject: input.subject, text, html: textToHtml(text) }, env);
+      const res = await (input.sendEmail ?? sendSurveyEmail)({
+          to: c.email!,
+          subject: input.subject,
+          text: reply.kind === "sin_buzon" ? `${text}\n\n${reply.pie}` : text,
+          html: textToHtml(reply.kind === "sin_buzon" ? `${text}\n\n${reply.pie}` : text),
+          replyTo: reply.kind === "reply_to" ? reply.email : null,
+          fromName: firma.remitente,
+        }, env);
       if (res.sent) {
         out.enviados++;
         sent = true;
@@ -559,7 +573,7 @@ export async function sendDirectInvites(
     }
     if (sent) done.push(r.companyId);
   }
-  if (done.length) await store.recordValueInvites(done.map((companyId) => ({ companyId, canal: "correo_portal" as const, tipo: input.tipo, userId: user.id, at: input.now })));
+  if (done.length) await store.recordValueInvites(done.map((companyId) => ({ companyId, canal: "correo_portal" as const, tipo: input.tipo, userId: user.id, at: input.now, firma: firmaLine(firma) })));
   return out;
 }
 

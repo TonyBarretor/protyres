@@ -270,6 +270,28 @@ async function scenario(s: PortalStore, trace: (label: string, v: unknown) => vo
   trace("survey.listAll", (await s.listSurveys({ limit: 5 })).map((x) => [x.id, x.estado]));
   trace("survey.responses", await s.listSurveyResponses({ since: day(-1) }));
 
+  // ── corrida M: firma y vendedor de la encuesta, atención del asesor, respuesta de prueba, vistas y ajustes ──
+  const sv3 = await s.createSurvey({ companyId: C, tokenHash: "tok-c", canal: "manual", createdBy: frank.id, expiresAt: day(30), createdAt: at(80), firma: "Dpto. de Postventa · 360 Tyres", vendedorId: frank.id });
+  trace("surveyM.create", sv3);
+  await s.markSurveySent(sv3!.id, at(81), "manual");
+  trace(
+    "surveyM.answer",
+    await s.answerSurvey(sv3!.id, { nps: 3, valora: ["precio"], satisfaccionEntrega: 2, mejorar: null, referencia: false, atencion: 2, atencionDestaca: [], atencionMejorar: ["tarda", "seguimiento"], atencionComentario: "Tarda" }, at(82)),
+  );
+  const sv4 = await s.createSurvey({ companyId: C, tokenHash: "tok-d", canal: "manual", expiresAt: day(30), createdAt: at(83) });
+  trace("surveyM.prueba", await s.answerSurvey(sv4!.id, { nps: 10, valora: ["stock"], satisfaccionEntrega: 5, mejorar: null, referencia: true, esPrueba: true, pruebaMotivo: "sesion" }, at(84)));
+  trace("surveyM.responses", await s.listSurveyResponses({ companyId: C }));
+  trace("surveyM.responsesPruebas", await s.listSurveyResponses({ companyId: C, incluirPruebas: true }));
+  await s.markSurveySeen(frank.id, [{ kind: "entrega", responseId: 1 }, { kind: "valor", responseId: 1 }], at(85));
+  await s.markSurveySeen(frank.id, [{ kind: "entrega", responseId: 1 }], at(86));
+  trace("surveyM.seen", await s.listSurveySeen(frank.id, [{ kind: "entrega", responseId: 1 }, { kind: "entrega", responseId: 2 }, { kind: "valor", responseId: 1 }]));
+  trace("surveyM.seenOther", await s.listSurveySeen(juan.id, [{ kind: "entrega", responseId: 1 }]));
+  trace("surveyM.settingNone", await s.getPortalSetting("encuestas.firma"));
+  await s.setPortalSetting("encuestas.firma", { nombre: "Calidad", area: "360 Tyres", remitente: "Calidad 360" }, juan.id, at(87));
+  await s.setPortalSetting("encuestas.firma", { nombre: "Postventa", area: "360 Tyres", remitente: "Postventa 360" }, juan.id, at(88));
+  trace("surveyM.setting", await s.getPortalSetting("encuestas.firma"));
+  trace("surveyM.invites", await s.recordValueInvites([{ companyId: C, canal: "whatsapp", tipo: "invitacion", userId: frank.id, at: at(89), firma: "Dpto. de Postventa · 360 Tyres" }]));
+
   // ── puntaje (completo y parcial), ranking y validación ──
   const cfg = loadPortalConfig().scoring;
   const full = await recalcScores(s, cfg, { now: T0, prices: null });

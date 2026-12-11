@@ -1,7 +1,7 @@
 /**
  * Reglas de la encuesta comunes a los dos stores (bloque C3).
  */
-import type { Survey } from "./types";
+import type { Survey, SurveyAnswer, SurveyAnswerInput } from "./types";
 
 /** Una encuesta `pendiente` sin `enviada_at` con más de esto desde que se creó quedó huérfana (el proceso se cortó entre crearla y entregarla). */
 export const ORPHAN_PENDING_MS = 24 * 3600 * 1000;
@@ -30,4 +30,25 @@ export function valoraList(v: unknown): string[] {
     }
   }
   return [];
+}
+
+/** Corrida M: la respuesta con todos sus campos (los de la atención y la marca de prueba con su valor por defecto). */
+export function normAnswer(a: SurveyAnswerInput): Required<SurveyAnswerInput> {
+  return {
+    nps: a.nps,
+    valora: [...a.valora],
+    satisfaccionEntrega: a.satisfaccionEntrega,
+    mejorar: a.mejorar,
+    referencia: a.referencia,
+    atencion: a.atencion ?? null,
+    atencionDestaca: [...(a.atencionDestaca ?? [])],
+    atencionMejorar: [...(a.atencionMejorar ?? [])],
+    atencionComentario: a.atencionComentario ?? null,
+    esPrueba: a.esPrueba ?? false,
+    pruebaMotivo: a.pruebaMotivo ?? null,
+  };
+}
+
+export function copyAnswer(a: SurveyAnswer): SurveyAnswer {
+  return { ...a, ...normAnswer(a) };
 }

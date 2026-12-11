@@ -3,8 +3,10 @@
  *   supervisor y administrador: todo (también las respuestas del enlace general sin empresa);
  *   vendedor (y cualquier otro rol): solo las empresas de las que es dueño (las respuestas sin empresa no son de nadie).
  * Las respuestas de prueba nunca entran (listValueResponses las excluye por defecto).
+ * Corrida M: para el vendedor, las respuestas llegan sin la atención del asesor (ni la nota ni sus temas ni el comentario).
  */
 import { canSeeAll } from "../../auth/permissions";
+import { stripValorAtencion } from "../atencion";
 import type { Company, PortalStore, PortalUser, TipoCliente, ValueInvite, ValueSurveyLink, ValueSurveyResponse } from "../../store/types";
 import { tiposDe } from "../../dashboard/tipo-filtro";
 import { loadSalesSettings } from "../../sales/config";
@@ -45,7 +47,10 @@ export function buildValorDataset(
   const all = canSeeAll(user);
   const inScope = (companyId: number | null) => (companyId === null ? all : canSeeValorCompany(user, companies.get(companyId) ?? null));
   return {
-    items: input.responses.filter((r) => !r.esPrueba && inScope(r.companyId)).map((r) => ({ r, company: r.companyId === null ? null : (companies.get(r.companyId) ?? null) })),
+    // corrida M: el vendedor no recibe la calificación de su atención respuesta por respuesta (anonimato)
+    items: input.responses
+      .filter((r) => !r.esPrueba && inScope(r.companyId))
+      .map((r) => ({ r: all ? r : { ...r, answers: stripValorAtencion(r.answers) }, company: r.companyId === null ? null : (companies.get(r.companyId) ?? null) })),
     invites: input.invites.filter((i) => inScope(i.companyId)),
     links: input.links.filter((l) => inScope(l.companyId)),
     companies,
