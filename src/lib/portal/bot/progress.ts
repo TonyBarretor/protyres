@@ -88,7 +88,7 @@ export async function processFacts(store: PortalStore, company: Company): Promis
   return {
     owned: company.ownerUserId !== null,
     contacts: contacts.length,
-    appointments: appts.filter((a) => a.estado !== "cancelada").length,
+    appointments: appts.filter((a) => a.estado !== "cancelada" && a.estado !== "reprogramada").length, // corrida M: una reprogramada ya cuenta en la nueva
     visits: acts.filter((a) => a.tipo === "visita").length,
     quotes: acts.filter((a) => a.tipo === "cotizacion" || a.tipo === "cotizacion_enviada").length,
     orders: orders.filter((o) => o.status !== "cancelada").length,

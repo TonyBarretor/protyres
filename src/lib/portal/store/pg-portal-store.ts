@@ -34,7 +34,8 @@ import type { SaleClientDoc, SaleDetail, SaleDocType, SaleLineType, SalesClientR
 import type { DataLoad, DataLoadCanal, DataLoadInput, PortalDataCounts } from "./types";
 import type { DistritoCount, PortalRuc, SunatAlertMatch, SunatBrief, SunatLocal, SunatLocalInput, SunatPiezasRecord, SunatRecord, SunatRecordInput } from "./types";
 import { distritoCounts } from "./shared";
-import { JUEGOS_SONDEO, PAPELES_COMPRA } from "./types";
+import { JUEGOS_SONDEO, NEXT_ACTION_PASOS, PAPELES_COMPRA } from "./types";
+import type { NextAction, NextActionEstado, NextActionFilter, NextActionInput, NextActionPatch, NextActionTipo } from "./types";
 import type { CentroResumen, CompanyPlace, PapelCompra, PlaceInput, PlaceOrigen, PlacePatch, PlaceTipo, SondeoJuego, SondeoOrigen, SondeoPregunta, SondeoPreguntaInput, SondeoPreguntaPatch, SondeoRespuesta, SondeoRespuestaInput, SondeoTipo, SondeoValor, TipoCliente } from "./types";
 import { foldPlace, lookupUbigeo } from "../sunat/ubigeo";
 import { fold } from "../../tyre/brands";
@@ -574,6 +575,7 @@ function toOpportunity(r: Row): Opportunity {
     createdAt: date(r.created_at)!,
     updatedAt: date(r.updated_at)!,
     closedAt: date(r.closed_at),
+    motivoPerdida: str(r.motivo_perdida),
   };
 }
 
@@ -611,6 +613,51 @@ function toAppointment(r: Row): Appointment {
   };
 }
 
+function toNextAction(r: Row): NextAction {
+  return {
+    id: Number(r.id),
+    companyId: num(r.company_id),
+    opportunityId: num(r.opportunity_id),
+    contactId: num(r.contact_id),
+    userId: num(r.user_id),
+    tipo: String(r.tipo) as NextActionTipo,
+    esPaso: Boolean(r.es_paso),
+    dueAt: date(r.due_at)!,
+    conHora: Boolean(r.con_hora),
+    nota: str(r.nota),
+    origen: String(r.origen),
+    origenRef: str(r.origen_ref),
+    appointmentId: num(r.appointment_id),
+    estado: String(r.estado) as NextActionEstado,
+    resultado: str(r.resultado),
+    motivo: str(r.motivo),
+    intento: Number(r.intento ?? 1),
+    doneAt: date(r.done_at),
+    doneBy: num(r.done_by),
+    createdBy: num(r.created_by),
+    createdAt: date(r.created_at)!,
+    updatedAt: date(r.updated_at)!,
+    reemplazadaPor: num(r.reemplazada_por),
+  };
+}
+
+const NEXT_ACTION_COLS: Record<string, string> = {
+  userId: "user_id",
+  contactId: "contact_id",
+  opportunityId: "opportunity_id",
+  dueAt: "due_at",
+  conHora: "con_hora",
+  nota: "nota",
+  appointmentId: "appointment_id",
+  estado: "estado",
+  resultado: "resultado",
+  motivo: "motivo",
+  intento: "intento",
+  doneAt: "done_at",
+  doneBy: "done_by",
+  reemplazadaPor: "reemplazada_por",
+};
+
 /** camelCase -> columna, solo para los campos que se pueden parchear. */
 const COMPANY_COLS: Record<string, string> = {
   razonSocial: "razon_social",
@@ -641,6 +688,7 @@ const OPPORTUNITY_COLS: Record<string, string> = {
   proximaAccionAt: "proxima_accion_at",
   quoteNumber: "quote_number",
   probabilidad: "probabilidad",
+  motivoPerdida: "motivo_perdida",
 };
 const PURCHASE_ORDER_COLS: Record<string, string> = { opportunityId: "opportunity_id", numero: "numero", quoteNumber: "quote_number", fileName: "file_name", mimeType: "mime_type", data: "data", status: "status" };
 const APPOINTMENT_COLS: Record<string, string> = { startsAt: "starts_at", lugar: "lugar", conTecnico: "con_tecnico", notas: "notas", estado: "estado", opportunityId: "opportunity_id" };
@@ -3217,6 +3265,79 @@ export class PgPortalStore implements PortalStore {
       rows.map((r) => ({ company: { departamento: str(r.departamento), provincia: str(r.provincia), distrito: str(r.distrito) }, sunat: brief(r), n: Number(r.n) })),
       q.departamento,
     );
+  }
+
+  // ── corrida M: próxima acción con tipo ──
+
+  async createNextAction(input: NextActionInput, opts: { replacePending?: boolean } = {}): Promise<{ action: NextAction | null; replaced: NextAction | null; existing: NextAction | null }> {
+    const esPaso = input.esPaso ?? (NEXT_ACTION_PASOS as readonly string[]).includes(input.tipo);
+    const at = input.at ?? new Date();
+    return this.sql.begin(async (tx) => {
+      let replaced: NextAction | null = null;
+      let pendingId: number | null = null;
+      if (esPaso && input.companyId !== null) {
+        // un paso por empresa: quien llega segundo espera al primero y lo ve (y lo reemplaza o se detiene); el índice
+        // único parcial es la red de seguridad
+        await tx`select pg_advisory_xact_lock(hashtext(${`next-action:${input.companyId}`}))`;
+        const [p] = await tx`select * from next_actions where company_id = ${input.companyId} and es_paso and estado = 'pendiente' for update`;
+        if (p && !opts.replacePending) return { action: null, replaced: null, existing: toNextAction(p) };
+        if (p) {
+          pendingId = Number(p.id);
+          await tx`update next_actions set estado = 'reemplazada', updated_at = ${at} where id = ${pendingId}`;
+        }
+      }
+      const [r] = await tx`
+        insert into next_actions (company_id, opportunity_id, contact_id, user_id, tipo, es_paso, due_at, con_hora, nota, origen, origen_ref, appointment_id, estado, intento, created_by, created_at, updated_at)
+        values (${input.companyId}, ${input.opportunityId ?? null}, ${input.contactId ?? null}, ${input.userId}, ${input.tipo}, ${esPaso}, ${input.dueAt}, ${input.conHora ?? false},
+          ${input.nota ?? null}, ${input.origen}, ${input.origenRef ?? null}, ${input.appointmentId ?? null}, 'pendiente', ${input.intento ?? 1}, ${input.createdBy ?? null}, ${at}, ${at})
+        returning *`;
+      if (pendingId !== null) {
+        const [old] = await tx`update next_actions set reemplazada_por = ${r.id} where id = ${pendingId} returning *`;
+        replaced = toNextAction(old);
+      }
+      return { action: toNextAction(r), replaced, existing: null };
+    }) as Promise<{ action: NextAction | null; replaced: NextAction | null; existing: NextAction | null }>;
+  }
+
+  async getNextAction(id: number): Promise<NextAction | null> {
+    const [r] = await this.sql`select * from next_actions where id = ${id}`;
+    return r ? toNextAction(r) : null;
+  }
+
+  async updateNextAction(id: number, patch: NextActionPatch, opts: { onlyIfEstado?: NextActionEstado } = {}): Promise<NextAction | null> {
+    const cols = patchColumns(patch, NEXT_ACTION_COLS);
+    const sql = this.sql;
+    const only = opts.onlyIfEstado ? sql`and estado = ${opts.onlyIfEstado}` : sql``;
+    const [r] = Object.keys(cols).length
+      ? await sql`update next_actions set ${sql(cols)}, updated_at = now() where id = ${id} ${only} returning *`
+      : await sql`update next_actions set updated_at = now() where id = ${id} ${only} returning *`;
+    return r ? toNextAction(r) : null;
+  }
+
+  async listNextActions(f: NextActionFilter = {}): Promise<NextAction[]> {
+    const sql = this.sql;
+    if (f.companyIds && !f.companyIds.length) return [];
+    const conds: Fragment[] = [];
+    if (f.userId !== undefined) conds.push(sql`user_id = ${f.userId}`);
+    if (f.companyId !== undefined) conds.push(sql`company_id = ${f.companyId}`);
+    if (f.companyIds) conds.push(sql`company_id = any(${sql.array(f.companyIds)}::int[])`);
+    if (f.estado !== undefined) {
+      const estados = Array.isArray(f.estado) ? f.estado : [f.estado];
+      conds.push(estados.length ? sql`estado = any(${sql.array(estados)}::text[])` : sql`false`);
+    }
+    if (f.esPaso !== undefined) conds.push(sql`es_paso = ${f.esPaso}`);
+    if (f.appointmentIds) conds.push(f.appointmentIds.length ? sql`appointment_id = any(${sql.array(f.appointmentIds)}::int[])` : sql`false`);
+    if (f.pendientesOCerradasDesde) conds.push(sql`(estado = 'pendiente' or updated_at >= ${f.pendientesOCerradasDesde})`);
+    if (f.dueBefore) conds.push(sql`due_at < ${f.dueBefore}`);
+    try {
+      const rows = f.limit
+        ? await sql`select * from next_actions where ${where(sql, conds)} order by due_at asc, id asc limit ${f.limit}`
+        : await sql`select * from next_actions where ${where(sql, conds)} order by due_at asc, id asc`;
+      return rows.map(toNextAction);
+    } catch (err) {
+      if (isMissingTable(err)) return []; // antes de npm run db:migrate
+      throw err;
+    }
   }
 }
 

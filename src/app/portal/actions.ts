@@ -20,6 +20,7 @@ import { formId, formText, isTemperatura, parseContactForm, temperaturaLabel, ty
 import { canAssignSelf, canEditOpportunity, canReassign } from "@/lib/portal/ui/permissions";
 import { assignReturnPath } from "@/lib/portal/ui/ranking";
 import { parseLimaLocal } from "@/lib/portal/ui/time";
+import { scheduleFromText } from "@/lib/portal/agenda/schedule";
 
 /** Solo rutas internas del portal (evita redirecciones abiertas con un "volver" manipulado). */
 function safeBack(f: FormLike, fallback: string): string {
@@ -178,13 +179,15 @@ export async function moveOpportunityStage(formData: FormData): Promise<void> {
 
 /** Próxima acción (texto + fecha/hora de Lima) de la oportunidad; vacío la borra. */
 export async function setNextAction(formData: FormData): Promise<void> {
-  const { store, back, opp } = await loadOpportunity(formData, "/portal/hoy");
+  const { user, store, back, opp } = await loadOpportunity(formData, "/portal/hoy");
   const texto = formText(formData, "proximaAccion", 300);
   const rawAt = formText(formData, "proximaAccionAt", 30);
   const at = rawAt ? parseLimaLocal(rawAt) : null;
   if (rawAt && !at) done(back, "error", "Fecha de la próxima acción no válida.");
   if (at && !texto) done(back, "error", "Escribe qué hay que hacer.");
   await store.updateOpportunity(opp.id, { proximaAccion: texto || null, proximaAccionAt: at });
+  // corrida M: también como paso tipado (tipo inferido del texto); vacío cancela el paso pendiente
+  await scheduleFromText(store, { companyId: opp.companyId, opportunityId: opp.id, user, texto: texto || null, dueAt: at, origen: "ficha" });
   revalidatePath("/portal", "layout");
   done(back, "aviso", texto ? "Próxima acción guardada." : "Próxima acción borrada.");
 }

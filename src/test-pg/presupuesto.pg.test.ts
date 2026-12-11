@@ -162,6 +162,25 @@ describe("corrida R — presupuesto de consultas por sección", () => {
     });
   }
 
+  // corrida M: la carga de la Agenda (agenda/load.ts), sin la página (la pinta otra parte de la corrida): sus consultas,
+  // más la sesión y el usuario que pagará la página (2 en serie), caben en PRESUPUESTO_SERIE
+  it(`Agenda (loadAgenda): ≤ ${PRESUPUESTO_SERIE - 2} consultas en serie y ≤ 12 consultas, con datos`, async () => {
+    const { loadAgenda } = await import("../lib/portal/agenda/load");
+    const rec = newPerfRecorder("prueba");
+    const data = await runWithPerf(rec, () => loadAgenda(store, vendedor));
+    const serie = serialChain(rec.queries);
+    console.log(`[presupuesto] Agenda (carga): ${rec.queries.length} consultas (${serie} en serie)`);
+    const det = rec.queries.map((q) => `  +${Math.round(q.start - rec.t0)}ms ${q.sql}`).join("\n");
+    expect(serie, `Agenda: consultas en serie\n${det}`).toBeLessThanOrEqual(PRESUPUESTO_SERIE - 2);
+    expect(rec.queries.length, `Agenda: consultas\n${det}`).toBeLessThanOrEqual(12);
+    // recorre sus caminos con datos: pasos de hoy, atrasados, de la semana, hechos y próximas acciones de antes
+    expect(data.counts.hoy).toBeGreaterThan(0);
+    expect(data.counts.atrasadas).toBeGreaterThan(0);
+    expect(data.counts.semana).toBeGreaterThan(0);
+    expect(data.counts.hechas).toBe(1);
+    expect(data.hoy.grupos.length).toBeGreaterThan(0);
+  });
+
   it("Datos: la segunda vista no vuelve a contar el padrón, SUNAT ni la tabla de precios (caché con versión)", async () => {
     const { default: page } = await import("../app/portal/datos/page");
     await pintar(admin, page as Parameters<typeof pintar>[1]);

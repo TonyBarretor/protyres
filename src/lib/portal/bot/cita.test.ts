@@ -294,6 +294,22 @@ describe("cita duplicada (misma empresa, fecha y hora)", () => {
     expect(await store.listAppointments({ companyId: ids[RUC_ANDES], estado: "programada" })).toHaveLength(1);
   });
 
+  it("corrida M: la cita es la próxima acción tipada (visita) y la tarea sigue a la cita al reprogramar y al cancelar", async () => {
+    const andes = ids[RUC_ANDES];
+    await send("cita transportes andes martes 10am en su base de Ate");
+    const [appt] = await store.listAppointments({ companyId: andes });
+    const [row] = await store.listNextActions({ companyId: andes, estado: "pendiente" });
+    expect(row).toMatchObject({ tipo: "visita", esPaso: true, appointmentId: appt.id, origen: "bot", userId: frankId, conHora: true });
+    expect(row.dueAt.toISOString()).toBe("2026-11-17T15:00:00.000Z");
+    await send("cita transportes andes martes 10am");
+    const later = new Date(NOW.getTime() + 60_000);
+    await send("reprogramar", { now: later });
+    await send("jueves 19/11 4pm", { now: later });
+    expect((await store.getNextAction(row.id))?.dueAt.toISOString()).toBe("2026-11-19T21:00:00.000Z");
+    await send("cita cancelar transportes andes", { now: later });
+    expect(await store.getNextAction(row.id)).toMatchObject({ estado: "cancelada" });
+  });
+
   it("Reprogramar -> pide día y hora -> mueve la misma cita y reenvía el .ics con el mismo UID", async () => {
     await send("cita transportes andes martes 10am en su base de Ate");
     const [orig] = await store.listAppointments({ companyId: ids[RUC_ANDES] });

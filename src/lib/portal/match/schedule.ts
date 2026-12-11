@@ -17,13 +17,14 @@
  */
 import { limaDateKey, limaStartOfDay, addDays, formatLimaDateTime } from "../ui/time";
 import { stageIndex } from "../stages";
-import type { Appointment, Company, MatchVisit, Opportunity, PortalStore, PortalUser, SunatBrief } from "../store/types";
+import type { Appointment, Company, MatchVisit, NextAction, Opportunity, PortalStore, PortalUser, SunatBrief } from "../store/types";
 import { ubicacionEfectiva } from "../sunat/ubicacion";
 import { distritosDe, foldPlace, listDepartamentosUbigeo } from "../sunat/ubigeo";
 import { matchCode } from "../store/shared";
 import { productLabel, type MatchStockProduct } from "./stock";
 import { visitReason } from "./text";
 import type { MatchRunData } from "./recalc";
+import { closeVisitRowsForAppointment } from "../agenda/sync";
 
 export interface ScheduleMatchVisitInput {
   companyId: number;
@@ -48,6 +49,9 @@ export type ScheduleMatchVisitResult =
       /** Ya había una visita de esta empresa por este producto ese día: no se creó otra. */
       duplicate: boolean;
       motivo: string;
+      /** Corrida M: la tarea (próxima acción tipo visita) de la cita, y el paso pendiente que reemplazó. null en un duplicado sin tarea. */
+      action?: NextAction | null;
+      replaced?: NextAction | null;
       text: string;
     }
   | { ok: false; reason: "no_existe" | "otro_dueno" | "sin_permiso"; ownerUserId?: number | null; text: string };
@@ -112,6 +116,11 @@ export async function scheduleMatchVisit(store: PortalStore, input: ScheduleMatc
   if (stageIndex(opportunity.etapa) < stageIndex("cita_agendada")) opportunity = (await store.moveStage(opportunity.id, "cita_agendada", user.id, now)) ?? opportunity;
   opportunity = (await store.updateOpportunity(opportunity.id, { proximaAccion: `Visita: ${motivo}`, proximaAccionAt: input.startsAt })) ?? opportunity;
   const visit = await store.addMatchVisit({ appointmentId: appointment.id, companyId: company.id, userId: user.id, productCode: code, motivo });
+  // corrida M: la visita es la próxima acción de la empresa (tipo visita, ligada a la cita; reemplaza el paso pendiente)
+  const { action, replaced } = await store.createNextAction(
+    { companyId: company.id, opportunityId: opportunity.id, userId: company.ownerUserId ?? user.id, tipo: "visita", dueAt: input.startsAt, conHora: true, nota: motivo, origen: "match", origenRef: code, appointmentId: appointment.id, createdBy: user.id, at: now },
+    { replacePending: true },
+  );
   await store.addActivity({
     companyId: company.id,
     opportunityId: opportunity.id,
@@ -131,6 +140,8 @@ export async function scheduleMatchVisit(store: PortalStore, input: ScheduleMatc
     createdOpportunity: created,
     duplicate: false,
     motivo,
+    action,
+    replaced,
     text: `📅 Visita a *${company.razonSocial}* el *${formatLimaDateTime(input.startsAt)}*: ${motivo}.${assigned ? "\nLa empresa quedó asignada a ti." : ""}`,
   };
 }
@@ -271,6 +282,10 @@ export function matchReportData(visits: MatchVisit[]): Record<string, unknown> |
 export async function markMatchVisitsReported(store: PortalStore, visits: MatchVisit[], activityId: number, at: Date): Promise<void> {
   for (const v of visits) {
     const done = await store.markMatchVisitReported(v.id, activityId, at);
-    if (done) await store.updateAppointment(v.appointmentId, { estado: "realizada" });
+    if (done) {
+      await store.updateAppointment(v.appointmentId, { estado: "realizada" });
+      // corrida M: la tarea (visita) de esa cita queda hecha
+      await closeVisitRowsForAppointment(store, v.appointmentId, { userId: v.userId, at, activityId });
+    }
   }
 }

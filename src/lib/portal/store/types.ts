@@ -1038,6 +1038,8 @@ export interface Opportunity {
   createdAt: Date;
   updatedAt: Date;
   closedAt: Date | null;
+  /** Corrida M: por qué se perdió o no tuvo interés (config proximaAccion.motivosPerdida). Opcional en objetos armados a mano. */
+  motivoPerdida?: string | null;
 }
 
 export interface OpportunityInput {
@@ -1057,7 +1059,7 @@ export interface OpportunityInput {
 }
 
 /** La etapa se cambia solo con moveStage (guarda historial). */
-export type OpportunityPatch = Partial<Pick<Opportunity, "ownerUserId" | "montoEstimado" | "cierreEsperado" | "proximaAccion" | "proximaAccionAt" | "quoteNumber" | "probabilidad">>;
+export type OpportunityPatch = Partial<Pick<Opportunity, "ownerUserId" | "montoEstimado" | "cierreEsperado" | "proximaAccion" | "proximaAccionAt" | "quoteNumber" | "probabilidad" | "motivoPerdida">>;
 
 export interface OpportunityFilter {
   ownerId?: number;
@@ -1147,7 +1149,8 @@ export interface ActivityRepo {
   listActivities(filter?: ActivityFilter): Promise<Activity[]>;
 }
 
-export type AppointmentEstado = "programada" | "realizada" | "cancelada" | (string & {});
+/** Corrida M: `no_realizada` (no fui) y `reprogramada` (se creó otra cita en su lugar; esta queda en el historial). */
+export type AppointmentEstado = "programada" | "realizada" | "cancelada" | "no_realizada" | "reprogramada" | (string & {});
 
 export interface Appointment {
   id: number;
@@ -2338,7 +2341,110 @@ export interface DataInventoryRepo {
   lastDataLoads(): Promise<DataLoad[]>;
 }
 
-export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo, DataInventoryRepo, PlaceRepo, SondeoRepo {
+// ── Corrida M: próxima acción con tipo (tareas de la Agenda) ──
+
+/**
+ * Tipos de contacto (`es_paso`: cuentan como "la próxima acción" de la empresa) y tipos de tarea. La lista con sus
+ * etiquetas está en config/portal.json (proximaAccion.tipos); src/lib/portal/agenda/config.ts.
+ */
+export const NEXT_ACTION_PASOS = ["llamar", "whatsapp", "correo", "visita", "otro"] as const;
+export const NEXT_ACTION_TAREAS = ["cotizacion", "seguimiento_cotizacion", "pedido", "sondeo", "libre", "encuesta"] as const;
+export type NextActionPaso = (typeof NEXT_ACTION_PASOS)[number];
+export type NextActionTipo = NextActionPaso | (typeof NEXT_ACTION_TAREAS)[number];
+export type NextActionEstado = "pendiente" | "hecha" | "reemplazada" | "reprogramada" | "no_realizada" | "cancelada";
+export type NextActionOrigen = "ficha" | "match" | "pipeline" | "prospectos" | "agenda" | "bot" | "sistema" | (string & {});
+
+export interface NextAction {
+  id: number;
+  /** null solo en una tarea libre sin empresa. */
+  companyId: number | null;
+  opportunityId: number | null;
+  contactId: number | null;
+  /** Dueño de la tarea (el vendedor que la tiene que hacer). */
+  userId: number | null;
+  tipo: NextActionTipo;
+  /** true en los tipos de contacto: a lo más una pendiente por empresa (índice único parcial). */
+  esPaso: boolean;
+  dueAt: Date;
+  /** false = sin hora (se guarda a las 09:00 de Lima de ese día). */
+  conHora: boolean;
+  nota: string | null;
+  origen: NextActionOrigen;
+  /** Código de producto de Match, número de cotización, id de respuesta de encuesta… */
+  origenRef: string | null;
+  /** Visita: su cita (appointments). */
+  appointmentId: number | null;
+  estado: NextActionEstado;
+  resultado: string | null;
+  motivo: string | null;
+  /** N.º de intento en la racha sin respuesta del mismo canal (1 = primero). */
+  intento: number;
+  doneAt: Date | null;
+  doneBy: number | null;
+  createdBy: number | null;
+  createdAt: Date;
+  updatedAt: Date;
+  /** La que la reemplazó (estado `reemplazada`). */
+  reemplazadaPor: number | null;
+}
+
+export interface NextActionInput {
+  companyId: number | null;
+  opportunityId?: number | null;
+  contactId?: number | null;
+  userId: number | null;
+  tipo: NextActionTipo;
+  /** Por defecto: true en los tipos de contacto (NEXT_ACTION_PASOS). */
+  esPaso?: boolean;
+  dueAt: Date;
+  conHora?: boolean;
+  nota?: string | null;
+  origen: NextActionOrigen;
+  origenRef?: string | null;
+  appointmentId?: number | null;
+  intento?: number;
+  createdBy?: number | null;
+  /** Momento de creación; por defecto ahora. */
+  at?: Date;
+}
+
+export type NextActionPatch = Partial<
+  Pick<NextAction, "userId" | "contactId" | "opportunityId" | "dueAt" | "conHora" | "nota" | "appointmentId" | "estado" | "resultado" | "motivo" | "intento" | "doneAt" | "doneBy" | "reemplazadaPor">
+>;
+
+export interface NextActionFilter {
+  userId?: number;
+  companyId?: number;
+  /** Las de varias empresas en una consulta (vacío: ninguna). */
+  companyIds?: number[];
+  estado?: NextActionEstado | NextActionEstado[];
+  esPaso?: boolean;
+  appointmentIds?: number[];
+  /**
+   * Las pendientes y, además, las cerradas (cualquier otro estado) con updated_at >= esta fecha: lo que necesita la
+   * Agenda (pestañas Hoy/Atrasadas/Semana y Hechas) en una consulta. Se combina con los demás filtros.
+   */
+  pendientesOCerradasDesde?: Date;
+  /** due_at < dueBefore */
+  dueBefore?: Date;
+  limit?: number;
+}
+
+export interface NextActionRepo {
+  /**
+   * Crea la tarea. Si es un paso (`esPaso`) y la empresa ya tiene uno pendiente: con `replacePending` la anterior queda
+   * `reemplazada` (con `reemplazadaPor`) en la misma operación; sin él, devuelve `{ action: null, existing }` sin crear.
+   * Atómico: dos a la vez nunca dejan dos pasos pendientes de una empresa (índice único parcial en Postgres).
+   */
+  createNextAction(input: NextActionInput, opts?: { replacePending?: boolean }): Promise<{ action: NextAction | null; replaced: NextAction | null; existing: NextAction | null }>;
+  getNextAction(id: number): Promise<NextAction | null>;
+  /** Con `onlyIfEstado`, solo cambia si está en ese estado (cerrar dos veces = null la segunda). */
+  updateNextAction(id: number, patch: NextActionPatch, opts?: { onlyIfEstado?: NextActionEstado }): Promise<NextAction | null>;
+  /** Por due_at y luego id (la más próxima primero). */
+  listNextActions(filter?: NextActionFilter): Promise<NextAction[]>;
+}
+
+export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo, DataInventoryRepo, PlaceRepo, SondeoRepo, NextActionRepo {
   /** Escribe lo pendiente (JSON); no-op en Postgres. Los CLI la llaman antes de salir. */
   flush(): Promise<void>;
   close(): Promise<void>;
