@@ -591,6 +591,26 @@ describe("invitación de la cita por correo", () => {
     expect(left.map((x) => x.startsAt.toISOString())).toEqual(["2026-11-17T15:00:00.000Z"]);
   });
 
+  it("empresa sin dueño: la cita la asigna a quien agenda (como agendar una llamada); sin día, solo al dar la fecha", async () => {
+    const libre = (await store.upsertCompanies([{ ruc: "20999000033", razonSocial: "TRANSPORTES LIBRE S.A.C.", sector: "carga", departamento: "LIMA" }])).ids["20999000033"];
+    await send("cita transportes libre martes 10am", { env: MAIL_ENV });
+    expect(lastText()).not.toContain("asignarme");
+    expect((await store.getCompany(libre))?.ownerUserId).toBe(frankId);
+    expect(await store.listAppointments({ companyId: libre, estado: "programada" })).toHaveLength(1);
+    expect(texts().find((t) => t.includes("Cita con")) ?? "").toContain("La empresa quedó asignada a ti.");
+    expect((await store.listActivities({ companyId: libre })).some((a) => (a.data as { evento?: string } | null)?.evento === "asignacion")).toBe(true);
+    // sin día: pregunta la fecha y no la toma hasta agendar; si otro la tomó entretanto, no hay cita
+    const otra = (await store.upsertCompanies([{ ruc: "20999000044", razonSocial: "TRANSPORTES CARRERA S.A.C.", sector: "carga", departamento: "LIMA" }])).ids["20999000044"];
+    await send("cita transportes carrera", { env: MAIL_ENV });
+    expect(lastText()).toContain("¿Qué día y a qué hora");
+    expect((await store.getCompany(otra))?.ownerUserId).toBeNull();
+    const otroId = (await store.getUserByWhatsapp(OTRO))!.id;
+    await store.setOwner(otra, otroId, { onlyIfOwner: null });
+    await send("miércoles 11am", { env: MAIL_ENV });
+    expect(lastText()).toContain("ya es de Otro Vendedor");
+    expect(await store.listAppointments({ companyId: otra })).toHaveLength(0);
+  });
+
   it("cita cancelar de una empresa ajena: no la toca", async () => {
     await send("cita transportes andes martes 10am", { env: MAIL_ENV });
     await send("cita cancelar transportes andes", { from: OTRO, env: MAIL_ENV });

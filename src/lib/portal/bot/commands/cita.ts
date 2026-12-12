@@ -40,6 +40,7 @@ import { clearPending, setPending, type PendingStep } from "../state";
 import { addDays, limaDateKey, limaStartOfDay } from "../../ui/time";
 import { noFui, reprogramarVisita } from "../../agenda/reschedule";
 import { agendaConfig } from "../../agenda/settings";
+import { claimForSchedule } from "../../agenda/schedule";
 import { motivoLabel } from "../../agenda/config";
 import { motivoNoFuiDe, parseCambioVisita, type CambioVisita } from "../agenda-text";
 
@@ -363,10 +364,23 @@ function inviteData(o: InviteOutcome): Record<string, unknown> {
 /**
  * Crea la cita y responde (.ics sin leyenda + resumen). La fecha ya viene con hora. Si la empresa ya tiene una cita
  * programada en ese mismo día y hora, no crea otra: lo dice y ofrece reprogramar la existente (paso cita_reprogramar).
+ * Empresa sin dueño: queda asignada a quien agenda, atómico y con la actividad de asignación, igual que agendar una
+ * llamada, un WhatsApp o un correo (agenda/schedule.ts). Si otro vendedor la tomó entretanto, no crea nada.
  */
-export async function createCita(ctx: PortalContext, company: Company, input: CitaInput): Promise<Appointment> {
+export async function createCita(ctx: PortalContext, company0: Company, input: CitaInput): Promise<Appointment | null> {
   const { store, user, now } = ctx;
   const cfg = loadPortalConfig();
+  let company = company0;
+  let assigned = false;
+  if (company.ownerUserId === null || !canEditCompany(user, company)) {
+    const claim = await claimForSchedule(store, company.id, user, { now, canal: "whatsapp", motivo: "al agendar la visita" });
+    if (!claim.ok) {
+      await ctx.reply(claim.text);
+      return null;
+    }
+    company = claim.company;
+    assigned = claim.assigned;
+  }
   const dup = await findDuplicateCita(store, company.id, input.date);
   if (dup) {
     await offerReschedule(ctx, company, dup, input.note);
@@ -406,6 +420,7 @@ export async function createCita(ctx: PortalContext, company: Company, input: Ci
   });
 
   const lines = [`📅 Cita con *${company.razonSocial}* el *${when}*${input.lugar ? ` en ${input.lugar}` : ""}.`, ...inviteLines(invite, "crear", techName)];
+  if (assigned) lines.push("La empresa quedó asignada a ti.");
   if (input.note) lines.push(input.note);
   lines.push(moved ? `Oportunidad: ${stageLabel(fromStage)} → *${stageLabel("cita_agendada")}* · próxima acción: Visita` : `Oportunidad: sigue en *${stageLabel(opp.etapa)}* · próxima acción: Visita`);
   const tl = techLine(notice, techName);
@@ -797,7 +812,7 @@ async function applyNoFui(ctx: PortalContext, company: Company, appt: Appointmen
 /** Tras un "no fui" sin fecha: la visita nueva (mismo lugar y técnico; su visita de Match Venta si la tenía). */
 async function newVisitAfterNoFui(ctx: PortalContext, company: Company, old: Appointment, date: Date): Promise<void> {
   const appt = await createCita(ctx, company, { date, lugar: old.lugar, conTecnico: old.conTecnico });
-  if (appt.id === old.id || appt.startsAt.getTime() !== date.getTime()) return;
+  if (!appt || appt.id === old.id || appt.startsAt.getTime() !== date.getTime()) return;
   const [mv] = await ctx.store.listMatchVisits({ appointmentIds: [old.id] }).catch(() => []);
   if (mv && !(await ctx.store.listMatchVisits({ appointmentIds: [appt.id] }).catch(() => [])).length) {
     await ctx.store.addMatchVisit({ appointmentId: appt.id, companyId: mv.companyId, userId: mv.userId, productCode: mv.productCode, motivo: mv.motivo }).catch(() => undefined);
@@ -917,8 +932,11 @@ async function askHour(ctx: PortalContext, company: Company, day: Date, lugar: s
   await ctx.reply(`${note ? `${note}\n` : ""}${hourQuestion(company, day)}`);
 }
 
+/** Puede agendarle una visita: la puede editar, o no tiene dueño y es vendedor activo (createCita se la asigna). */
+const canBookCita = (user: PortalContext["user"], company: Company) => canEditCompany(user, company) || (company.ownerUserId === null && user.activo && user.rol === "vendedor");
+
 async function continueCita(ctx: PortalContext, company: Company, a: CitaArgs): Promise<void> {
-  if (!canEditCompany(ctx.user, company)) {
+  if (!canBookCita(ctx.user, company)) {
     await ctx.reply(notYours(company));
     return;
   }
@@ -932,7 +950,7 @@ async function continueCita(ctx: PortalContext, company: Company, a: CitaArgs): 
 
 /** Empresa sin día: pregunta el día y la hora (paso cita_fecha). */
 async function askCitaDate(ctx: PortalContext, company: Company, a: { lugar: string | null; conTecnico: boolean; note?: string }): Promise<void> {
-  if (!canEditCompany(ctx.user, company)) {
+  if (!canBookCita(ctx.user, company)) {
     await ctx.reply(notYours(company));
     return;
   }
