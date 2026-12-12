@@ -311,9 +311,9 @@ a.pt-task-emp:hover { text-decoration: underline; }
 
 /* Pipeline: Agendar y Cambiar etapa en cada oportunidad */
 .pt-opp-acts { display: grid; gap: 0.4rem; margin-top: 0.45rem; }
-.pt-shell .pt-opp-acts > .pt-btn { min-height: 40px; }
+.pt-shell .pt-opp-acts > .pt-btn { min-height: 44px; }
 .pt-pros-agendar { margin-top: 0.4rem; }
-.pt-shell .pt-pros-agendar .pt-btn { min-height: 40px; }
+.pt-shell .pt-pros-agendar .pt-btn { min-height: 44px; }
 @media (min-width: 721px) {
   /* escritorio: la acción principal no ocupa toda la fila */
   .pt-shell .pt-task-main { flex: 0 1 320px; }
@@ -322,4 +322,12 @@ a.pt-task-emp:hover { text-decoration: underline; }
 @media (max-width: 720px) {
   /* lo enfocado o desplazado no queda bajo la barra inferior */
   html:has(.pt-shell) { scroll-padding-bottom: 6rem; }
+}
+/* Corrida M, punto 10 (primero el teléfono): en el teléfono todo botón del portal mide al menos 44 px de alto, también los
+   pequeños de la ficha (personas, sondeo, lugar) y de las listas; en el escritorio quedan como estaban */
+@media (max-width: 720px) {
+  .pt-shell .pt-btn,
+  .pt-shell button.pt-btn,
+  .pt-shell .pt-btn-sm,
+  .pt-shell button.pt-btn-sm { min-height: 44px; }
 }

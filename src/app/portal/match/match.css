@@ -109,7 +109,7 @@
 .mv-actions > form,
 .mv-actions > details,
 .mv-actions > a { flex: 0 0 auto; }
-.mv-actions .pt-btn { min-height: 40px; }
+.mv-actions .pt-btn { min-height: 44px; }
 .mv-act > summary { list-style: none; }
 .mv-act > summary::-webkit-details-marker { display: none; }
 .mv-act[open] { flex-basis: 100%; }
