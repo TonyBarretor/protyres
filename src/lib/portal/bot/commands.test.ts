@@ -228,7 +228,8 @@ describe("comandos del portal por WhatsApp", () => {
     expect(reply).toContain("(con técnico)");
     expect(reply).toContain("*Sin fecha*");
     expect(reply).toContain("EXPRESO NORTEÑO S.A.: Enviar catálogo");
-    expect(reply).toContain("https://portal.example.pe/portal/hoy");
+    // corrida M: la sección se llama Agenda (/portal/hoy redirige a /portal/agenda)
+    expect(reply).toContain("https://portal.example.pe/portal/agenda");
 
     await bot.handle(text(OTRO, "hoy"));
     expect(last()).toContain("No tienes acciones ni citas");

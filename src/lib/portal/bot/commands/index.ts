@@ -24,6 +24,7 @@ import "./encuesta";
 import "./datos";
 import "./centro";
 import "./sondeo";
+import "./agenda";
 
 export const COMMAND_LABEL: Record<string, string> = {
   cita: "cita",

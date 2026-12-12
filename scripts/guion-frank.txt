@@ -341,3 +341,58 @@ no, son 50 al mes
 @btn Sí, guardar || sí
 tipo zbuss flota
 @espera-texto queda como *Flota*
+# 15. Corrida M (Agenda): programar llamadas, WhatsApp, correos y tareas (confirmación con botones; "Reemplaza: …" si la
+#     empresa ya tenía su próximo paso), registrar cómo salió un contacto dentro del reporte (cierra el paso, cuenta el
+#     intento y propone el siguiente), `agenda`, `pendientes`, `sin paso`, y la visita que no se hizo o se reprograma
+cancelar
+llamar a zbuss mañana a las 10
+@espera-texto ¿Lo agendo?
+@btn Sí, agendar
+@espera-texto 🗓️ Llamar a *ZBUSS
+escribirle por WhatsApp a zbuss el viernes
+@espera-texto Reemplaza: Llamar
+@btn Sí, agendar
+@espera-texto 🗓️ WhatsApp a *ZBUSS
+@empresa-prueba 20999888011 TRANSPORTES AGENDA PRUEBA S.A.C.
+recuérdame llamar a transportes agenda prueba el lunes
+@espera-texto quedará asignada a ti
+@btn Sí, agendar
+@espera-texto La empresa quedó asignada a ti.
+@espera-texto WhatsApp solo me deja escribirte si me escribiste en las últimas 24 h
+correo a transportes agenda prueba en 3 días
+@espera-texto Reemplaza: Llamar
+@btn Cambiar fecha
+@espera-texto ¿Para cuándo
+@btn Mañana
+@btn Sí, agendar
+@espera-texto 🗓️ Correo a *TRANSPORTES AGENDA PRUEBA
+recuérdame llevar muestras a zbuss el lunes
+@espera-texto *Tarea*: llevar muestras a zbuss
+@btn Sí, agendar
+@espera-texto ✅ Tarea
+agenda
+@espera-texto 📅 *Agenda*
+@espera-texto /portal/agenda
+pendientes
+sin paso
+le escribí a zbuss por whatsapp, no responde
+@btn Sí, guardar
+@espera-texto ✔ Guardado: WhatsApp — *ZBUSS*
+@espera-texto • WhatsApp: *Sin respuesta* — 1.er intento de WhatsApp sin respuesta
+@espera-texto Propongo: *Llamar mañana*
+@btn Sí, agendar
+@espera-texto 🗓️ Llamar a *ZBUSS
+llamé a transportes agenda prueba, no le interesa, ya tiene proveedor
+@btn Sí, guardar
+@espera-texto • Llamar: *Contestó*
+# (la visita ya pasada sin registrar: la de la cita del paso 5 si sigue abierta en la copia)
+no fui a zbuss, el cliente canceló
+@espera-texto *no realizada* (El cliente canceló)
+@btn Reprogramar
+@espera-texto ¿Para qué día y hora
+jueves 4pm
+@espera-texto 📅 Cita con *ZBUSS
+reprogramar visita de zbuss al lunes
+@espera-texto ¿A qué hora
+10am
+@espera-texto 🔁 Reprogramé la visita

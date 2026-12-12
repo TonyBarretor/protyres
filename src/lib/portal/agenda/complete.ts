@@ -105,6 +105,11 @@ export interface CompleteNextActionInput {
   now?: Date;
   canal?: "portal" | "whatsapp" | "voz";
   cfg?: ProximaAccionConfig;
+  /**
+   * La actividad que ya cuenta este contacto (el reporte del bot: "llamé a Ancro, no contestó"): no se crea otra. Quien
+   * llama la guardó con `data = { nextActionId, tipoAccion, resultado, intento }`.
+   */
+  activity?: Activity | null;
 }
 
 export type CompleteNextActionResult =
@@ -199,8 +204,8 @@ export async function completeNextAction(store: PortalStore, input: CompleteNext
     if (!opportunity || opportunity.closedAt) opportunity = await store.getOpenOpportunity(action.companyId);
   }
 
-  let activity: Activity | null = null;
-  if (action.companyId !== null) {
+  let activity: Activity | null = input.activity ?? null;
+  if (action.companyId !== null && !activity) {
     const texto = [
       `${label}: ${resLabel}${sinResp ? ` (${intentoTexto(cfg, action.tipo, intento)})` : ""}.`,
       sinInteres ? `Sin interés${motivoTxt ? `: ${motivoTxt}` : ""}.` : null,

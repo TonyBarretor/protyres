@@ -74,7 +74,8 @@ describe("buildDailyDigest", () => {
     expect(t).toContain("*Acciones de hoy*\n• TRANSPORTES ANDES FICTICIO: Mandar ficha técnica");
     expect(t).not.toContain("Visitar taller");
     expect(t).toContain("*Cotizaciones por seguir*\n⏰ La cotización *0032*");
-    expect(t).toContain("https://portal.example.pe/portal/hoy");
+    // corrida M: la sección se llama Agenda (/portal/hoy redirige a /portal/agenda)
+    expect(t).toContain("https://portal.example.pe/portal/agenda");
     expect(d!.counts).toEqual({ citas: 2, vencidas: 1, deHoy: 1, seguimientos: 1 });
     expect(d!.followUps.map((f) => f.quoteNumber)).toEqual(["COT-0032"]);
   });

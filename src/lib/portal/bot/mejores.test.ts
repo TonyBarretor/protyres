@@ -266,7 +266,7 @@ describe("aviso de validar el ranking (una sola vez)", () => {
     expect(bodyOf(await say("hoy", SUPER))).not.toContain("afinar el ranking");
     await seedScores();
     const out = bodyOf(await say("hoy", SUPER));
-    expect(out).toContain("📅 *Hoy*");
+    expect(out).toContain("📅 *Agenda*" /* corrida M: `hoy` se titula Agenda */);
     expect(out).toContain("afinar el ranking");
     expect(bodyOf(await say("hoy", SUPER))).not.toContain("afinar el ranking");
   });
@@ -282,7 +282,7 @@ describe("aviso de validar el ranking (una sola vez)", () => {
       throw new Error("relation user_notices does not exist");
     };
     const out = bodyOf(await say("hoy"));
-    expect(out).toContain("📅 *Hoy*");
+    expect(out).toContain("📅 *Agenda*" /* corrida M: `hoy` se titula Agenda */);
     expect(out).not.toContain("user_notices");
   });
 });
