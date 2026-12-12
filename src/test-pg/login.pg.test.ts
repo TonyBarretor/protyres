@@ -18,7 +18,8 @@ import type { PortalUser } from "../lib/portal/store/types";
 import { testDbUrl, truncateAll } from "./harness";
 
 const ENV = { PORTAL_SESSION_SECRET: "test-secret-0123456789abcdef", PORTAL_BASE_URL: "https://portal.example.pe", NODE_ENV: "production", PORTAL_BOT_WHATSAPP: "51999888777" };
-const PORTAL = "https://portal.example.pe/portal";
+// corrida M: al entrar se cae en la Agenda (HOME_PATH)
+const PORTAL = "https://portal.example.pe/portal/agenda";
 const N = 50;
 
 /** El bot, la función que atiende /portal/login y las que atienden las pantallas: instancias distintas, cada una con su pool. */

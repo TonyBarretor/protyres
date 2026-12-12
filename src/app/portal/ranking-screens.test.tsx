@@ -25,6 +25,7 @@ vi.mock("next/navigation", () => ({
   redirect: () => {
     throw new Error("redirect");
   },
+  useRouter: () => ({ refresh: () => undefined, push: () => undefined }),
 }));
 vi.mock("./actions", () => {
   const noop = async () => undefined;
@@ -124,14 +125,15 @@ describe("Ficha: por qué este nivel", () => {
   });
 });
 
-describe("Hoy: tus 20 mejores flotas", () => {
-  it("sin dueño primero, luego las propias sin actividad; nunca las de otro; Asignarme vuelve a Hoy", async () => {
+// corrida M: Hoy pasó a ser la Agenda; las mejores flotas están en su pestaña Sugerencias y Asignarme vuelve ahí
+describe("Agenda (Sugerencias): tus 20 mejores flotas", () => {
+  it("sin dueño primero, luego las propias sin actividad; nunca las de otro; Asignarme vuelve a la Agenda", async () => {
     const [, , , mine, theirs] = ranked;
     await store.setOwner(mine.id, frank.id);
     await store.setOwner(theirs.id, otro.id);
     user = frank;
-    const { default: Page } = await import("./hoy/page");
-    const html = await renderServer(await Page({ searchParams: sp() }));
+    const { default: Page } = await import("./agenda/page");
+    const html = await renderServer(await Page({ searchParams: sp({ tab: "sugerencias" }) }));
     expect(html).toContain("Tus 20 mejores flotas para trabajar");
     expect(html).toContain(ESTIMATE_NOTE);
     const block = html.slice(html.indexOf("Tus 20 mejores flotas para trabajar"));
@@ -145,14 +147,14 @@ describe("Hoy: tus 20 mejores flotas", () => {
     expect(count(block, 'href="/portal/empresas/')).toBe(20);
     // un botón Asignarme por cada sin dueño (las propias ya son suyas)
     expect(count(block, ">Asignarme<")).toBe(19);
-    expect(count(block, 'name="volver" value="/portal/hoy"')).toBe(19);
+    expect(count(block, 'name="volver" value="/portal/agenda?tab=sugerencias"')).toBe(19);
     expect(block).toContain("Nivel A");
   });
 
   it("técnico: sin el bloque (no puede asignarse)", async () => {
     user = tecnico;
-    const { default: Page } = await import("./hoy/page");
-    const html = renderToStaticMarkup(await Page({ searchParams: sp() }));
+    const { default: Page } = await import("./agenda/page");
+    const html = await renderServer(await Page({ searchParams: sp({ tab: "sugerencias" }) }));
     expect(html).not.toContain("Tus 20 mejores flotas");
   });
 });

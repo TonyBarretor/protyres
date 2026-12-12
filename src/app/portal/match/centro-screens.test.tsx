@@ -1,7 +1,7 @@
 /**
  * Corrida P — las pantallas reales (server components) con el store JSON en memoria: Match Venta dice CONFIRMADO y lleva
- * el avance y los filtros de tipo y avance; Prospectos, las etiquetas y las medidas confirmadas; Pipeline, el avance; Hoy,
- * "Te falta para avanzar" y el guion de oficina en la cita de una empresa sin ubicar. Ningún dato de personas de empresas
+ * el avance y los filtros de tipo y avance; Prospectos, las etiquetas y las medidas confirmadas; Pipeline, el avance; Agenda
+ * (antes Hoy, corrida M), "Para avanzar" / "Te falta para avanzar" y el guion de oficina en la cita de una empresa sin ubicar. Ningún dato de personas de empresas
  * de otro vendedor.
  */
 import { renderToStaticMarkup } from "react-dom/server";
@@ -24,6 +24,7 @@ vi.mock("next/navigation", () => ({
   redirect: () => {
     throw new Error("redirect");
   },
+  useRouter: () => ({ refresh: () => undefined, push: () => undefined }),
 }));
 vi.mock("./actions", () => {
   const noop = async () => undefined;
@@ -108,14 +109,19 @@ describe("pantallas con centro de compra, sondeo y tipo de cliente", () => {
     expect(html).toContain("Centro ubicado");
   });
 
-  it("Hoy: te falta para avanzar y guion de oficina en la cita de una empresa sin ubicar", async () => {
-    const { default: HoyPage } = await import("../hoy/page");
-    const html = await renderServer(await HoyPage({ searchParams: Promise.resolve({}) }));
-    expect(html).toContain("Te falta para avanzar");
+  // corrida M: Hoy pasó a ser la Agenda; "Te falta para avanzar" queda como tareas "Para avanzar" en la pestaña Hoy y
+  // completo en Sugerencias; el guion de oficina va en la tarjeta de la visita
+  it("Agenda: para avanzar y guion de oficina en la cita de una empresa sin ubicar", async () => {
+    const { default: AgendaPage } = await import("../agenda/page");
+    const html = await renderServer(await AgendaPage({ searchParams: Promise.resolve({}) }));
+    expect(html).toContain("Para avanzar");
     expect(html).toContain("Ubica el centro de compra");
     expect(html).toContain(`/portal/empresas/${ids["20000000003"]}#lugares`);
     expect(html).toContain(`/portal/empresas/${ids["20000000001"]}#personas`);
     expect(html).toContain("Pregunta en recepción");
     expect(html).not.toContain("Persona Secreta");
+    const sug = await renderServer(await AgendaPage({ searchParams: Promise.resolve({ tab: "sugerencias" }) }));
+    expect(sug).toContain("Te falta para avanzar");
+    expect(sug).not.toContain("Persona Secreta");
   });
 });

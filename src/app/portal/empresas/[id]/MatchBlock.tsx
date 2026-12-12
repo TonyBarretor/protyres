@@ -10,7 +10,8 @@ import { canSeeAll } from "@/lib/portal/auth/permissions";
 import { companyMatchBlock, directionsLink, loadMatchStock, productLabel, productName, type MatchCard } from "@/lib/portal/match";
 import type { Company, PortalStore, PortalUser, SunatBrief } from "@/lib/portal/store/types";
 import { canUseMatch } from "@/lib/portal/ui/match";
-import { MatchBadges, MatchPct, ScheduleForm } from "../../match/cards";
+import { MatchBadges, MatchPct } from "../../match/cards";
+import { AgendarBoton } from "../../_components/Agendar";
 import "../../match/match.css";
 
 /** Los tres mejores a la vista; el resto al tocar (una flota grande puede hacer match con casi todo el stock prioritario). */
@@ -99,11 +100,11 @@ export function MatchBlock({ data, user, company, sunat }: { data: MatchBlockDat
           </ul>
         </details>
       )}
+      {/* corrida M: "Agendar" (la hoja: llamar, WhatsApp, correo o visita), con el producto que mejor calza (la visita queda ligada a él) */}
       {canSchedule && refs.length > 0 && (
-        <details className="mv-act" style={{ marginTop: "0.7rem" }}>
-          <summary className="pt-btn pt-btn-sm pt-btn-primary">Agendar visita para ofrecerlas</summary>
-          <ScheduleForm companyId={company.id} products={refs} back={`/portal/empresas/${company.id}`} now={new Date()} />
-        </details>
+        <div style={{ marginTop: "0.7rem" }}>
+          <AgendarBoton destino={{ companyId: company.id, razonSocial: company.razonSocial, origen: "ficha", productCode: refs[0].code, tipo: "visita" }} label="Agendar para ofrecerlas" className="pt-btn pt-btn-primary" />
+        </div>
       )}
     </section>
   );

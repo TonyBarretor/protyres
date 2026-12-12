@@ -7,12 +7,17 @@
  * empresa; si no, el del MTC) y cada visita lleva su dirección (la de operación manda) con Cómo llegar.
  * Corrida P: con centro de compra principal, agrupa por el distrito del centro (planCompanyConCentro) y Cómo llegar va a
  * sus coordenadas si se capturaron. Una consulta de lugares para todas las empresas del plan.
+ * Corrida M: con ?tipo= (llamar, whatsapp, correo; por defecto visita) planifica ese contacto para todas las marcadas:
+ * sin agrupar por zona ni 4 por día, con el tope diario de proximaAccion.topeDiario (15) en el orden de la lista
+ * (proposeContactPlan); al confirmar, cada una queda como próxima acción en la Agenda.
  */
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/portal/auth/session";
 import { loadPortalConfig } from "@/lib/portal/config";
 import { loadMatchStock, productLabel, proposeVisitPlan, zoneLabel } from "@/lib/portal/match";
+import { proposeContactPlan } from "@/lib/portal/agenda/plan";
+import { AGENDAR_TIPO_LABEL, AGENDAR_TIPOS, type AgendarTipo } from "@/lib/portal/agenda/hoja";
 import { planCompanyConCentro } from "@/lib/portal/match/schedule";
 import { directionsLink } from "@/lib/portal/match/company";
 import { direccionVisible } from "@/lib/portal/sunat/ubicacion";
@@ -24,7 +29,10 @@ import { Flash } from "../../_components/bits";
 import { confirmPlan } from "../actions";
 import "../match.css";
 
-export const metadata = { title: "Planificar visitas · Portal 360 Tyres" };
+export const metadata = { title: "Planificar · Portal 360 Tyres" };
+
+/** "llamadas", "WhatsApp", "correos", "visitas" (plural para los textos). */
+const PLURAL: Record<AgendarTipo, string> = { llamar: "llamadas", whatsapp: "WhatsApp", correo: "correos", visita: "visitas" };
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 const all = (v: string | string[] | undefined) => (Array.isArray(v) ? v : v ? [v] : []);
@@ -49,10 +57,14 @@ export default async function PlanificarPage({ searchParams }: Props) {
   const label = new Map(stock.map((s) => [s.code, productLabel(s)]));
   const sunat = new Map((await store.getSunatByRucs(visible.map((c) => c.ruc))).map((s) => [s.ruc, s]));
   const byId = new Map(visible.map((c) => [c.id, c]));
-  const plan = proposeVisitPlan(
-    visible.map((c) => planCompanyConCentro(c, sunat.get(c.ruc), codeOf.get(c.id), centros.get(c.id))),
-    { start: addDays(now, 1), perDay: cfg.match.visitasPorDia, holidays: cfg.holidays },
-  );
+  const tipoRaw = str(sp.tipo);
+  const tipo: AgendarTipo = (AGENDAR_TIPOS as readonly string[]).includes(tipoRaw ?? "") ? (tipoRaw as AgendarTipo) : "visita";
+  const esVisita = tipo === "visita";
+  const planCompanies = visible.map((c) => planCompanyConCentro(c, sunat.get(c.ruc), codeOf.get(c.id), centros.get(c.id)));
+  const plan = esVisita
+    ? proposeVisitPlan(planCompanies, { start: addDays(now, 1), perDay: cfg.match.visitasPorDia, holidays: cfg.holidays })
+    : proposeContactPlan(planCompanies, { tipo, start: addDays(now, 1), topeDiario: cfg.proximaAccion.topeDiario, holidays: cfg.holidays }).map((d) => ({ fecha: d.fecha, visitas: d.empresas, zonas: [] as string[] }));
+  const total = plan.reduce((n, d) => n + d.visitas.length, 0);
   /** La dirección de la visita (operación > fiscal) y su Cómo llegar. */
   const where = (companyId: number) => {
     const c = byId.get(companyId);
@@ -67,14 +79,27 @@ export default async function PlanificarPage({ searchParams }: Props) {
 
   return (
     <div className="pt-stack mv-page" style={{ maxWidth: 760 }}>
-      <Link href={back} className="pt-small pt-muted">
+      <Link href={back} className="pt-back">
         ← Volver a Match Venta
       </Link>
       <div>
-        <h1 style={{ marginBottom: "0.2rem" }}>Planificar visitas</h1>
+        <h1 style={{ marginBottom: "0.2rem" }}>Planificar {PLURAL[tipo]}</h1>
+        <nav className="pt-row" aria-label="Tipo de contacto" style={{ gap: "0.4rem", margin: "0.4rem 0" }}>
+          {AGENDAR_TIPOS.map((t) => (
+            <Link
+              key={t}
+              className={`pt-btn pt-btn-sm${t === tipo ? " pt-btn-dark" : ""}`}
+              aria-current={t === tipo ? "page" : undefined}
+              href={`${MATCH_PATH}/planificar?${new URLSearchParams([...picks.map((p): [string, string] => ["v", `${p.companyId}:${p.code}`]), ["volver", back], ["tipo", t]]).toString()}`}
+            >
+              {AGENDAR_TIPO_LABEL[t]}
+            </Link>
+          ))}
+        </nav>
         <p className="pt-small pt-muted" style={{ margin: 0 }}>
-          Reparto propuesto: {cfg.match.visitasPorDia} visitas por día, juntando las empresas de la misma zona (departamento y distrito). No calcula rutas. Mueve cada visita
-          al día que quieras y ponle hora si ya la sabes (sin hora, 9:00); luego confirma.
+          {esVisita
+            ? `Reparto propuesto: ${cfg.match.visitasPorDia} visitas por día, juntando las empresas de la misma zona (departamento y distrito). No calcula rutas. Mueve cada visita al día que quieras y ponle hora si ya la sabes (sin hora, 9:00); luego confirma.`
+            : `Reparto propuesto: hasta ${cfg.proximaAccion.topeDiario} ${PLURAL[tipo]} por día, en el orden de la lista. Mueve cada una al día que quieras y ponle hora si quieres; luego confirma.`}
         </p>
       </div>
       <Flash error={str(sp.error)} />
@@ -82,17 +107,20 @@ export default async function PlanificarPage({ searchParams }: Props) {
       {companies.length > visible.length && <p className="pt-notice">{companies.length - visible.length} empresas ya son de otro vendedor: no entran en tu plan.</p>}
       {!plan.length ? (
         <p className="pt-notice">
-          No hay empresas marcadas. Vuelve a la lista, marca las que quieras visitar con «Planificar» y toca <b>Planificar visitas</b>.
+          No hay empresas marcadas. Vuelve a la lista, marca las que quieras con «Planificar» y toca <b>Planificar</b>.
         </p>
       ) : (
         <form action={confirmPlan} className="mv-plan">
-          <input type="hidden" name="volver" value={`${MATCH_PATH}/planificar?${new URLSearchParams([...picks.map((p): [string, string] => ["v", `${p.companyId}:${p.code}`]), ["volver", back]]).toString()}`} />
+          <input type="hidden" name="volver" value={`${MATCH_PATH}/planificar?${new URLSearchParams([...picks.map((p): [string, string] => ["v", `${p.companyId}:${p.code}`]), ["volver", back], ["tipo", tipo]]).toString()}`} />
+          <input type="hidden" name="tipo" value={tipo} />
           {plan.map((d) => (
             <section key={d.fecha} className="pt-card mv-plan-day" aria-label={dayLabel(d.fecha)}>
               <h2>{dayLabel(d.fecha)}</h2>
-              <p className="pt-small pt-muted" style={{ margin: 0 }}>
-                {d.zonas.map(titleCase).join(" · ")}
-              </p>
+              {d.zonas.length > 0 && (
+                <p className="pt-small pt-muted" style={{ margin: 0 }}>
+                  {d.zonas.map(titleCase).join(" · ")}
+                </p>
+              )}
               {d.visitas.map((v) => (
                 <div key={v.companyId} className="mv-plan-item">
                   <input type="hidden" name="v" value={`${v.companyId}:${v.productCode}`} />
@@ -101,7 +129,7 @@ export default async function PlanificarPage({ searchParams }: Props) {
                     <div className="pt-small pt-muted">
                       {titleCase(zoneLabel(v))} · ofrecer {label.get(v.productCode ?? "") ?? v.productCode}
                     </div>
-                    {(() => {
+                    {esVisita && (() => {
                       const w = where(v.companyId);
                       if (!w) return null;
                       return (
@@ -143,14 +171,14 @@ export default async function PlanificarPage({ searchParams }: Props) {
           ))}
           <div className="pt-row">
             <button type="submit" className="pt-btn pt-btn-primary">
-              Confirmar {plan.reduce((n, d) => n + d.visitas.length, 0)} visitas
+              Confirmar {total} {total === 1 ? PLURAL[tipo].replace(/s$/, "") : PLURAL[tipo]}
             </button>
             <Link className="pt-btn" href={back}>
               Cancelar
             </Link>
           </div>
           <p className="pt-small pt-muted" style={{ margin: 0 }}>
-            Al confirmar, las empresas sin dueño quedan asignadas a ti y cada visita aparece en Hoy con su motivo.
+            Al confirmar, las empresas sin dueño quedan asignadas a ti y cada {esVisita ? "visita" : "contacto"} aparece en tu Agenda{esVisita ? " con su motivo" : ""}.
           </p>
         </form>
       )}

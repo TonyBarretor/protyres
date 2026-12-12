@@ -123,6 +123,8 @@ export interface AgendaSelection {
   semana: SemanaDia[];
   hechas: AgendaTask[];
   sinProximoPaso: SinPaso[];
+  /** Todas las pendientes (filas y derivadas), por fecha, sin el corte de la semana (bloque "Próximo paso" de la ficha). */
+  pendientes: AgendaTask[];
   counts: { hoy: number; atrasadas: number; semana: number; hechas: number; sinProximoPaso: number };
 }
 
@@ -364,6 +366,7 @@ export function selectAgenda(input: AgendaInput): AgendaSelection {
     semana,
     hechas,
     sinProximoPaso,
+    pendientes: [...tasks].sort(byDue),
     counts: { hoy: hoyCount, atrasadas: atrasadas.length, semana: semana.reduce((n, d) => n + d.tareas.length, 0), hechas: hechas.length, sinProximoPaso: sinProximoPaso.length },
   };
 }

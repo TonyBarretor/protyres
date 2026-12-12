@@ -5,10 +5,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-let pathname = "/portal/hoy";
+let pathname = "/portal/agenda";
 vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
 
-const { Nav, navMarks, esClicPropio } = await import("./Nav");
+const { Nav, navLinks, navMarks, esClicPropio } = await import("./Nav");
 
 const L = [
   { href: "/portal", label: "Prospectos", match: (p: string) => p === "/portal" || p.startsWith("/portal/empresas") },
@@ -50,15 +50,68 @@ describe("esClicPropio", () => {
 });
 
 describe("Nav", () => {
+  // corrida M: "Hoy" pasó a ser "Agenda" (/portal/agenda); el resto de la prueba no cambia
   it("marca la página abierta (aria-current y data-marcado) y cada enlace lleva su barrita (apagada)", () => {
-    pathname = "/portal/hoy";
+    pathname = "/portal/agenda";
     const html = renderToStaticMarkup(<Nav match ventas encuestas datos validar />);
-    const hoy = html.match(/<a [^>]*href="\/portal\/hoy"[^>]*>/)?.[0] ?? "";
+    const hoy = html.match(/<a [^>]*href="\/portal\/agenda"[^>]*>/)?.[0] ?? "";
     expect(hoy).toContain('aria-current="page"');
     expect(hoy).toContain("data-marcado");
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
     expect(html.match(/data-marcado/g)).toHaveLength(1);
     expect(html.match(/class="pt-nav-wait"/g)?.length).toBe(10);
     expect(html).not.toContain("is-pending");
+  });
+});
+
+describe("corrida M: orden del menú por rol, barra inferior y globo de encuestas", () => {
+  const labels = (p: Parameters<typeof navLinks>[0]) => navLinks(p).map((l) => l.label);
+  it("Agenda primero; luego Prospectos, Match Venta, Pipeline, Ventas, Tablero, Encuestas y al final lo de administración", () => {
+    // admin y supervisor (ven todo)
+    expect(labels({ match: true, ventas: true, encuestas: true, validar: true, datos: true })).toEqual([
+      "Agenda",
+      "Prospectos",
+      "Match Venta",
+      "Pipeline",
+      "Ventas",
+      "Tablero",
+      "Encuestas",
+      "Subir ventas",
+      "Validar",
+      "Datos",
+    ]);
+    // vendedor (sin Datos)
+    expect(labels({ match: true, ventas: true, encuestas: true, validar: true })).toEqual(["Agenda", "Prospectos", "Match Venta", "Pipeline", "Ventas", "Tablero", "Encuestas", "Subir ventas", "Validar"]);
+    // técnico (sin Match, Ventas ni Encuestas)
+    expect(labels({})).toEqual(["Agenda", "Prospectos", "Pipeline", "Tablero", "Subir ventas"]);
+  });
+
+  it("barra inferior del teléfono: Agenda, Prospectos, Match Venta y Pipeline; el resto en Más", () => {
+    expect(navLinks({ match: true, ventas: true, encuestas: true, datos: true }).filter((l) => l.principal).map((l) => l.label)).toEqual(["Agenda", "Prospectos", "Match Venta", "Pipeline"]);
+    pathname = "/portal/agenda";
+    const html = renderToStaticMarkup(<Nav match ventas encuestas datos validar />);
+    expect(html.match(/class="pt-nav-principal"/g)).toHaveLength(4);
+    expect(html.match(/class="pt-nav-extra"/g)).toHaveLength(6);
+    expect(html).toMatch(/<button[^>]*class="pt-nav-mas"[^>]*>.*Más/);
+  });
+
+  it("con la sección abierta en Más, el botón lleva su nombre y queda marcado (la sección activa siempre se ve)", () => {
+    pathname = "/portal/tablero";
+    const html = renderToStaticMarkup(<Nav match ventas encuestas datos validar />);
+    const mas = html.match(/<button[^>]*class="pt-nav-mas"[^>]*>.*?<\/button>/)?.[0] ?? "";
+    expect(mas).toContain("data-marcado");
+    expect(mas).toContain(">Tablero<");
+  });
+
+  it("/portal/hoy (redirige) marca Agenda; la ficha marca Prospectos", () => {
+    expect(navMarks(navLinks({}), "/portal/hoy", null).filter((m) => m.actual).map((m) => m.href)).toEqual(["/portal/agenda"]);
+    expect(navMarks(navLinks({}), "/portal/empresas/9", null).filter((m) => m.actual).map((m) => m.href)).toEqual(["/portal"]);
+  });
+
+  it("globo con las respuestas de encuesta sin ver junto a Encuestas (sin respuestas: sin globo)", () => {
+    pathname = "/portal/agenda";
+    const con = renderToStaticMarkup(<Nav encuestas encuestasSinVer={3} />);
+    expect(con).toMatch(/href="\/portal\/encuestas"[^>]*>.*?<span class="pt-nav-globo" aria-label="3 sin ver">3<\/span>/);
+    expect(renderToStaticMarkup(<Nav encuestas />)).not.toContain("pt-nav-globo");
   });
 });

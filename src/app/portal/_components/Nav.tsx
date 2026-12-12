@@ -11,10 +11,15 @@
  * abierta hasta que cambia la dirección; la marca visual (`data-marcado`) pasa a la elegida. Precarga: la de Next por
  * defecto (`prefetch` sin fijar = "auto"): en estas páginas dinámicas solo trae la estructura hasta su `loading.tsx` (el
  * esqueleto), sin las consultas de la página; nunca `prefetch={true}`, que traería la página entera por cada enlace.
+ *
+ * Corrida M: "Hoy" pasa a ser "Agenda" y va primero (navLinks fija el orden). En el teléfono el mismo menú es una barra
+ * inferior con las secciones del día a día (Agenda, Prospectos, Match Venta, Pipeline) y "Más" para el resto (si la
+ * sección abierta está en "Más", el botón lleva su nombre: la sección activa siempre se ve). `encuestasSinVer` pinta el
+ * globo con las respuestas de encuesta sin ver junto a "Encuestas".
  */
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 
 const isLista = (p: string) => p.startsWith("/portal/ventas/lista");
 
@@ -22,21 +27,47 @@ export interface NavLink {
   href: string;
   label: string;
   match: (p: string) => boolean;
+  /** Corrida M: va en la barra inferior del teléfono (las del día a día); el resto, en "Más". */
+  principal?: boolean;
 }
 
-const LINKS: NavLink[] = [
-  { href: "/portal", label: "Prospectos", match: (p: string) => p === "/portal" || p.startsWith("/portal/empresas") },
-  { href: "/portal/pipeline", label: "Pipeline", match: (p: string) => p.startsWith("/portal/pipeline") },
-  { href: "/portal/hoy", label: "Hoy", match: (p: string) => p.startsWith("/portal/hoy") },
-  { href: "/portal/tablero", label: "Tablero", match: (p: string) => p.startsWith("/portal/tablero") },
-];
+const AGENDA: NavLink = { href: "/portal/agenda", label: "Agenda", match: (p) => p.startsWith("/portal/agenda") || p.startsWith("/portal/hoy"), principal: true };
+const PROSPECTOS: NavLink = { href: "/portal", label: "Prospectos", match: (p) => p === "/portal" || p.startsWith("/portal/empresas"), principal: true };
+const MATCH: NavLink = { href: "/portal/match", label: "Match Venta", match: (p) => p.startsWith("/portal/match"), principal: true };
+const PIPELINE: NavLink = { href: "/portal/pipeline", label: "Pipeline", match: (p) => p.startsWith("/portal/pipeline"), principal: true };
+const VENTAS: NavLink = { href: "/portal/ventas/lista", label: "Ventas", match: isLista };
+const TABLERO: NavLink = { href: "/portal/tablero", label: "Tablero", match: (p) => p.startsWith("/portal/tablero") };
+const ENCUESTAS: NavLink = { href: "/portal/encuestas", label: "Encuestas", match: (p) => p.startsWith("/portal/encuestas") };
+const SUBIR: NavLink = { href: "/portal/ventas", label: "Subir ventas", match: (p) => p.startsWith("/portal/ventas") && !isLista(p) };
+const VALIDAR: NavLink = { href: "/portal/validar-ranking", label: "Validar", match: (p) => p.startsWith("/portal/validar-ranking") };
+const DATOS: NavLink = { href: "/portal/datos", label: "Datos", match: (p) => p.startsWith("/portal/datos") };
 
-const VENTAS = { href: "/portal/ventas/lista", label: "Ventas", match: isLista };
-const SUBIR = { href: "/portal/ventas", label: "Subir ventas", match: (p: string) => p.startsWith("/portal/ventas") && !isLista(p) };
-const MATCH = { href: "/portal/match", label: "Match Venta", match: (p: string) => p.startsWith("/portal/match") };
-const ENCUESTAS = { href: "/portal/encuestas", label: "Encuestas", match: (p: string) => p.startsWith("/portal/encuestas") };
-const VALIDAR = { href: "/portal/validar-ranking", label: "Validar", match: (p: string) => p.startsWith("/portal/validar-ranking") };
-const DATOS = { href: "/portal/datos", label: "Datos", match: (p: string) => p.startsWith("/portal/datos") };
+export interface NavPermisos {
+  validar?: boolean;
+  ventas?: boolean;
+  match?: boolean;
+  encuestas?: boolean;
+  datos?: boolean;
+}
+
+/**
+ * Corrida M: el orden del menú. Agenda · Prospectos · Match Venta · Pipeline · Ventas · Tablero · Encuestas, y al final
+ * lo de administración (Subir ventas, Validar, Datos), cada una según el rol (como antes).
+ */
+export function navLinks(p: NavPermisos): NavLink[] {
+  return [
+    AGENDA,
+    PROSPECTOS,
+    ...(p.match ? [MATCH] : []),
+    PIPELINE,
+    ...(p.ventas ? [VENTAS] : []),
+    TABLERO,
+    ...(p.encuestas ? [ENCUESTAS] : []),
+    SUBIR,
+    ...(p.validar ? [VALIDAR] : []),
+    ...(p.datos ? [DATOS] : []),
+  ];
+}
 
 /** El toque pendiente: a qué enlace y desde qué dirección (al cambiar la dirección, deja de contar). */
 export interface Eleccion {
@@ -67,27 +98,73 @@ function Cargando() {
   return <span aria-hidden="true" className={pending ? "pt-nav-wait is-pending" : "pt-nav-wait"} />;
 }
 
-export function Nav({ validar = false, ventas = false, match = false, encuestas = false, datos = false }: { validar?: boolean; ventas?: boolean; match?: boolean; encuestas?: boolean; datos?: boolean }) {
+/** Íconos de la barra inferior (trazo simple, sin librerías). */
+function Icono({ href }: { href: string }) {
+  const d: Record<string, string> = {
+    "/portal/agenda": "M4 6h16M4 12h16M4 18h10M18 16l2 2 3-4",
+    "/portal": "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5",
+    "/portal/match": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+    "/portal/pipeline": "M4 4h4v16H4zM10 4h4v11h-4zM16 4h4v7h-4z",
+    mas: "M5 12h.01M12 12h.01M19 12h.01",
+  };
+  return (
+    <svg className="pt-nav-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d={d[href] ?? d.mas} />
+    </svg>
+  );
+}
+
+export function Nav({ validar = false, ventas = false, match = false, encuestas = false, datos = false, encuestasSinVer = 0 }: NavPermisos & { encuestasSinVer?: number }) {
   const pathname = usePathname() ?? "";
   const [eleccion, setEleccion] = useState<Eleccion | null>(null);
-  const links = [LINKS[0], ...(match ? [MATCH] : []), ...LINKS.slice(1), ...(ventas ? [VENTAS] : []), SUBIR, ...(encuestas ? [ENCUESTAS] : []), ...(validar ? [VALIDAR] : []), ...(datos ? [DATOS] : [])];
+  const [mas, setMas] = useState(false);
+  const links = navLinks({ validar, ventas, match, encuestas, datos });
   const marks = navMarks(links, pathname, eleccion);
+  // al cambiar de página, el panel "Más" se cierra y queda anotada la anterior (el "← Volver" de las fichas)
+  const prev = useRef<string | null>(null);
+  useEffect(() => {
+    setMas(false);
+    try {
+      if (prev.current && prev.current !== pathname) sessionStorage.setItem("pt-desde", prev.current);
+    } catch {
+      /* sin almacenamiento: Volver lleva al enlace fijo */
+    }
+    prev.current = pathname;
+  }, [pathname]);
+  const extraMarcada = links.find((l, i) => !l.principal && marks[i].marcado);
+  const item = (l: NavLink, i: number) => (
+    <Link
+      key={l.href}
+      href={l.href}
+      className={l.principal ? "pt-nav-principal" : "pt-nav-extra"}
+      aria-current={marks[i].actual ? "page" : undefined}
+      data-marcado={marks[i].marcado ? "" : undefined}
+      onClick={(e) => {
+        if (esClicPropio(e)) setEleccion({ href: l.href, desde: pathname });
+      }}
+    >
+      {l.principal && <Icono href={l.href} />}
+      <span className="pt-nav-txt">{l.label}</span>
+      {l.href === ENCUESTAS.href && encuestasSinVer > 0 && (
+        <span className="pt-nav-globo" aria-label={`${encuestasSinVer} sin ver`}>
+          {encuestasSinVer > 99 ? "99+" : encuestasSinVer}
+        </span>
+      )}
+      <Cargando />
+    </Link>
+  );
   return (
-    <nav className="pt-nav" aria-label="Secciones del portal">
-      {links.map((l, i) => (
-        <Link
-          key={l.href}
-          href={l.href}
-          aria-current={marks[i].actual ? "page" : undefined}
-          data-marcado={marks[i].marcado ? "" : undefined}
-          onClick={(e) => {
-            if (esClicPropio(e)) setEleccion({ href: l.href, desde: pathname });
-          }}
-        >
-          {l.label}
-          <Cargando />
-        </Link>
-      ))}
+    <nav className="pt-nav" aria-label="Secciones del portal" data-mas={mas ? "" : undefined}>
+      {links.map((l, i) => (l.principal ? item(l, i) : null))}
+      {/* en el escritorio es parte de la fila (display: contents); en el teléfono, el panel que abre "Más" */}
+      <div className="pt-nav-panel" id="pt-nav-panel">
+        {links.map((l, i) => (l.principal ? null : item(l, i)))}
+      </div>
+      {/* solo en el teléfono (CSS): abre el resto de secciones; si la abierta es una de ellas, lleva su nombre */}
+      <button type="button" className="pt-nav-mas" aria-expanded={mas} aria-controls="pt-nav-panel" data-marcado={extraMarcada ? "" : undefined} onClick={() => setMas((v) => !v)}>
+        <Icono href="mas" />
+        <span className="pt-nav-txt">{extraMarcada ? extraMarcada.label : "Más"}</span>
+      </button>
     </nav>
   );
 }

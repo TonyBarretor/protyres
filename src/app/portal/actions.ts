@@ -21,6 +21,8 @@ import { canAssignSelf, canEditOpportunity, canReassign } from "@/lib/portal/ui/
 import { assignReturnPath } from "@/lib/portal/ui/ranking";
 import { parseLimaLocal } from "@/lib/portal/ui/time";
 import { scheduleFromText } from "@/lib/portal/agenda/schedule";
+import { perderOportunidad } from "@/lib/portal/agenda/complete";
+import { agendaConfig } from "@/lib/portal/agenda/settings";
 
 /** Solo rutas internas del portal (evita redirecciones abiertas con un "volver" manipulado). */
 function safeBack(f: FormLike, fallback: string): string {
@@ -53,12 +55,12 @@ async function log(store: PortalStore, user: PortalUser, companyId: number, text
 
 /**
  * Asignarme (o, para supervisor/admin, asignar a otro con `userId`): fija el dueño, crea una oportunidad en Prospecto si
- * la empresa no tiene una abierta (si la tiene, pasa al nuevo dueño) y registra la actividad. Vuelve a la ficha, o a Hoy
- * con `volver=/portal/hoy`.
+ * la empresa no tiene una abierta (si la tiene, pasa al nuevo dueño) y registra la actividad. Vuelve a la ficha, o a la
+ * Agenda con `volver=/portal/agenda?tab=sugerencias` (o el antiguo `/portal/hoy`, que redirige).
  */
 export async function assignCompany(formData: FormData): Promise<void> {
   const { user, store, company } = await loadCompany(formData);
-  // corrida G: desde "Tus mejores flotas" de Hoy se vuelve a Hoy (lista cerrada en assignReturnPath); si no, a la ficha
+  // corrida G: desde "Tus mejores flotas" (Agenda › Sugerencias) se vuelve ahí (lista cerrada en assignReturnPath); si no, a la ficha
   const back = assignReturnPath(formData, company.id);
   const targetId = formId(formData, "userId") ?? user.id;
   let target: PortalUser | null = user;
@@ -165,12 +167,22 @@ async function loadOpportunity(formData: FormData, fallback: string) {
   return { user, store, back, opp, company };
 }
 
-/** Mover de etapa (guarda historial vía moveStage) y registra la actividad. */
+/**
+ * "Cambiar etapa" (guarda historial vía moveStage) y registra la actividad. Corrida M: a Cerrado perdido solo con el
+ * motivo (motivosPerdida), que queda en la oportunidad (perderOportunidad).
+ */
 export async function moveOpportunityStage(formData: FormData): Promise<void> {
   const { user, store, back, opp } = await loadOpportunity(formData, "/portal/pipeline");
   const etapa = formText(formData, "etapa", 40);
   if (!isStageId(etapa)) done(back, "error", "Etapa no válida.");
   if (etapa === opp.etapa) done(back, "aviso", "La oportunidad ya está en esa etapa.");
+  if (etapa === "cerrado_perdido") {
+    const motivo = formText(formData, "motivo", 40);
+    if (!agendaConfig().motivosPerdida.some((m) => m.id === motivo)) done(back, "error", "Elige por qué se perdió.");
+    const r = await perderOportunidad(store, { opportunityId: opp.id, user, motivo, canal: "portal" });
+    revalidatePath("/portal", "layout");
+    done(back, r.ok ? "aviso" : "error", r.text);
+  }
   await store.moveStage(opp.id, etapa, user.id);
   await log(store, user, opp.companyId, `Etapa: ${stageLabel(opp.etapa)} → ${stageLabel(etapa)}.`, opp.id, "etapa");
   revalidatePath("/portal", "layout");
@@ -179,7 +191,7 @@ export async function moveOpportunityStage(formData: FormData): Promise<void> {
 
 /** Próxima acción (texto + fecha/hora de Lima) de la oportunidad; vacío la borra. */
 export async function setNextAction(formData: FormData): Promise<void> {
-  const { user, store, back, opp } = await loadOpportunity(formData, "/portal/hoy");
+  const { user, store, back, opp } = await loadOpportunity(formData, "/portal/agenda");
   const texto = formText(formData, "proximaAccion", 300);
   const rawAt = formText(formData, "proximaAccionAt", 30);
   const at = rawAt ? parseLimaLocal(rawAt) : null;

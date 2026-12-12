@@ -1,0 +1,325 @@
+/*
+ * Corrida M — piezas de la Agenda que se usan en todo el portal: barra inferior del teléfono, hoja "Agendar", aviso al
+ * pie, tarjetas de tarea, chips de un toque y pestañas. Primero el teléfono (390 px, una mano, botones ≥ 44 px); el
+ * escritorio es una adaptación.
+ */
+
+/* ── menú: en el escritorio, una fila (como antes); el panel de "Más" es parte de la fila ── */
+.pt-nav-panel { display: contents; }
+.pt-nav-mas { display: none; }
+.pt-nav-ico { display: none; }
+.pt-nav a { display: inline-flex; align-items: center; gap: 0.3rem; }
+.pt-nav-globo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.2rem;
+  height: 1.2rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+@media (max-width: 720px) {
+  .pt-top-inner { flex-wrap: nowrap; }
+  .pt-user span { display: none; }
+  .pt-main { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
+  .pt-foot { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+
+  .pt-shell .pt-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    order: 0;
+    flex-wrap: nowrap;
+    overflow: visible;
+    gap: 0;
+    margin: 0;
+    padding: 0.25rem 0.25rem calc(0.25rem + env(safe-area-inset-bottom));
+    background: var(--ink);
+    border-top: 1px solid #2b2f36;
+  }
+  .pt-shell .pt-nav a.pt-nav-principal,
+  .pt-shell .pt-nav .pt-nav-mas {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 54px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.15rem;
+    padding: 0.3rem 0.15rem;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: #c3c7ce;
+    font: inherit;
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .pt-nav-txt { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pt-nav-ico { display: block; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .pt-shell .pt-nav a.pt-nav-principal[data-marcado],
+  .pt-shell .pt-nav .pt-nav-mas[data-marcado] { color: var(--accent); background: rgba(245, 180, 0, 0.12); }
+  .pt-shell .pt-nav .pt-nav-mas[aria-expanded="true"] { color: #fff; background: rgba(255, 255, 255, 0.1); }
+  .pt-nav-wait { left: 25%; right: 25%; bottom: 0.2rem; }
+  /* el panel "Más": sobre la barra, una columna de botones grandes */
+  .pt-nav-panel {
+    display: none;
+    position: absolute;
+    right: 0.5rem;
+    left: 0.5rem;
+    bottom: calc(100% + 0.4rem);
+    padding: 0.4rem;
+    border-radius: 14px;
+    background: var(--ink);
+    box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.3);
+    grid-template-columns: 1fr 1fr;
+    gap: 0.3rem;
+  }
+  .pt-nav[data-mas] .pt-nav-panel { display: grid; }
+  .pt-shell .pt-nav .pt-nav-panel a { min-height: 48px; padding: 0.5rem 0.8rem; font-size: 0.95rem; border-radius: 10px; }
+}
+
+/* ── hoja inferior "Agendar" ── */
+.pt-sheet-wrap { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center; }
+.pt-sheet-backdrop { position: absolute; inset: 0; background: rgba(22, 24, 28, 0.5); }
+.pt-sheet {
+  position: relative;
+  width: 100%;
+  max-width: 560px;
+  max-height: 92vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border-radius: 18px 18px 0 0;
+  padding: 0.9rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.25);
+}
+.pt-sheet-head { display: flex; align-items: flex-start; gap: 0.5rem; }
+.pt-sheet-head h2 { flex: 1; margin: 0; font-size: 1.15rem; min-width: 0; overflow-wrap: anywhere; }
+.pt-sheet-emp { display: block; font-family: var(--font-body); font-size: 0.85rem; font-weight: 500; color: var(--muted); margin-top: 0.15rem; }
+.pt-shell .pt-sheet-x,
+.pt-shell .pt-toast-x {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -0.4rem -0.5rem 0 0;
+  border: 0;
+  background: transparent;
+  font-size: 1.6rem;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: 10px;
+}
+.pt-sheet-reemplaza { margin: 0.5rem 0 0; padding: 0.45rem 0.6rem; border-radius: 8px; background: var(--accent-soft); color: var(--accent-ink); font-size: 0.85rem; }
+.pt-sheet-q { margin: 0.9rem 0 0.45rem; font-weight: 600; font-size: 0.9rem; }
+.pt-sheet-tipos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.pt-shell .pt-sheet-tipo {
+  min-height: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pt-sheet-tipo span { font-size: 1.3rem; line-height: 1; }
+.pt-shell .pt-sheet-tipo[aria-pressed="true"] { border-color: var(--ink); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--ink); }
+.pt-sheet-opc { margin-top: 0.6rem; }
+.pt-sheet-opc > summary { cursor: pointer; font-size: 0.88rem; color: #1849a9; font-weight: 600; min-height: 36px; display: flex; align-items: center; }
+.pt-sheet-opc-body { display: grid; gap: 0.5rem; padding: 0.4rem 0 0.3rem; }
+.pt-sheet-fechas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.pt-shell .pt-sheet-fecha {
+  min-height: 52px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f4f5f7;
+  color: var(--muted);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+/* con el tipo elegido, los días son el segundo toque: se ven como botón principal */
+.pt-shell .pt-sheet[data-listo] .pt-sheet-fecha { background: var(--accent); border-color: var(--accent); color: var(--ink); }
+.pt-shell .pt-sheet[data-listo] .pt-sheet-fecha[aria-expanded] { background: var(--surface); border-color: var(--ink); }
+.pt-sheet-elegir { display: flex; gap: 0.5rem; align-items: flex-end; margin-top: 0.6rem; flex-wrap: wrap; }
+.pt-sheet-elegir .pt-field { flex: 1 1 160px; }
+.pt-sheet-status { min-height: 1.3rem; margin: 0.6rem 0 0; font-size: 0.88rem; color: var(--danger); }
+.pt-check { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; font-size: 0.9rem; }
+.pt-check input { width: 22px; height: 22px; }
+.pt-shell .pt-btn-lg { min-height: 52px; padding: 0.5rem 1.2rem; font-size: 1rem; }
+@media (min-width: 721px) {
+  .pt-sheet-wrap { align-items: center; }
+  .pt-sheet { border-radius: 18px; padding: 1.2rem 1.4rem 1.4rem; }
+  .pt-sheet-tipos { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pt-sheet-fechas { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+
+/* ── aviso al pie ── */
+.pt-toast {
+  position: fixed;
+  z-index: 70;
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: calc(5rem + env(safe-area-inset-bottom));
+  max-width: 520px;
+  margin: 0 auto;
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  padding: 0.7rem 0.4rem 0.7rem 0.9rem;
+  border-radius: 12px;
+  background: #0b3d26;
+  color: #fff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  font-size: 0.92rem;
+}
+.pt-toast > span { flex: 1; padding-top: 0.55rem; }
+.pt-toast-error { background: #7a1610; }
+.pt-shell .pt-toast .pt-toast-x { color: #fff; margin: 0; }
+@media (min-width: 721px) {
+  .pt-toast { bottom: 1.2rem; }
+}
+
+/* ── tarjetas de tarea ── */
+.pt-tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
+.pt-task {
+  position: relative;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 4px solid #c9ccd3;
+  border-radius: 12px;
+  padding: 0.7rem 0.75rem 0.75rem;
+  touch-action: pan-y;
+  transition: transform 0.12s ease-out;
+}
+.pt-task-atrasada { border-left-color: var(--danger); }
+.pt-task-hoy { border-left-color: var(--accent); }
+.pt-task-hecha,
+.pt-task-done { border-left-color: var(--ok); }
+.pt-task-aviso { border-left-color: var(--accent); background: #fffcf0; }
+.pt-task-urgente { border-left-color: var(--danger); background: #fffafa; }
+.pt-task-top { display: flex; gap: 0.6rem; align-items: flex-start; }
+.pt-shell .pt-task-check {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -0.2rem 0 0 -0.25rem;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 50%;
+}
+.pt-task-check span { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #9aa0aa; background: var(--surface); }
+.pt-task-check:hover span,
+.pt-task-check:focus-visible span { border-color: var(--ok); background: #ecfdf3; }
+.pt-task-body { flex: 1; min-width: 0; }
+.pt-task-title { font-size: 1rem; line-height: 1.3; overflow-wrap: anywhere; }
+.pt-task-emp { font-weight: 600; text-decoration: none; }
+a.pt-task-emp:hover { text-decoration: underline; }
+.pt-task-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.55rem; margin-top: 0.25rem; font-size: 0.82rem; color: var(--muted); }
+.pt-estado { display: inline-block; padding: 0.08rem 0.5rem; border-radius: 999px; font-size: 0.74rem; font-weight: 700; }
+.pt-estado-atrasada { background: #fef3f2; color: var(--danger); }
+.pt-estado-hoy { background: var(--accent-soft); color: var(--accent-ink); }
+.pt-estado-proxima { background: #eef0f3; color: #3d424b; }
+.pt-estado-hecha { background: #ecfdf3; color: var(--ok); }
+.pt-estado-no { background: #f2f4f7; color: #475467; }
+.pt-task-int { color: #9a3412; font-weight: 600; }
+.pt-task-nota { margin: 0.3rem 0 0; font-size: 0.88rem; color: #3d424b; overflow-wrap: anywhere; }
+.pt-task-acts { display: flex; gap: 0.45rem; margin-top: 0.65rem; align-items: stretch; }
+.pt-shell .pt-task-acts .pt-btn { min-height: 46px; }
+.pt-shell .pt-task-main { flex: 1 1 auto; min-width: 0; flex-direction: column; gap: 0; font-size: 1rem; line-height: 1.15; text-align: center; }
+.pt-task-dest { font-size: 0.74rem; font-weight: 500; opacity: 0.85; }
+.pt-shell .pt-task-side { flex: none; min-height: 46px; align-self: center; }
+.pt-task-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 0.4rem; margin-top: 0.6rem; }
+.pt-shell .pt-task-more .pt-btn { min-height: 46px; }
+.pt-task-err { color: var(--danger); margin: 0.5rem 0 0; }
+.pt-task-ok { margin: 0; font-weight: 700; color: var(--ok); }
+.pt-task-offer { margin-top: 0.5rem; padding: 0.55rem 0.65rem; border-radius: 10px; background: #f5f8ff; border: 1px solid #d1e0ff; display: grid; gap: 0.4rem; justify-items: start; }
+.pt-task-offer p { margin: 0; }
+.pt-task-swipe { position: absolute; top: 50%; transform: translateY(-50%); font-weight: 700; font-size: 0.85rem; pointer-events: none; }
+.pt-task-swipe.is-done { left: 0.8rem; color: var(--ok); }
+.pt-task-swipe.is-later { right: 0.8rem; color: var(--cold); }
+.pt-task .pv-guion { margin-top: 0.45rem; }
+
+/* "¿Cómo te fue?" y los paneles de la tarjeta */
+.pt-como { margin-top: 0.65rem; padding: 0.7rem; border-radius: 12px; background: #f8f9fb; border: 1px solid var(--line); display: grid; gap: 0.5rem; }
+.pt-como-q { margin: 0; font-weight: 700; font-size: 0.95rem; }
+.pt-como .pt-task-acts { margin-top: 0.2rem; }
+.pt-como-sig p { margin: 0; font-size: 0.9rem; }
+.pt-como-sig { display: grid; gap: 0.45rem; }
+.pt-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.pt-shell .pt-chip {
+  min-height: 44px;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid #c9ccd3;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+.pt-shell .pt-chip-lg { font-weight: 600; }
+.pt-shell .pt-chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.pt-chips-wrap { display: grid; gap: 0.45rem; }
+.pt-chips-extra { align-items: flex-end; }
+.pt-chips-extra .pt-field { flex: 1 1 140px; max-width: 240px; }
+.pt-shell .pt-linkbtn { border: 0; background: none; padding: 0.35rem 0.25rem; min-height: 36px; color: #1849a9; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+
+/* Match Venta: la barra de "Planificar" (con el tipo para todas) queda sobre la barra inferior del teléfono */
+.pt-shell .mv-planbar .pt-btn,
+.pt-shell .mv-planbar select { min-height: 44px; }
+.pt-shell .mv-planbar select { width: auto; background: #fff; color: var(--ink); }
+@media (max-width: 720px) {
+  .mv-planbar { bottom: calc(4.6rem + env(safe-area-inset-bottom)); }
+}
+
+/* "Cambiar etapa" (ficha y Pipeline) y "← Volver" */
+.pt-stage { display: grid; gap: 0.45rem; }
+.pt-stage-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.pt-shell .pt-stage-row select { flex: 1 1 0; min-width: 0; width: auto; min-height: 44px; }
+.pt-shell .pt-stage-row .pt-btn { flex: none; }
+.pt-shell .pt-stage-row .pt-btn { min-height: 44px; }
+.pt-stage-help { margin: 0; }
+.pt-stage-motivo { border: 0; padding: 0; margin: 0; display: grid; gap: 0.4rem; }
+.pt-stage-motivo legend { font-weight: 700; font-size: 0.9rem; padding: 0; margin-bottom: 0.3rem; }
+.pt-shell label.pt-chip { display: inline-flex; align-items: center; }
+.pt-shell label.pt-chip[data-on] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.pt-back { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.2rem; color: var(--muted); font-size: 0.9rem; font-weight: 600; text-decoration: none; }
+.pt-back:hover { color: var(--ink); }
+
+/* Pipeline: Agendar y Cambiar etapa en cada oportunidad */
+.pt-opp-acts { display: grid; gap: 0.4rem; margin-top: 0.45rem; }
+.pt-shell .pt-opp-acts > .pt-btn { min-height: 40px; }
+.pt-pros-agendar { margin-top: 0.4rem; }
+.pt-shell .pt-pros-agendar .pt-btn { min-height: 40px; }
+@media (min-width: 721px) {
+  /* escritorio: la acción principal no ocupa toda la fila */
+  .pt-shell .pt-task-main { flex: 0 1 320px; }
+}
+.pt-shell .pt-task-main:has(.pt-task-dest) { min-height: 54px; }
+@media (max-width: 720px) {
+  /* lo enfocado o desplazado no queda bajo la barra inferior */
+  html:has(.pt-shell) { scroll-padding-bottom: 6rem; }
+}

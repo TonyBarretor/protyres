@@ -14,6 +14,8 @@ import { getPortalStore } from "@/lib/portal/store";
 import { formId, formText, type FormLike } from "@/lib/portal/ui/labels";
 import { assignFromMatch, canEditMatchProduct, canUseMatch, MATCH_PATH, MAX_APLICACION, normalizeCode, parsePlanConfirm, safeMatchBack, visitStart } from "@/lib/portal/ui/match";
 import { ownStockSource } from "@/lib/store/own-stock";
+import { scheduleNextAction } from "@/lib/portal/agenda/schedule";
+import { parseAgendar, resolverCuando } from "@/lib/portal/agenda/ui";
 
 function done(back: string, kind: "aviso" | "error", msg: string): never {
   const url = new URL(back, "http://x");
@@ -100,10 +102,16 @@ export async function saveDireccion(formData: FormData): Promise<void> {
   done(back, "aviso", r.company.direccion ? "Dirección guardada." : "Dirección borrada.");
 }
 
-/** Confirmar el reparto de "Planificar visitas": agenda cada una con su día (y hora) y vuelve a Hoy con el resumen. */
+/**
+ * Confirmar el reparto de "Planificar": agenda cada una con su día (y hora) y vuelve a la Agenda con el resumen.
+ * Corrida M: con `tipo` (llamar, whatsapp, correo) cada empresa queda con esa próxima acción (scheduleNextAction,
+ * origen Match con el producto); sin tipo o visita, las visitas de siempre (scheduleMatchVisit).
+ */
 export async function confirmPlan(formData: FormData): Promise<void> {
   const { user, back, store } = await ctx(formData);
   const items = parsePlanConfirm(formData);
+  const tipo = formText(formData, "tipo", 20) || "visita";
+  if (tipo !== "visita") return confirmContactPlan(formData, { user, back, store, items, tipo });
   if (!items.length) done(back, "error", "No hay visitas para agendar.");
   const holidays = loadPortalConfig().holidays;
   let creadas = 0;
@@ -125,6 +133,41 @@ export async function confirmPlan(formData: FormData): Promise<void> {
   revalidatePath("/portal", "layout");
   const msg = [`Agendé ${creadas} ${creadas === 1 ? "visita" : "visitas"}`, repetidas ? `${repetidas} ya estaban agendadas` : "", fallas.length ? `no pude: ${fallas.join("; ")}` : ""].filter(Boolean).join(" · ");
   if (!creadas && !repetidas) done(back, "error", `${msg}.`);
-  done("/portal/hoy", fallas.length ? "error" : "aviso", `${msg}.`);
+  done(AGENDA_PATH, fallas.length ? "error" : "aviso", `${msg}.`);
+}
+
+const AGENDA_PATH = "/portal/agenda";
+const PLURAL: Record<string, [string, string]> = { llamar: ["llamada", "llamadas"], whatsapp: ["WhatsApp", "WhatsApp"], correo: ["correo", "correos"] };
+
+/** "Planificar" con tipo de contacto: cada marcada queda con esa próxima acción el día (y hora) elegido. */
+async function confirmContactPlan(
+  formData: FormData,
+  c: { user: Awaited<ReturnType<typeof requireUser>>; back: string; store: Awaited<ReturnType<typeof getPortalStore>>; items: ReturnType<typeof parsePlanConfirm>; tipo: string },
+): Promise<never> {
+  void formData;
+  const parsed = parseAgendar({ companyId: 1, tipo: c.tipo, cuando: "hoy", origen: "match" });
+  if (!parsed || parsed.tipo === "visita") done(c.back, "error", "Tipo de contacto no válido.");
+  if (!c.items.length) done(c.back, "error", "No hay empresas para planificar.");
+  const cfg = loadPortalConfig();
+  const now = new Date();
+  const [uno, varios] = PLURAL[parsed.tipo] ?? ["contacto", "contactos"];
+  let creadas = 0;
+  const fallas: string[] = [];
+  for (const it of c.items) {
+    const when = it.fecha && cfg.holidays.includes(it.fecha) ? { error: "ese día es feriado" } : resolverCuando({ cuando: "fecha", fecha: it.fecha, hora: it.hora || null }, now, cfg.proximaAccion.horaSinHora);
+    if ("error" in when) {
+      const co = await c.store.getCompany(it.companyId);
+      fallas.push(`${co?.razonSocial ?? `#${it.companyId}`} (${when.error.replace(/\.$/, "").toLowerCase()})`);
+      continue;
+    }
+    const r = await scheduleNextAction(c.store, { companyId: it.companyId, tipo: parsed.tipo, user: c.user, dueAt: when.dueAt, conHora: when.conHora, origen: "match", origenRef: it.code, now, canal: "portal" });
+    if (!r.ok) fallas.push(r.text.replace(/\*/g, ""));
+    else creadas++;
+  }
+  await c.store.flush();
+  revalidatePath("/portal", "layout");
+  const msg = [`Agendé ${creadas} ${creadas === 1 ? uno : varios}`, fallas.length ? `no pude: ${fallas.join("; ")}` : ""].filter(Boolean).join(" · ");
+  if (!creadas) done(c.back, "error", `${msg}.`);
+  done(AGENDA_PATH, fallas.length ? "error" : "aviso", `${msg}.`);
 }
 

@@ -36,7 +36,7 @@ describe("/portal/login", () => {
 
     const res = await loginPost(post(link.token), store, { env });
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("https://portal.example.pe/portal");
+    expect(res.headers.get("location")).toBe("https://portal.example.pe/portal/agenda");
     const setCookie = res.headers.get("set-cookie") ?? "";
     expect(setCookie).toContain(`${SESSION_COOKIE}=`);
     expect(setCookie.toLowerCase()).toContain("httponly");
@@ -113,14 +113,14 @@ describe("/portal/login con destino (corrida G: el aviso de validar el ranking e
     expect(res.headers.get("location")).toBe("https://portal.example.pe/portal/validar-ranking");
   });
 
-  it("destino fuera de la lista (otro sitio, //, .., otra pantalla): se ignora y entra a /portal", async () => {
+  it("destino fuera de la lista (otro sitio, //, .., otra pantalla): se ignora y entra a la Agenda (corrida M: /portal/agenda)", async () => {
     for (const next of ["https://evil.example.com/", "//evil.example.com", "/portal/../api/x", "/portal/empresas", "/portal/validar-ranking?x=1", " /portal/validar-ranking"]) {
       const link = await createLoginLink(store, frank, { env, next });
       expect(link.url, next).not.toContain("next=");
       const html = await (await loginGet(new Request(`${link.url}&next=${encodeURIComponent(next)}`), { env })).text();
       expect(html, next).not.toContain('name="next"');
       const res = await loginPost(postNext(link.token, next), store, { env });
-      expect(res.headers.get("location"), next).toBe("https://portal.example.pe/portal");
+      expect(res.headers.get("location"), next).toBe("https://portal.example.pe/portal/agenda");
     }
   });
 });

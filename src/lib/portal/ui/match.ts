@@ -316,9 +316,9 @@ export function parsePlanConfirm(f: FormLike & { getAll(name: string): FormDataE
 
 // ── volver y asignar ──
 
-/** Solo rutas de Match Venta (o la ficha / Hoy) como vuelta: evita redirecciones abiertas con un "volver" manipulado. */
+/** Solo rutas de Match Venta (o la ficha / la Agenda) como vuelta: evita redirecciones abiertas con un "volver" manipulado. */
 export function safeMatchBack(v: string): string {
-  const ok = (v.startsWith(MATCH_PATH) || v.startsWith("/portal/empresas/") || v === "/portal/hoy") && !v.startsWith("//") && !v.includes("\\") && v.length <= 600;
+  const ok = (v.startsWith(MATCH_PATH) || v.startsWith("/portal/empresas/") || v === "/portal/hoy" || v === "/portal/agenda") && !v.startsWith("//") && !v.includes("\\") && v.length <= 600;
   return ok ? v : MATCH_PATH;
 }
 

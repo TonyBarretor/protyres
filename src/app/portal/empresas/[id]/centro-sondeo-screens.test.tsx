@@ -290,7 +290,8 @@ describe("paso 2: sondeo y oportunidad", () => {
     expect(html).toContain(`href="https://wa.me/51999000111?text=${encodeURIComponent("Fenixway Flama 66 295/80R22.5 x40 para TRANSPORTES CENTRO PRUEBA S.A.C. RUC 20700000001").replace(/'/g, "%27")}"`);
     expect(t).not.toContain("Ojo: vas a cotizar");
     expect(t).toContain("Agendar");
-    expect(html).toContain('name="code"');
+    // corrida M: Agendar abre la hoja inferior (Visita ya marcada, ligada al producto) en vez del formulario de visita
+    expect(html).toMatch(/<a class="pt-btn pt-btn-sm" href="\/portal\/empresas\/\d+#agendar" role="button">Agendar<\/a>/);
   });
 
   it("aviso de una línea al cotizar sin decisor (deja continuar)", async () => {

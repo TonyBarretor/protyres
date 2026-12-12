@@ -57,7 +57,7 @@ export async function buildValidationRows(answers: readonly ValidationAnswerInpu
 }
 
 /** Rutas a las que "Asignarme" puede volver además de la ficha. */
-const ASSIGN_RETURN = new Set(["/portal/hoy"]);
+const ASSIGN_RETURN = new Set(["/portal/hoy", "/portal/agenda?tab=sugerencias"]);
 
 export function assignReturnPath(f: FormLike, companyId: number): string {
   const v = formText(f, "volver", 100);

@@ -2,14 +2,15 @@
  * Corrida P — "Oportunidad sugerida" (sale del sondeo con las preguntas clave respondidas): qué ofrecer del stock (los
  * prioritarios de Match Venta primero; las migraciones marcadas), cuánto vale la cuenta al año (estimación, con de dónde
  * sale el precio), el argumento según las respuestas, y los botones Cotizar (texto listo para el bot, como en Match Venta;
- * con el aviso de una línea si falta el decisor o las claves) y Agendar (la cita de siempre, ligada al producto).
+ * con el aviso de una línea si falta el decisor o las claves) y Agendar (corrida M: la hoja con Visita ya marcada; la
+ * visita queda ligada al primer producto que se ofrece, como antes).
  */
 import { botWhatsapp } from "@/lib/portal/auth/access";
 import { canSeeAll } from "@/lib/portal/auth/permissions";
 import type { Company, PortalUser } from "@/lib/portal/store/types";
 import { botTextUrl } from "@/lib/portal/ui/match";
 import { fmtInt } from "@/lib/portal/ui/labels";
-import { ScheduleForm } from "../../match/cards";
+import { AgendarBoton } from "../../_components/Agendar";
 import { CopyButton } from "../../match/client";
 import type { CentroFicha } from "./centro-data";
 import "./centro.css";
@@ -126,10 +127,7 @@ export function OportunidadBlock({ data, user, company, now = new Date() }: { da
           </details>
         )}
         {canSchedule && refs.length > 0 && (
-          <details className="pc-inline">
-            <summary className="pt-btn pt-btn-sm">Agendar</summary>
-            <ScheduleForm companyId={company.id} products={refs} back={`/portal/empresas/${company.id}`} now={now} />
-          </details>
+          <AgendarBoton destino={{ companyId: company.id, razonSocial: company.razonSocial, origen: "ficha", productCode: refs[0].code, tipo: "visita" }} className="pt-btn pt-btn-sm" />
         )}
       </div>
     </section>
