@@ -186,7 +186,19 @@ describe("onSurveyCompleted: aviso por cada canal", () => {
     expect(tasks[0]).toBe("Llamar a PRISMA TRANSPORTES PRUEBA S.A.C.: respondió con nota baja");
   });
 
-  it.todo("detractor: la tarea 'Llamar a <empresa>: respondió con nota baja' queda en la Agenda del supervisor (next_actions tipo encuesta)");
+  it("detractor: la tarea 'Llamar a <empresa>: respondió con nota baja' queda en la Agenda del supervisor (next_actions tipo encuesta), una sola vez", async () => {
+    const det = await answer(prisma, { ...GOOD, nps: "3" });
+    const ev = await entregaEvent(store, det.survey, det.answer);
+    await onSurveyCompleted({ store, env: {}, config: cfg(), now: NOW, log: () => undefined }, ev);
+    await onSurveyCompleted({ store, env: {}, config: cfg(), now: NOW, log: () => undefined }, ev); // el aviso repetido no duplica
+    const tareas = (await store.listNextActions({ companyId: prisma })).filter((a) => a.tipo === "encuesta");
+    expect(tareas).toHaveLength(1);
+    expect(tareas[0]).toMatchObject({ userId: sup.id, estado: "pendiente", esPaso: false, origen: "sistema", origenRef: `entrega:${det.answer.id}`, nota: callTaskText("PRISMA TRANSPORTES PRUEBA S.A.C.") });
+    // un promotor no crea tarea
+    const bien = await answer(otra, { ...GOOD, nps: "10" });
+    await onSurveyCompleted({ store, env: {}, config: cfg(), now: NOW, log: () => undefined }, await entregaEvent(store, bien.survey, bien.answer));
+    expect((await store.listNextActions({ companyId: otra })).filter((a) => a.tipo === "encuesta")).toHaveLength(0);
+  });
 
   it("respuesta de prueba (sesión del portal o ?prueba=1): no avisa afuera, deja una línea en el registro y no cuenta", async () => {
     const r = await answer(prisma, GOOD, { prueba: "parametro" });

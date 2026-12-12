@@ -17,6 +17,7 @@
  *
  * Respuestas de prueba (sesión del portal o ?prueba=1): no disparan avisos externos; solo una línea en el registro.
  */
+import { createEncuestaTask } from "../agenda/encuesta-task";
 import { portalBaseUrl } from "../auth/tokens";
 import { isWindowError } from "../bot/commands/cita";
 import { addNotice } from "../bot/state";
@@ -83,7 +84,7 @@ export interface SurveyNotifyDeps {
   firma?: SurveyFirma;
   now?: Date;
   log?: (m: string) => void;
-  /** Tarea de llamada por nota baja; hoy no hay (la Agenda aún no existe en esta rama). */
+  /** Tarea de llamada por nota baja; por defecto la de la Agenda (agenda/encuesta-task.ts). */
   createCallTask?: CallTaskCreator;
 }
 
@@ -224,12 +225,14 @@ export async function onSurveyCompleted(deps: SurveyNotifyDeps, event: SurveyCom
   }
 
   // ── CALL_TASK_HOOK: tarea "Llamar a <empresa>: respondió con nota baja" ──
-  // Detractor (0–6) o atención del asesor 1–2. Cuando exista la Agenda (tabla next_actions), quien la conecte pasa
-  // `createCallTask` (o lo arma aquí): crea una tarea tipo "encuesta" para el supervisor, con origen "sistema" y
-  // origen_ref = `${event.kind}:${event.responseId}` (para no duplicarla si el aviso se repite). Un fallo no rompe nada.
-  if (atenderHoy && deps.createCallTask) {
+  // Detractor (0–6) o atención del asesor 1–2: tarea tipo "encuesta" en la Agenda del supervisor, origen "sistema",
+  // origen_ref = `${event.kind}:${event.responseId}` (no se duplica si el aviso se repite). Un fallo no rompe nada.
+  const createCallTask: CallTaskCreator =
+    deps.createCallTask ??
+    (async ({ event: e, texto, now: at }) => void (await createEncuestaTask(deps.store, { kind: e.kind, responseId: e.responseId, companyId: e.companyId, texto, now: at })));
+  if (atenderHoy) {
     try {
-      await deps.createCallTask({ event, texto: callTaskText(event.empresa), supervisores, now });
+      await createCallTask({ event, texto: callTaskText(event.empresa), supervisores, now });
     } catch (err) {
       log(`${tag}: no pude crear la tarea de llamada: ${(err as Error).message}`);
     }
