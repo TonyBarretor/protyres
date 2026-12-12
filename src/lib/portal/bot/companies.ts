@@ -217,8 +217,19 @@ export function offersNewCompany(step: PendingStep | null | undefined): boolean 
  * `contacto Juan Pérez, …` es el contacto de la empresa nueva (no el comando `contacto`, que pediría la empresa).
  */
 export function capturesCommand(step: PendingStep | null | undefined, command: string): boolean {
-  return !!step && step.kind === "new_company" && step.field === null && command === "contacto";
+  if (!step) return false;
+  // corrida M: "llamar el lunes", "agenda mañana 10am" o "hoy" son la respuesta de los pasos que preguntan qué sigue o
+  // para cuándo (y del borrador de un reporte que pregunta la fecha de su próxima acción); si el paso no lo toma, sigue el comando
+  if (command === "agendar" && AGENDA_CAPTURE.has(step.kind)) return true;
+  if (command === "hoy" && HOY_CAPTURE.has(step.kind)) return true;
+  if (command === "agendar" && step.kind === "report_draft" && step.field === "proximaAccion.fecha") return true;
+  return step.kind === "new_company" && step.field === null && command === "contacto";
 }
+
+/** Pasos que se quedan primero con `agendar` / `hoy` (ver capturesCommand). */
+const AGENDA_CAPTURE = new Set(["agenda_siguiente", "agendar_fecha", "agendar_confirmar", "match", "cita_fecha", "cita_reprogramar", "cita_reprogramar_fecha"]);
+/** Pasos de la Agenda donde "hoy" es la fecha (botón *Hoy*), no el comando. */
+const HOY_CAPTURE = new Set(["agenda_siguiente", "agendar_fecha", "agendar_confirmar"]);
 
 /** "No encontré «X» en el padrón." con los dos botones (y su equivalente escrito). */
 export async function replyNotFound(ctx: PortalContext, head: string): Promise<void> {

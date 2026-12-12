@@ -5,6 +5,11 @@
  * /portal/hoy y el comando `hoy`), cotizaciones que piden seguimiento (quotes/reminders.ts) y los procesos en pausa del
  * bot (corrida D: con su vencimiento a las 48 h; los ya vencidos, avisados como descartados en el próximo mensaje). Sin
  * nada de eso -> null (no se le escribe). Supervisor: lo suyo y además una línea por vendedor activo (citas, vencidas, seguimientos).
+ *
+ * Corrida M: primero "Tus contactos de hoy" de la Agenda (llamadas, WhatsApp, correos, visitas y tareas de hoy con su
+ * avance, y cuántas atrasadas; bot/agenda-lines.ts). Una oportunidad cuya empresa ya tiene su paso en la Agenda no se
+ * repite en las acciones (es su espejo). Es el único recordatorio de lo agendado: sale a las 8:00 y, si el vendedor no
+ * escribió en las últimas 24 h, WhatsApp no deja entregarlo y queda como aviso pendiente (send.ts).
  */
 import { portalBaseUrl } from "../auth/tokens";
 import { shortName } from "../bot/companies";
@@ -15,6 +20,8 @@ import type { Appointment, PortalStore, PortalUser } from "../store/types";
 import { appointmentWindow, selectToday, type TodayAction } from "../ui/today";
 import { formatLimaDay, formatLimaShort, formatLimaTime } from "../ui/time";
 import { surveyNoticeItems, surveyNoticeText, type SurveyNoticeItem } from "../survey/seen";
+import { loadAgenda, type AgendaData } from "../agenda/load";
+import { agendaHoyCount, agendaHoyLines, companiesWithRow } from "../bot/agenda-lines";
 
 const MAX_PER_SECTION = 8;
 
@@ -40,6 +47,8 @@ export interface UserDay {
   paused: PausedProcess[];
   /** Corrida M: encuestas respondidas en las últimas 24 h (de sus empresas; supervisor y admin, todas). */
   encuestas?: SurveyNoticeItem[];
+  /** Corrida M: la Agenda del usuario (null si no se pudo leer: el resumen sale igual, sin esa parte). */
+  agenda?: AgendaData | null;
 }
 
 export interface DailyDigest {
@@ -49,13 +58,15 @@ export interface DailyDigest {
   counts: { citas: number; vencidas: number; deHoy: number; seguimientos: number };
 }
 
-const isEmpty = (d: UserDay) => !d.citas.length && !d.vencidas.length && !d.deHoy.length && !d.followUps.length && !d.paused.length && !d.encuestas?.length;
+const isEmpty = (d: UserDay) => !d.citas.length && !d.vencidas.length && !d.deHoy.length && !d.followUps.length && !d.paused.length && !d.encuestas?.length && !(d.agenda && agendaHoyCount(d.agenda));
 
 /** Citas, acciones y seguimientos de hoy del usuario. */
 export async function userDay(store: PortalStore, user: PortalUser, now: Date, opts: DigestOptions = {}): Promise<UserDay> {
   const cached = opts.cache?.get(user.id);
   if (cached) return cached;
-  const opps = await store.listOpportunities({ ownerId: user.id, open: true });
+  const agenda = await loadAgenda(store, user, { now, sugerencias: false }).catch(() => null);
+  const withRow = agenda ? companiesWithRow(agenda) : new Set<number>();
+  const opps = (await store.listOpportunities({ ownerId: user.id, open: true })).filter((o) => !withRow.has(o.companyId));
   const { from, to } = appointmentWindow(now, 0); // solo hoy
   const appts = await store.listAppointments({ userId: user.id, from, to });
   const sel = selectToday(opps, appts, now, 0);
@@ -68,7 +79,7 @@ export async function userDay(store: PortalStore, user: PortalUser, now: Date, o
   const paused = user.whatsapp ? pausedOf(await store.getPortalConversation(user.whatsapp).catch(() => null)) : [];
   // corrida M: las encuestas respondidas desde ayer (si falla, el resumen sale igual sin ellas)
   const encuestas = await surveyNoticeItems(store, user, new Date(now.getTime() - 24 * 3600_000)).catch(() => []);
-  const day: UserDay = { citas, vencidas: sel.acciones.filter((a) => a.vencida), deHoy: sel.acciones.filter((a) => !a.vencida), followUps, names, paused, encuestas };
+  const day: UserDay = { citas, vencidas: sel.acciones.filter((a) => a.vencida), deHoy: sel.acciones.filter((a) => !a.vencida), followUps, names, paused, encuestas, agenda };
   opts.cache?.set(user.id, day);
   return day;
 }
@@ -86,6 +97,8 @@ const firstName = (nombre: string) => nombre.trim().split(/\s+/)[0] || nombre;
 function teamLine(u: PortalUser, d: UserDay): string {
   if (isEmpty(d)) return `• ${u.nombre}: sin pendientes`;
   const parts = [plural(d.citas.length, "cita", "citas"), plural(d.vencidas.length, "vencida", "vencidas"), plural(d.followUps.length, "seguimiento", "seguimientos")];
+  const contactos = d.agenda ? agendaHoyCount(d.agenda) : 0;
+  if (contactos) parts.push(plural(contactos, "tarea en la Agenda", "tareas en la Agenda"));
   return `• ${u.nombre}: ${parts.join(" · ")}`;
 }
 
@@ -94,6 +107,7 @@ export async function buildDailyDigest(store: PortalStore, user: PortalUser, now
   const d = await userDay(store, user, now, opts);
   const name = (id: number) => shortName(d.names.get(id) ?? `empresa ${id}`);
   const out: string[] = [];
+  if (d.agenda) out.push(...agendaHoyLines(d.agenda, new Set(d.citas.map((a) => a.id)), { atrasadasHint: " — escríbeme *pendientes* para verlas." }));
   if (d.citas.length) {
     out.push("", "*Citas de hoy*");
     out.push(...capped(d.citas, (a) => `• ${formatLimaTime(a.startsAt)} ${name(a.companyId)}${a.lugar ? ` — ${a.lugar}` : ""}${a.conTecnico ? " (con técnico)" : ""}`));
@@ -139,6 +153,6 @@ export async function buildDailyDigest(store: PortalStore, user: PortalUser, now
   }
   if (!out.length) return null;
 
-  const text = [`☀️ *Buenos días, ${firstName(user.nombre)}* · ${formatLimaDay(now)}`, ...out, "", `Detalle: ${portalBaseUrl(opts.env ?? process.env)}/portal/hoy`].join("\n");
+  const text = [`☀️ *Buenos días, ${firstName(user.nombre)}* · ${formatLimaDay(now)}`, ...out, "", `Detalle: ${portalBaseUrl(opts.env ?? process.env)}/portal/agenda`].join("\n");
   return { text, followUps: d.followUps, counts: { citas: d.citas.length, vencidas: d.vencidas.length, deHoy: d.deHoy.length, seguimientos: d.followUps.length } };
 }

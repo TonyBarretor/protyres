@@ -58,6 +58,8 @@ import { fold } from "../../tyre/brands";
 import { parsePortalCommand } from "./router";
 import { clearPending, rememberCompany, setPending, type ReportDraftStep } from "./state";
 import { markMatchVisitsReported, matchReportData, pendingMatchVisits } from "../match/schedule";
+import { activityTipoDe, cerrarDelReporte, ofrecerSiguiente, pedirMotivoPerdida, planCierre } from "./agenda-cierre";
+import { canalDeReporte } from "./agenda-text";
 
 export const VOICE_OFF = "La voz aún no está activa. Escríbeme el reporte en texto, por favor.";
 export const VOICE_FAILED = "No pude transcribir tu nota de voz. Escríbeme el reporte en texto, por favor.";
@@ -380,6 +382,9 @@ export async function interpretReport(ctx: PortalContext, rawText: string, opts:
   let draft = makeDraft(res.report, { companies: ectx.companies, canal, texto: res.text, messageAt: opts.occurredAt, via: res.via });
   // con reglas la confianza siempre es baja: si el tipo se reconoció ("visité", "llamé") no se pregunta
   if ((res.via === "rules" && !res.report.faltantes.includes("tipo")) || res.tipoSeguro) draft.answered = draft.answered.includes("tipo") ? draft.answered : [...draft.answered, "tipo"];
+  // corrida M: "le escribí por WhatsApp…", "le mandé un correo…": es un contacto (nota con canal), no se pregunta el tipo
+  const canalTxt = canalDeReporte(res.text, draft.tipo);
+  if ((canalTxt === "whatsapp" || canalTxt === "correo") && !draft.answered.includes("tipo")) draft.answered = [...draft.answered, "tipo"];
   draft = await resolveFromPadron(ctx.store, draft, res.text, ectx.companies);
   // corrida P: el reporte también alimenta el sondeo (se propone en la misma confirmación)
   const propuestas = sondeoDelReporte(res.text, res.report.sondeo, ectx.sondeo ?? [], true);
@@ -473,13 +478,6 @@ async function saveFull(ctx: PortalContext, draft: ReportDraft, company: Company
     lines.push(`• Etapa: ${stageLabel(opp.etapa)} (sin cambio)`);
   }
   if (rec.opportunityPatch) await store.updateOpportunity(rec.opportunityPatch.opportunityId, rec.opportunityPatch.patch);
-  // corrida M: la próxima acción dicha en el reporte queda como paso tipado (tipo inferido del texto; el texto de la
-  // oportunidad queda tal cual). Si falla, el reporte se guarda igual.
-  if (draft.proximaAccion?.texto) {
-    const at = rec.opportunityPatch?.patch.proximaAccionAt ?? rec.newOpportunity?.proximaAccionAt ?? null;
-    const sched = await scheduleFromText(store, { companyId: company.id, opportunityId: oppId, user, texto: draft.proximaAccion.texto, dueAt: at, origen: "bot", now, canal: draft.canal === "voz" ? "voz" : "whatsapp" });
-    if (sched.error) ctx.log(`portal: no pude guardar la próxima acción tipada de ${company.id}: ${sched.error}`);
-  }
   // corrida P: el lugar (propuesto como centro de compra), la visita a la oficina, la persona con su papel y el sondeo
   const centro = await saveCentro(ctx, draft, company, rec.activity.occurredAt);
   lines.push(...centro.lines);
@@ -488,10 +486,27 @@ async function saveFull(ctx: PortalContext, draft: ReportDraft, company: Company
   // corrida K: la visita agendada desde Match Venta queda reportada y la actividad conserva el producto que la originó
   const matchVisits = draft.tipo === "visita" ? await pendingMatchVisits(store, company.id, user.id, activity.occurredAt).catch(() => []) : [];
   const matchData = matchReportData(matchVisits);
-  const saved = await store.addActivity({ ...activity, opportunityId: oppId, ...(matchData ? { data: { ...(activity.data ?? {}), ...matchData } } : {}) });
+  // corrida M: el contacto que cuenta el reporte cierra su tarea de la Agenda (el paso pendiente del mismo canal o una
+  // tarea nueva cerrada en el acto); la actividad del reporte es la del contacto (bot/agenda-cierre.ts)
+  const plan = await planCierre(store, { company, opportunityId: oppId, user, text: draft.texto, tipoReporte: draft.tipo, at: activity.occurredAt, now }).catch((err: Error) => {
+    ctx.log(`portal: no pude preparar el cierre de la tarea de ${company.id}: ${err.message}`);
+    return null;
+  });
+  const actData = { ...(activity.data ?? {}), ...(matchData ?? {}), ...(plan?.data ?? {}) };
+  const saved = await store.addActivity({ ...activity, ...(plan ? { tipo: activityTipoDe(plan, activity.tipo) } : {}), opportunityId: oppId, ...(Object.keys(actData).length ? { data: actData } : {}) });
   if (matchVisits.length) {
     await markMatchVisitsReported(store, matchVisits, saved.id, now).catch(() => undefined);
     for (const v of matchVisits) lines.push(`• Visita de Match Venta: ${v.motivo ?? v.productCode}`);
+  }
+  const cierre = plan ? await cerrarDelReporte(ctx, plan, saved, { proximaDicha: !!draft.proximaAccion?.texto, voz: draft.canal === "voz" }) : null;
+  if (cierre) lines.push(...cierre.lines);
+  // corrida M: la próxima acción dicha en el reporte queda como paso tipado (tipo inferido del texto; el texto de la
+  // oportunidad queda tal cual). Después del cierre: si no, reemplazaría al paso que este reporte cumple. Si falla, el
+  // reporte se guarda igual.
+  if (draft.proximaAccion?.texto) {
+    const at = rec.opportunityPatch?.patch.proximaAccionAt ?? rec.newOpportunity?.proximaAccionAt ?? null;
+    const sched = await scheduleFromText(store, { companyId: company.id, opportunityId: oppId, user, texto: draft.proximaAccion.texto, dueAt: at, origen: "bot", now, canal: draft.canal === "voz" ? "voz" : "whatsapp" });
+    if (sched.error) ctx.log(`portal: no pude guardar la próxima acción tipada de ${company.id}: ${sched.error}`);
   }
   // corrida P: la persona dicha se guarda sin repetir (mismo celular o nombre = la misma: se actualiza; si solo se parece, se
   // pregunta "¿Es la misma persona?" después del resumen). Quien ve las llantas queda en el lugar de las unidades.
@@ -524,8 +539,14 @@ async function saveFull(ctx: PortalContext, draft: ReportDraft, company: Company
   const tipo = draft.tipo === "visita" ? "visita" : draft.tipo === "llamada" ? "llamada" : "nota";
   // una visita completa el paso 4 del proceso (línea de avance); una llamada o nota no completa ningún paso
   const progress = draft.tipo === "visita" ? await companyProgressLine(store, company, 4) : "";
-  await ctx.reply(`✔ Guardado: ${tipo} — *${displayName(company.razonSocial)}* (${formatLimaDateTime(activity.occurredAt)}).${lines.length ? `\n${lines.join("\n")}` : ""}${progress ? `\n${progress}` : ""}`);
+  // con la pregunta de la persona primero, el siguiente paso propuesto va como línea (se agenda diciéndolo)
+  if (dudaPersona && cierre?.ofrecer && cierre.result?.ok && cierre.result.propuesta.kind === "paso") lines.push(`• Siguiente sugerido: ${cierre.result.propuesta.texto} (dímelo para agendarlo: _llamar a ${shortName(company.razonSocial)} mañana_)`);
+  const tipoTxt = plan?.canal === "whatsapp" ? "WhatsApp" : plan?.canal === "correo" ? "correo" : tipo;
+  await ctx.reply(`✔ Guardado: ${tipoTxt} — *${displayName(company.razonSocial)}* (${formatLimaDateTime(activity.occurredAt)}).${lines.length ? `\n${lines.join("\n")}` : ""}${progress ? `\n${progress}` : ""}`);
   if (dudaPersona) await preguntarMismaPersona(ctx, company.id, dudaPersona.input, dudaPersona.candidato, draft.canal === "voz");
+  // corrida M: qué sigue (con botones) o el motivo de "sin interés"; la duda de la persona va primero (es una sola pregunta a la vez)
+  else if (cierre?.pedirMotivo) await pedirMotivoPerdida(ctx, company, cierre.pedirMotivo.opportunityId);
+  else if (cierre?.ofrecer && cierre.result?.ok) await ofrecerSiguiente(ctx, company, cierre.result);
 }
 
 /**

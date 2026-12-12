@@ -11,6 +11,15 @@
  * La empresa es lo que va antes de la fecha (varias coincidencias -> lista y la cita sigue al elegir). Sin hora -> la pide.
  * Texto de más tras el nombre ("cita zbuss para revisar llantas el viernes 10am") se ignora y se dice en una línea; sin
  * día -> lo pregunta (paso cita_fecha); sin empresa -> la pregunta (paso cita_empresa).
+ *
+ * Corrida M (punto 8): la visita que no se hizo y reprogramar, por texto o por voz, por este mismo comando y su paso de
+ * reprogramación: "no fui a Prisma, reprográmala para el viernes a las 10", "reprogramar visita de Prisma al lunes", "la
+ * visita de Prisma no se hizo, el cliente canceló" (comando `cita_cambio`, también `cita no fui …` / `cita reprogramar …`).
+ * Usa noFui / reprogramarVisita de la Agenda (agenda/reschedule.ts): la cita vieja queda en el historial como no realizada
+ * o reprogramada (no se mueve ni se borra), se crea la nueva con su invitación (calendarHookFor: cancelación de la vieja e
+ * invitación de la nueva) y la etapa no retrocede. Falta el motivo -> lo pregunta con un toque; falta la fecha -> "no fui"
+ * queda registrado y ofrece reprogramar; varias visitas abiertas de la empresa -> pregunta cuál. Las respuestas a todas
+ * las preguntas de `cita` aceptan nota de voz.
  */
 import { canEditCompany } from "../../auth/permissions";
 import { loadPortalConfig, type PortalTechLeadConfig } from "../../config";
@@ -26,9 +35,13 @@ import { calendarEmailStatus, calendarMailerConfigured, parseFromAddress, sendCa
 import { buildIcs, ICS_MIME, type IcsEvent, type IcsPerson } from "../ics";
 import { askAgain } from "../pause";
 import { companyProgressLine } from "../progress";
-import { registerCompanyAction, registerPausable, registerPendingHandler, registerPortalCommand, replyButtons, type PortalContext } from "../registry";
+import { registerCompanyAction, registerPausable, registerPendingHandler, registerPortalCommand, replyButtons, replyList, type PortalContext } from "../registry";
 import { clearPending, setPending, type PendingStep } from "../state";
-import { limaDateKey, limaStartOfDay } from "../../ui/time";
+import { addDays, limaDateKey, limaStartOfDay } from "../../ui/time";
+import { noFui, reprogramarVisita } from "../../agenda/reschedule";
+import { agendaConfig } from "../../agenda/settings";
+import { motivoLabel } from "../../agenda/config";
+import { motivoNoFuiDe, parseCambioVisita, type CambioVisita } from "../agenda-text";
 
 export const CITA_USAGE = "Escríbelo así: *cita ZBUSS martes 10am en su base de Ate* (añade *con danyer* si va el Ing. Danyer).";
 export const NO_TECH_NUMBER = "No tengo el número del Ing. Danyer; avísale tú o pide a Tony que lo configure.";
@@ -448,6 +461,14 @@ export interface CitaReprogramarStep extends PendingStep {
   asked?: boolean;
   /** Dio el día sin hora: ISO de la medianoche (Lima) de ese día. */
   day?: string;
+  /**
+   * Corrida M: qué hace la nueva fecha. Sin modo, mueve la misma cita (cita duplicada, como antes). "reprogramar": la
+   * vieja queda reprogramada y se crea otra (reprogramarVisita). "nofui": la vieja queda no realizada con `motivo` y se crea
+   * otra (noFui con nueva fecha; *Dejarla así* la deja no realizada sin otra). "nueva": el "no fui" ya quedó registrado y
+   * se agenda una visita nueva (mismo lugar y técnico).
+   */
+  modo?: "reprogramar" | "nofui" | "nueva";
+  motivo?: string | null;
 }
 
 export const RESCHEDULE_BUTTONS = [
@@ -504,18 +525,22 @@ async function rescheduleCita(ctx: PortalContext, company: Company, appt: Appoin
   await sendCitaIcs(ctx, company, moved, contacts, sequence);
 }
 
-const reprogramarHandler: Parameters<typeof registerPendingHandler>[1] = async (ctx, step, text) => {
+const reprogramarHandler: Parameters<typeof registerPendingHandler>[1] = async (ctx, step, raw) => {
   const s = step as CitaReprogramarStep;
-  const t = text.trim();
+  const heardText = await citaAnswer(ctx, raw);
+  if (heardText === null) return true;
+  const t = heardText.trim().replace(/[.!]+$/, "");
   const [company, appt] = await Promise.all([ctx.store.getCompany(s.companyId), ctx.store.getAppointment(s.appointmentId)]);
-  if (!company || !appt || appt.estado !== "programada") {
+  if (!company || !appt || (s.modo !== "nueva" && appt.estado !== "programada")) {
     await clearPending(ctx.store, ctx.from);
     await ctx.reply("Esa cita ya no está programada; no la cambié.");
     return true;
   }
-  if (KEEP_WORD.test(t)) {
+  if (KEEP_WORD.test(t) || (s.modo && /^(?:sin\s+(?:nueva\s+)?fecha|no\s+la\s+reprogramo|despu[eé]s\s+veo|luego\s+veo)$/i.test(t))) {
     await clearPending(ctx.store, ctx.from);
-    await ctx.reply(`Listo. Queda la cita con *${company.razonSocial}* el *${formatCitaDate(appt.startsAt)}*.`);
+    if (s.modo === "nofui") await applyNoFui(ctx, company, appt, s.motivo ?? "otro", null);
+    else if (s.modo === "nueva") await ctx.reply(`Listo. *${shortName(company.razonSocial)}* queda sin nueva visita: aparece en *sin paso* hasta que le agendes algo.`);
+    else await ctx.reply(`Listo. Queda la cita con *${company.razonSocial}* el *${formatCitaDate(appt.startsAt)}*.`);
     return true;
   }
   if (RESCHEDULE_WORD.test(t)) {
@@ -534,7 +559,8 @@ const reprogramarHandler: Parameters<typeof registerPendingHandler>[1] = async (
   // solo una fecha (con relleno corto: "mejor el jueves 4pm", "para el 19/11 a las 9"): un reporte o una cotización que
   // menciona un día ("quedamos en mandarle la cotización el jueves") no es la respuesta
   const dm0 = parseSpanishDateTime(t, ctx.now);
-  const dm = dm0 && RESCHEDULE_FILLER.test(dm0.rest) ? dm0 : null;
+  // con el día ya dado, una hora sola ("10am") es la hora de ese día, no de hoy
+  const dm = dm0 && RESCHEDULE_FILLER.test(dm0.rest) && !(s.day && dm0.timeOnly) ? dm0 : null;
   if (dm) {
     date = dm.date;
     allDay = !!dm.allDay;
@@ -563,11 +589,20 @@ const reprogramarHandler: Parameters<typeof registerPendingHandler>[1] = async (
     return true;
   }
   await clearPending(ctx.store, ctx.from);
+  if (s.modo === "nofui") {
+    await applyNoFui(ctx, company, appt, s.motivo ?? "otro", date);
+    return true;
+  }
+  if (s.modo === "nueva") {
+    await newVisitAfterNoFui(ctx, company, appt, date);
+    return true;
+  }
   if (date.getTime() === appt.startsAt.getTime()) {
     await ctx.reply(`La cita con *${company.razonSocial}* ya es el *${formatCitaDate(date)}*; no cambié nada.`);
     return true;
   }
-  await rescheduleCita(ctx, company, appt, date);
+  if (s.modo === "reprogramar") await applyReprogramar(ctx, company, appt, date);
+  else await rescheduleCita(ctx, company, appt, date);
   return true;
 };
 registerPendingHandler("cita_reprogramar", reprogramarHandler);
@@ -577,12 +612,262 @@ registerPausable("cita_reprogramar_fecha", {
   async describe(ctx, step) {
     const s = step as CitaReprogramarStep;
     const c = await citaCompany(ctx, s.companyId);
-    return { companyId: s.companyId, label: `reprogramar la cita con ${c ? shortName(c.razonSocial) : "la empresa"}`, missing: "falta el nuevo día y hora" };
+    const what = s.modo === "nueva" ? "nueva visita a" : "reprogramar la cita con";
+    return { companyId: s.companyId, label: `${what} ${c ? shortName(c.razonSocial) : "la empresa"}`, missing: s.day ? "falta la hora" : "falta el nuevo día y hora" };
   },
   async resume(ctx, step, prefix) {
     const c = await citaCompany(ctx, (step as CitaReprogramarStep).companyId);
     if (!c) return void (await ctx.reply("Esa empresa ya no está en el padrón."));
     await askAgain(ctx, step, prefix, rescheduleQuestion(c));
+  },
+});
+
+// ── corrida M: la visita que no se hizo, y reprogramar (noFui / reprogramarVisita) ──
+
+/**
+ * La voz en las respuestas de `cita` y la normalización de lo dictado ("a las diez" -> "a las 10"): las engancha
+ * commands/agenda.ts (setCitaVoiceHooks). Así este módulo, que también importan el cron diario y otras entradas públicas
+ * (isWindowError), no arrastra Deepgram ni el modelo (auth/public-entries.test.ts).
+ */
+export interface CitaVoiceHooks {
+  /** La transcripción normalizada de la nota de voz del mensaje; null = ya se respondió el error. */
+  answer(ctx: PortalContext): Promise<string | null>;
+  normalize(text: string): string;
+}
+let voiceHooks: CitaVoiceHooks | null = null;
+
+export function setCitaVoiceHooks(hooks: CitaVoiceHooks | null): void {
+  voiceHooks = hooks;
+}
+
+/** Respuesta escrita o dictada (la transcripción con los números en cifras). null = ya se respondió el error de la voz. */
+async function citaAnswer(ctx: PortalContext, text: string): Promise<string | null> {
+  if (ctx.msg.type === "audio" && ctx.msg.media && voiceHooks) return voiceHooks.answer(ctx);
+  return text;
+}
+
+const normalizeSpoken = (text: string) => (voiceHooks ? voiceHooks.normalize(text) : text);
+
+export const CAMBIO_USAGE = "Dímelo así (escrito o por voz): *no fui a ZBUSS, el cliente canceló*, *no fui a ZBUSS, reprográmala para el viernes a las 10* o *reprogramar visita de ZBUSS al lunes 10am*.";
+
+/** Lo de la frase que sigue al elegir la empresa (y la visita). */
+interface CambioArgs {
+  modo: CambioVisita["modo"];
+  /** ISO; con allDay, la medianoche de Lima. */
+  fecha: string | null;
+  allDay: boolean;
+  /** Id de motivosNoFui (o null: se pregunta). */
+  motivo: string | null;
+}
+
+const cambioName = (c: Company) => shortName(c.razonSocial);
+
+/** Paso: elegir entre varias visitas abiertas de la empresa (`ids` en el orden mostrado). */
+interface CitaCualStep extends PendingStep {
+  kind: "cita_cual";
+  companyId: number;
+  ids: number[];
+  args: CambioArgs;
+}
+
+/** Paso: falta el motivo del "no fui". */
+interface CitaNoFuiMotivoStep extends PendingStep {
+  kind: "cita_nofui_motivo";
+  companyId: number;
+  appointmentId: number;
+  args: CambioArgs;
+}
+
+/** La frase completa ("no fui a Prisma, el cliente canceló"; `cita no fui …`, `cita reprogramar …`). */
+export async function cambioVisita(ctx: PortalContext, raw: string): Promise<void> {
+  const p = parseCambioVisita(normalizeSpoken(raw), ctx.now);
+  if (!p) {
+    await ctx.reply(CAMBIO_USAGE);
+    return;
+  }
+  const cfg = agendaConfig();
+  const args: CambioArgs = { modo: p.modo, fecha: p.fecha ? p.fecha.date.toISOString() : null, allDay: !!p.fecha?.allDay, motivo: p.motivoTexto ? motivoNoFuiDe(p.motivoTexto, cfg.motivosNoFui) : null };
+  if (p.fecha && isPast(p.fecha.date, p.fecha.allDay, ctx.now)) {
+    await ctx.reply(pastReply(p.fecha.date, p.fecha.allDay));
+    return;
+  }
+  const split = await splitCompany(ctx.store, p.resto);
+  const company = await resolveCompany(ctx, split?.query ?? p.resto, "cita_cambio", args as unknown as Record<string, unknown>, { preferOwn: true });
+  if (company) await cambioConEmpresa(ctx, company, args);
+}
+
+async function cambioConEmpresa(ctx: PortalContext, company: Company, args: CambioArgs): Promise<void> {
+  if (!canEditCompany(ctx.user, company)) {
+    await ctx.reply(notYours(company));
+    return;
+  }
+  const rows = (await ctx.store.listAppointments({ companyId: company.id, estado: "programada" })).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  // "no fui": la visita que ya pasó o es de hoy (si no hay, cualquiera abierta)
+  const endToday = addDays(limaStartOfDay(ctx.now), 1).getTime();
+  const pasadas = rows.filter((r) => r.startsAt.getTime() < endToday);
+  const open = args.modo === "nofui" && pasadas.length ? pasadas : rows;
+  if (!open.length) {
+    await ctx.reply(`No encuentro una visita programada con *${cambioName(company)}*. Para agendar una: *cita ${cambioName(company)} viernes 10am*.`);
+    return;
+  }
+  if (open.length > 1) {
+    const shown = open.slice(0, 10);
+    const step: Omit<CitaCualStep, "createdAt"> = { kind: "cita_cual", companyId: company.id, ids: shown.map((r) => r.id), args };
+    await setPending(ctx.store, ctx.from, step, ctx.now);
+    const body = `*${cambioName(company)}* tiene ${open.length} visitas abiertas. ¿Cuál?\n${shown.map((r, i) => `*${i + 1}.* ${formatCitaDate(r.startsAt)}${r.lugar ? ` — ${r.lugar}` : ""}`).join("\n")}`;
+    const rowsList = shown.map((r, i) => ({ id: String(i + 1), title: formatCitaDate(r.startsAt).slice(0, 24), ...(r.lugar ? { description: r.lugar.slice(0, 72) } : {}) }));
+    await replyList(ctx, body, "Elegir visita", rowsList, { fallback: body });
+    return;
+  }
+  await aplicarCambio(ctx, company, open[0], args);
+}
+
+async function aplicarCambio(ctx: PortalContext, company: Company, appt: Appointment, args: CambioArgs): Promise<void> {
+  const date = args.fecha ? new Date(args.fecha) : null;
+  if (args.modo === "nofui" && !args.motivo) {
+    const step: Omit<CitaNoFuiMotivoStep, "createdAt"> = { kind: "cita_nofui_motivo", companyId: company.id, appointmentId: appt.id, args };
+    await setPending(ctx.store, ctx.from, step, ctx.now);
+    const cfg = agendaConfig();
+    const body = `¿Qué pasó con la visita a *${cambioName(company)}* del ${formatCitaDate(appt.startsAt)}?\n${cfg.motivosNoFui.map((m, i) => `*${i + 1}.* ${m.etiqueta}`).join("\n")}`;
+    await replyList(ctx, body, "Motivo", cfg.motivosNoFui.map((m, i) => ({ id: String(i + 1), title: m.etiqueta.slice(0, 24) })), { fallback: body });
+    return;
+  }
+  const askDate = async (day: Date | null) => {
+    const step: Omit<CitaReprogramarStep, "createdAt"> = { kind: "cita_reprogramar_fecha", appointmentId: appt.id, companyId: company.id, asked: true, modo: args.modo, motivo: args.motivo, ...(day ? { day: day.toISOString() } : {}) };
+    await setPending(ctx.store, ctx.from, step, ctx.now);
+    await ctx.reply(day ? hourQuestion(company, day) : rescheduleQuestion(company));
+  };
+  if (args.modo === "reprogramar") {
+    if (!date) return askDate(null);
+    if (args.allDay) return askDate(date);
+    const clash = await findDuplicateCita(ctx.store, company.id, date, appt.id);
+    if (clash) {
+      await ctx.reply(`📅 Ya existe una cita con *${company.razonSocial}* el *${formatCitaDate(clash.startsAt)}*. Elige otro día u hora (o *cancelar*).`);
+      return askDate(null);
+    }
+    await applyReprogramar(ctx, company, appt, date);
+    return;
+  }
+  // no fui: con el día sin hora, se pide la hora (y entonces queda registrado con la nueva visita)
+  if (date && args.allDay) return askDate(date);
+  await applyNoFui(ctx, company, appt, args.motivo!, date);
+}
+
+/** Envía el .ics de respaldo de la nueva cita (la invitación por correo ya la mandó calendarHookFor). */
+async function sendNewIcs(ctx: PortalContext, company: Company, appt: Appointment | null): Promise<void> {
+  if (!appt) return;
+  await sendCitaIcs(ctx, company, appt, await ctx.store.listContacts(company.id)).catch((err: Error) => ctx.log(`portal: no pude mandar el .ics de la cita ${appt.id}: ${err.message}`));
+}
+
+async function applyReprogramar(ctx: PortalContext, company: Company, appt: Appointment, date: Date): Promise<void> {
+  const r = await reprogramarVisita(ctx.store, { appointmentId: appt.id, user: ctx.user, dueAt: date, conHora: true, now: ctx.now, canal: ctx.msg.type === "audio" ? "voz" : "whatsapp", calendar: calendarHookFor(ctx) });
+  if (!r.ok) {
+    await ctx.reply(r.text);
+    return;
+  }
+  const lines = [
+    `🔁 Reprogramé la visita a *${company.razonSocial}*: del ${formatCitaDate(appt.startsAt)} al *${formatCitaDate(date)}*${appt.lugar ? ` en ${appt.lugar}` : ""}.`,
+    "La anterior queda en el historial como reprogramada.",
+    ...r.calendarLines,
+  ];
+  await ctx.reply(lines.join("\n"));
+  await sendNewIcs(ctx, company, r.appointment);
+}
+
+async function applyNoFui(ctx: PortalContext, company: Company, appt: Appointment, motivo: string, date: Date | null): Promise<void> {
+  const cfg = agendaConfig();
+  const r = await noFui(ctx.store, { appointmentId: appt.id, user: ctx.user, motivo, nuevaFecha: date ? { dueAt: date, conHora: true } : null, now: ctx.now, canal: ctx.msg.type === "audio" ? "voz" : "whatsapp", calendar: calendarHookFor(ctx) });
+  if (!r.ok) {
+    await ctx.reply(r.text);
+    return;
+  }
+  const head = `✔ Visita a *${company.razonSocial}* del ${formatCitaDate(appt.startsAt)}: *no realizada* (${motivoLabel(cfg.motivosNoFui, motivo)}). Queda en el historial.`;
+  if (date) {
+    await ctx.reply([head, `📅 Nueva visita: *${formatCitaDate(date)}*${appt.lugar ? ` en ${appt.lugar}` : ""}.`, ...r.calendarLines].join("\n"));
+    await sendNewIcs(ctx, company, r.appointment);
+    return;
+  }
+  // sin nueva fecha: se ofrece reprogramar en el acto (el "no fui" ya quedó)
+  const step: Omit<CitaReprogramarStep, "createdAt"> = { kind: "cita_reprogramar", appointmentId: appt.id, companyId: company.id, modo: "nueva", motivo };
+  await setPending(ctx.store, ctx.from, step, ctx.now);
+  const body = [head, ...r.calendarLines, "¿La reprogramo? Dime el nuevo día y hora, o elige."].join("\n");
+  await replyButtons(ctx, body, RESCHEDULE_BUTTONS);
+}
+
+/** Tras un "no fui" sin fecha: la visita nueva (mismo lugar y técnico; su visita de Match Venta si la tenía). */
+async function newVisitAfterNoFui(ctx: PortalContext, company: Company, old: Appointment, date: Date): Promise<void> {
+  const appt = await createCita(ctx, company, { date, lugar: old.lugar, conTecnico: old.conTecnico });
+  if (appt.id === old.id || appt.startsAt.getTime() !== date.getTime()) return;
+  const [mv] = await ctx.store.listMatchVisits({ appointmentIds: [old.id] }).catch(() => []);
+  if (mv && !(await ctx.store.listMatchVisits({ appointmentIds: [appt.id] }).catch(() => [])).length) {
+    await ctx.store.addMatchVisit({ appointmentId: appt.id, companyId: mv.companyId, userId: mv.userId, productCode: mv.productCode, motivo: mv.motivo }).catch(() => undefined);
+  }
+}
+
+registerPortalCommand("cita_cambio", cambioVisita);
+registerCompanyAction("cita_cambio", (ctx, company, args) => cambioConEmpresa(ctx, company, args as unknown as CambioArgs));
+
+registerPendingHandler("cita_cual", async (ctx, step, raw) => {
+  const s = step as CitaCualStep;
+  const text = await citaAnswer(ctx, raw);
+  if (text === null) return true;
+  const m = /^(?:(?:la|el|opci[oó]n|nro|n[uú]mero|visita)\s*)?(\d{1,2})[.!]?$/i.exec(text.trim());
+  let id: number | null = m ? (s.ids[parseInt(m[1], 10) - 1] ?? null) : null;
+  if (!id) {
+    // o la fecha de la visita ("la del jueves"): el día de semana más reciente o el próximo
+    const appts = (await Promise.all(s.ids.map((i) => ctx.store.getAppointment(i)))).filter((a): a is Appointment => !!a);
+    const days = [parseSpanishDateTime(text, ctx.now), parseSpanishDateTime(text, addDays(ctx.now, -7))].filter((d): d is NonNullable<typeof d> => !!d).map((d) => limaDateKey(d.date));
+    const hit = appts.filter((a) => days.includes(limaDateKey(a.startsAt)));
+    if (hit.length === 1) id = hit[0].id;
+  }
+  if (!id) return false;
+  const [company, appt] = await Promise.all([ctx.store.getCompany(s.companyId), ctx.store.getAppointment(id)]);
+  await clearPending(ctx.store, ctx.from);
+  if (!company || !appt || appt.estado !== "programada") {
+    await ctx.reply("Esa visita ya no está programada; no la cambié.");
+    return true;
+  }
+  await aplicarCambio(ctx, company, appt, s.args);
+  return true;
+});
+
+registerPendingHandler("cita_nofui_motivo", async (ctx, step, raw) => {
+  const s = step as CitaNoFuiMotivoStep;
+  const text = await citaAnswer(ctx, raw);
+  if (text === null) return true;
+  const motivo = motivoNoFuiDe(text, agendaConfig().motivosNoFui);
+  if (!motivo) return false;
+  const [company, appt] = await Promise.all([ctx.store.getCompany(s.companyId), ctx.store.getAppointment(s.appointmentId)]);
+  await clearPending(ctx.store, ctx.from);
+  if (!company || !appt || appt.estado !== "programada") {
+    await ctx.reply("Esa visita ya no está programada; no la cambié.");
+    return true;
+  }
+  await aplicarCambio(ctx, company, appt, { ...s.args, motivo });
+  return true;
+});
+
+registerPausable("cita_cual", {
+  async describe(ctx, step) {
+    const s = step as CitaCualStep;
+    const c = await citaCompany(ctx, s.companyId);
+    return { companyId: s.companyId, label: `${s.args.modo === "nofui" ? "visita no realizada" : "reprogramar la visita"} de ${c ? shortName(c.razonSocial) : "la empresa"}`, missing: `falta elegir entre ${s.ids.length} visitas` };
+  },
+  async resume(ctx, step, prefix) {
+    const s = step as CitaCualStep;
+    const appts = (await Promise.all(s.ids.map((i) => ctx.store.getAppointment(i)))).filter((a): a is Appointment => !!a);
+    await askAgain(ctx, step, prefix, `¿Cuál visita? ${appts.map((a, i) => `*${i + 1}.* ${formatCitaDate(a.startsAt)}`).join(" · ")}`);
+  },
+});
+
+registerPausable("cita_nofui_motivo", {
+  async describe(ctx, step) {
+    const s = step as CitaNoFuiMotivoStep;
+    const c = await citaCompany(ctx, s.companyId);
+    return { companyId: s.companyId, label: `visita no realizada de ${c ? shortName(c.razonSocial) : "la empresa"}`, missing: "falta el motivo" };
+  },
+  async resume(ctx, step, prefix) {
+    await askAgain(ctx, step, prefix, `¿Qué pasó? ${agendaConfig().motivosNoFui.map((m, i) => `*${i + 1}.* ${m.etiqueta}`).join(" · ")}`);
   },
 });
 
@@ -745,6 +1030,12 @@ registerCompanyAction("cita", (ctx, company, args) => continueCita(ctx, company,
 registerCompanyAction("cita_sin_fecha", (ctx, company, args) => askCitaDate(ctx, company, args as unknown as { lugar: string | null; conTecnico: boolean }));
 
 registerPortalCommand("cita", async (ctx, args) => {
+  // corrida M: `cita no fui zbuss, el cliente canceló` / `cita reprogramar zbuss lunes 10am`
+  const cambio = /^(no\s+fui|reprogramar|reprograma|mover)\s+(?:(?:la\s+)?(?:cita|visita)\s+)?(?:(?:a|al|de|del|con)\s+)?(\S.*)$/i.exec(args.trim());
+  if (cambio) {
+    await cambioVisita(ctx, /^no/i.test(cambio[1]) ? `no fui a ${cambio[2]}` : `reprogramar visita de ${cambio[2]}`);
+    return;
+  }
   const cancel = CANCEL_RE.exec(args.trim());
   if (cancel) {
     await cancelCitaCommand(ctx, cancel[1] ?? "");
@@ -794,8 +1085,10 @@ registerPortalCommand("cita", async (ctx, args) => {
 });
 
 /** Respuesta a "¿qué día y a qué hora?": un día (con o sin hora). Otro texto no es respuesta. */
-registerPendingHandler("cita_fecha", async (ctx, step, text) => {
+registerPendingHandler("cita_fecha", async (ctx, step, raw) => {
   const s = step as CitaFechaStep;
+  const text = await citaAnswer(ctx, raw);
+  if (text === null) return true;
   const dm = parseSpanishDateTime(text, ctx.now);
   if (!dm) return false;
   const allDay = !!dm.allDay;
@@ -815,9 +1108,11 @@ registerPendingHandler("cita_fecha", async (ctx, step, text) => {
 });
 
 /** Respuesta a "¿con qué empresa?": nombre o RUC (con texto de más). Si no nombra una empresa, no es respuesta. */
-registerPendingHandler("cita_empresa", async (ctx, step, text) => {
+registerPendingHandler("cita_empresa", async (ctx, step, raw) => {
   const s = step as CitaEmpresaStep;
-  const split = await splitCompany(ctx.store, text);
+  const text = await citaAnswer(ctx, raw);
+  if (text === null) return true;
+  const split = await splitCompany(ctx.store, text.replace(/[.!?]+$/, ""));
   if (!split) return false;
   const note = unusedNote(split.rest);
   const a: CitaArgs = { ...s.args, ...(note ? { note } : {}) };
@@ -827,8 +1122,10 @@ registerPendingHandler("cita_empresa", async (ctx, step, text) => {
 });
 
 /** Respuesta a "¿a qué hora?": "10", "10am", "a las 3 y media", "15:30". Otro texto no es respuesta. */
-registerPendingHandler("cita_hora", async (ctx, step, text) => {
+registerPendingHandler("cita_hora", async (ctx, step, raw) => {
   const s = step as CitaHoraStep;
+  const text = await citaAnswer(ctx, raw);
+  if (text === null) return true;
   const t = parseTimeOfDay(text);
   if (!t) return false;
   const date = atLimaTime(new Date(s.day), t);

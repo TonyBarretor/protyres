@@ -276,3 +276,47 @@ cancelar
 @espera-texto Quité la prioridad
 @voz Prioridad trescientos quince flama setenta y siete
 @espera-texto es prioridad
+# Corrida M (Agenda) por voz, con la empresa creada arriba (Transportes Ayni, de Frank): programar en una nota o en varias
+# (la que falta la fecha la pregunta y la respuesta va dictada), confirmar dictado, registrar el resultado de un contacto y
+# el siguiente paso, la tarea libre, `pendientes`/`agenda` dictados y la visita que no se hizo y su nueva fecha.
+# Transcripciones inyectadas (@voz): no hay audios reales de estos casos (no hay cómo grabarlos aquí).
+cancelar
+@voz Llamar a Transportes Ayni mañana a las diez.
+@espera-texto *Llamar* a *TRANSPORTES AYNI*
+@voz Sí.
+@espera-texto 🗓️ Llamar a *TRANSPORTES AYNI
+@voz Recuérdame escribirle por WhatsApp a Transportes Ayni.
+@espera-texto ¿Para cuándo
+@voz El viernes.
+@espera-texto Reemplaza: Llamar
+@voz Sí, agéndalo.
+@espera-texto 🗓️ WhatsApp a *TRANSPORTES AYNI
+@voz Correo a Transportes Ayni en tres días.
+@voz No.
+@espera-texto no agendé nada
+@voz Le escribí a Transportes Ayni por WhatsApp y no responde.
+@espera-texto Reporte de
+@voz Sí.
+@espera-texto • WhatsApp: *Sin respuesta*
+@espera-texto ¿Qué sigue con *TRANSPORTES AYNI*?
+@voz Mejor el lunes.
+@espera-texto 🗓️ Llamar a *TRANSPORTES AYNI
+@voz Recuérdame llevar muestras a Transportes Ayni el lunes.
+@espera-texto *Tarea*: llevar muestras a Transportes Ayni
+@voz Sí.
+@espera-texto ✅ Tarea
+@voz Pendientes.
+@voz Mi agenda.
+@espera-texto 📅 *Agenda*
+@voz Visitar a Transportes Ayni el martes a las once.
+@espera-texto 📅 Cita con *TRANSPORTES AYNI
+@voz Reprogramar la visita de Transportes Ayni al miércoles.
+@espera-texto ¿A qué hora
+@voz A las nueve y media.
+@espera-texto 🔁 Reprogramé la visita
+@voz No fui a Transportes Ayni.
+@espera-texto ¿Qué pasó con la visita
+@voz No me recibieron.
+@espera-texto *no realizada* (No me recibieron)
+@voz El jueves a las cuatro de la tarde.
+@espera-texto 📅 Cita con *TRANSPORTES AYNI

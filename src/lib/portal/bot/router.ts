@@ -70,6 +70,7 @@ import { findBrandInText, fold } from "../../tyre/brands";
 import { findTyreSizes } from "../../tyre/spec";
 import { isOffTopic } from "../../guard/off-topic";
 import { VEHICLE_BRAND_RE_SOURCE } from "../vehiculo/marcas";
+import { parseAgendar, parseCambioVisita } from "./agenda-text";
 
 export type Intent = "portal_command" | "portal_flow" | "quote" | "report" | "ambiguous" | "passthrough" | "route_choice";
 
@@ -122,7 +123,7 @@ export interface ClassifyInput {
 
 // ── comandos explícitos del portal ──
 
-export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion" | "encuesta" | "encuestas" | "datos" | "centro" | "lugar" | "decisor" | "sondeo" | "tipo_cliente" | "modelo" | "modelo_grupo";
+export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion" | "encuesta" | "encuestas" | "datos" | "centro" | "lugar" | "decisor" | "sondeo" | "tipo_cliente" | "modelo" | "modelo_grupo" | "agendar" | "pendientes" | "sin_paso" | "cita_cambio";
 
 interface CommandSpec {
   name: PortalCommandName;
@@ -134,6 +135,8 @@ interface CommandSpec {
   allowsSize?: boolean;
   /** Con cantidad ("x4", "8 llantas") es un pedido, no el comando (`match 295/80R22.5 x4`). */
   noQty?: boolean;
+  /** Además de `re`: la forma completa sobre el texto original (corrida M: "llamar a Ancro mañana a las 10"). */
+  match?: (raw: string) => boolean;
 }
 
 /**
@@ -199,6 +202,10 @@ const MODELO_RE = /^(?:el\s+)?modelos?\s+(?!\d{1,2}$)\S.*$/;
  * vehículo (vehiculo/marcas.ts) y "son"/"es"; sin marca ("los camiones de ZBUSS son nuevos") es un reporte.
  */
 const MODELO_GRUPO_RE = new RegExp(`^(?:(?:y\\s+)?todos\\s+)?(?:los|las)\\s+(?:\\S+\\s+)?(?:${VEHICLE_BRAND_RE_SOURCE})(?![a-z0-9])(?:\\s+\\S+){0,8}?\\s+(?:son|es)\\s+\\S+(?:\\s+\\S+){0,3}$`);
+/** Corrida M: `pendientes`, "mis pendientes", "atrasadas", "¿qué tengo pendiente?". */
+const PENDIENTES_RE = /^(?:(?:mis|ver|ver\s+mis|las|lo)\s+)?(?:pendientes|atrasad[oa]s|vencid[oa]s|atrasado)$|^(?:que|cuales)\s+(?:tengo|hay)\s+(?:pendientes?|atrasad[oa]s?)$/;
+/** Corrida M: `sin paso`, "sin próximo paso", "empresas sin paso", "sin próxima acción". */
+const SIN_PASO_RE = /^(?:(?:mis\s+)?(?:empresas|clientes)\s+)?sin\s+(?:(?:proximo\s+)?paso|proxima\s+accion)$/;
 
 const COMMANDS: CommandSpec[] = [
   { name: "portal", re: /^portal$/ },
@@ -206,7 +213,8 @@ const COMMANDS: CommandSpec[] = [
   // reenviado por error)
   { name: "cerrar_portal", re: /^(?:cerrar|cierra|cierrame)\s+(?:(?:la\s+|mi\s+)?sesion\s+(?:del?\s+|en\s+el\s+)?)?portal$/ },
   { name: "ayuda_portal", re: /^(?:ayuda|help|comandos)\s+portal$|^portal\s+(?:ayuda|help|comandos)$/ },
-  { name: "hoy", re: /^hoy$/ },
+  // corrida M: la sección se llama Agenda; `hoy` sigue sirviendo
+  { name: "hoy", re: /^(?:hoy|agenda|mi\s+agenda|ver\s+(?:mi\s+)?agenda|que\s+tengo\s+(?:hoy|para\s+hoy))$/ },
   // corrida J: alta de una empresa que no está en el padrón (con los datos detrás o sin ellos); antes que `empresa`
   { name: "nueva_empresa", re: NUEVA_EMPRESA_RE },
   { name: "empresa", re: /^empresa\s+\S/ },
@@ -252,6 +260,13 @@ const COMMANDS: CommandSpec[] = [
   // corrida M: modelo del vehículo (una placa, la empresa, o todos los de una marca)
   { name: "modelo", re: MODELO_RE, noQty: true },
   { name: "modelo_grupo", re: MODELO_GRUPO_RE, noQty: true },
+  // corrida M (Agenda): lo atrasado, las empresas sin próximo paso, la visita que no se hizo o se reprograma y programar
+  // un contacto o una tarea ("llamar a Ancro mañana a las 10", "recuérdame llevar muestras a Prisma el lunes"). Al final:
+  // los comandos de arriba mandan. Nunca con "@" (el `correo x@y.com` del cotizador)
+  { name: "pendientes", re: PENDIENTES_RE },
+  { name: "sin_paso", re: SIN_PASO_RE },
+  { name: "cita_cambio", re: /^\S/, match: (raw) => parseCambioVisita(raw, new Date()) !== null },
+  { name: "agendar", re: /^\S/, match: (raw) => !raw.includes("@") && parseAgendar(raw, new Date()) !== null },
 ];
 
 /** La palabra del comando en el texto original ("Empresa", "asignarme", "pre-propuesta"...). */
@@ -260,7 +275,7 @@ const RAW_HEAD: Record<PortalCommandName, RegExp> = {
   // la frase entera es el comando: no lleva argumentos
   cerrar_portal: /^[\s\S]*$/,
   ayuda_portal: /^(?:ayuda|help|comandos)\s+portal\b|^portal\s+(?:ayuda|help|comandos)\b/i,
-  hoy: /^hoy\b/i,
+  hoy: /^[\s\S]*$/,
   nueva_empresa: /^(?:(?:nueva|crear(?:\s+una)?(?:\s+nueva)?|agregar(?:\s+una)?(?:\s+nueva)?|registrar(?:\s+una)?(?:\s+nueva)?)\s+empresa(?:\s+nueva)?|empresa\s+nueva)(?![\p{L}\d])[\s,.:;-]*/iu,
   empresa: /^empresa\b/i,
   asignarme: /^(?:asignarme|asígnarme|asignar|asígname|asigname)\b/i,
@@ -296,6 +311,11 @@ const RAW_HEAD: Record<PortalCommandName, RegExp> = {
   modelo: /^[¿¡\s]*(?:el\s+)?modelos?(?![\p{L}\d])/iu,
   // la frase entera es el argumento (marca, empresa y modelo)
   modelo_grupo: /^/,
+  // la frase entera es el argumento (el comando la interpreta: tipo, empresa, fecha, motivo)
+  agendar: /^/,
+  cita_cambio: /^/,
+  pendientes: /^[\s\S]*$/,
+  sin_paso: /^[\s\S]*$/,
   direccion:
     /^[¿¡\s]*(?:(?:la\s+)?direcci[oó]n(?:es)?(?:\s+(?:de|del))?(?:\s+(?:la\s+)?empresa)?|(?:d[oó]nde|ad[oó]nde)\s+(?:queda|quedan|se\s+ubica|est[aá]\s+ubicad[ao])|c[oó]mo\s+llego\s+(?:a|al|donde)|ubicaci[oó]n\s+del?)(?![\p{L}\d])/iu,
 };
@@ -324,6 +344,7 @@ export function parsePortalCommand(text: string, opts: { withMedia?: boolean } =
   for (const c of COMMANDS) {
     if (hasSize && !c.allowsSize) continue;
     if (!c.re.test(folded)) continue;
+    if (c.match && !c.match(raw)) continue;
     if (c.noQty && QTY_RE.test(raw)) continue;
     if (opts.withMedia && !c.acceptsMedia) return null;
     const head = RAW_HEAD[c.name].exec(raw);
@@ -363,7 +384,7 @@ const WEAK_QUOTE_RE = /(?<![\p{L}\d])(?:para|cliente|necesito|necesitan|pide|pid
 
 /** Verbos de reporte: algo que pasó con un cliente. Bordes con \p{L} (con \b, "visité" no termina en borde de palabra). */
 const STRONG_REPORT_RE =
-  /(?<![\p{L}\d])(?:visit[eé]|visitamos|visita\s+(?:a|al|en|de)|fui\s+(?:a|al|donde)|fuimos\s+(?:a|al)|estuve\s+(?:en|con)|pas[eé]\s+por|llam[eé]|llamamos|me\s+llam[oó]|nos\s+llam[oó]|llamada\s+(?:a|al|con|de)|habl[eé]\s+con|hablamos\s+con|convers[eé]\s+con|me\s+reun[ií]|nos\s+reunimos|reuni[oó]n\s+con|me\s+atendi[oó]|nos\s+atendi[oó]|me\s+recibi[oó]|me\s+dijo|nos\s+dijo|me\s+coment[oó]|qued[eé]\s+en|quedamos\s+en)(?![\p{L}\d])/iu;
+  /(?<![\p{L}\d])(?:visit[eé]|visitamos|visita\s+(?:a|al|en|de)|fui\s+(?:a|al|donde)|fuimos\s+(?:a|al)|estuve\s+(?:en|con)|pas[eé]\s+por|llam[eé]|llamamos|me\s+llam[oó]|nos\s+llam[oó]|llamada\s+(?:a|al|con|de)|habl[eé]\s+con|hablamos\s+con|convers[eé]\s+con|me\s+reun[ií]|nos\s+reunimos|reuni[oó]n\s+con|me\s+atendi[oó]|nos\s+atendi[oó]|me\s+recibi[oó]|me\s+dijo|nos\s+dijo|me\s+coment[oó]|qued[eé]\s+en|quedamos\s+en|les?\s+escrib[ií]|escrib[ií]\s+(?:a|al|por)|les?\s+(?:mand[eé]|envi[eé])\s+(?:un\s+|el\s+)?(?:whats?app|wasap|wsp|mensaje|correo|mail))(?![\p{L}\d])/iu;
 
 /** Palabras de reporte débiles: personas y resultados de una gestión. */
 const WEAK_REPORT_RE =
