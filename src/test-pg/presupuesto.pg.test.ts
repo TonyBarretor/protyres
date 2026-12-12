@@ -137,7 +137,9 @@ const SECCIONES: { nombre: string; ruta: () => Promise<{ default: unknown }>; qu
   // corrida M: +7 en bloques (Suspense), no en el contenido principal: "Contactos y visitas" lee tareas, citas, actividades,
   // oportunidades, empresas con dueño y órdenes en UNA tanda (1 en serie); el avance de Match lee los contactos de Match
   // junto con productos y visitas (sin vuelta nueva)
-  { nombre: "Tablero", ruta: () => import("../app/portal/tablero/page"), quien: "admin", principal: 9, total: 30 },
+  // corrida M (integración): +1 más al juntar los tres bloques nuevos del Tablero (contactos, atención del vendedor y
+  // modelos de vehículo, cada uno en su Suspense): 31 medido; el contenido principal no cambia
+  { nombre: "Tablero", ruta: () => import("../app/portal/tablero/page"), quien: "admin", principal: 9, total: 31 },
   { nombre: "Tablero centro", ruta: () => import("../app/portal/tablero/centro/page"), quien: "admin", principal: 14, total: 15 },
   { nombre: "Ventas", ruta: () => import("../app/portal/ventas/lista/page"), quien: "admin", principal: 9, total: 10 },
   { nombre: "Encuestas", ruta: () => import("../app/portal/encuestas/page"), quien: "admin", principal: 10, total: 11 },
@@ -152,7 +154,10 @@ const SECCIONES: { nombre: string; ruta: () => Promise<{ default: unknown }>; qu
   { nombre: "Tablero (vendedor)", ruta: () => import("../app/portal/tablero/page"), quien: "vendedor", principal: 9, total: 17 },
   { nombre: "Sondeo: preguntas", ruta: () => import("../app/portal/sondeo/preguntas/page"), quien: "admin", principal: 5, total: 6 },
   { nombre: "Validar ranking", ruta: () => import("../app/portal/validar-ranking/page"), quien: "vendedor", principal: 11, total: 12 },
-  { nombre: "Ficha de empresa", ruta: () => import("../app/portal/empresas/[id]/page"), quien: "vendedor", principal: 20, total: 32, params: () => ({ id: String(empresaId) }) },
+  // corrida M: 37 medido al juntar todo, sin consultas nuevas en serie (≤ 6): "Próximo paso" lee las tareas y citas
+  // pendientes de la empresa (2, en paralelo), el bloque de encuestas su firma vigente y las de valor completas (2, en su
+  // Suspense) y el padrón con modelos va en la primera ronda (+1)
+  { nombre: "Ficha de empresa", ruta: () => import("../app/portal/empresas/[id]/page"), quien: "vendedor", principal: 20, total: 37, params: () => ({ id: String(empresaId) }) },
 ];
 
 describe("corrida R — presupuesto de consultas por sección", () => {

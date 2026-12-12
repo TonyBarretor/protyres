@@ -316,7 +316,8 @@ Fui a la oficina de ZBUSS; las unidades están en Lurín, en la antigua Panameri
 @espera-texto propuesto como *centro de compra*
 @espera-texto Visita a la oficina
 @btn Sí, guardar || sí
-@espera-texto • Lugar: Patio — Antigua Panamericana Sur km 38, Lurín
+@espera-texto • Lugar: Patio —
+@espera-texto Panamericana Sur km 38, Lurín
 @espera-texto • Oficina visitada
 centro zbuss
 @espera-texto Decisor identificado
@@ -385,14 +386,18 @@ le escribí a zbuss por whatsapp, no responde
 llamé a transportes agenda prueba, no le interesa, ya tiene proveedor
 @btn Sí, guardar
 @espera-texto • Llamar: *Contestó*
-# (la visita ya pasada sin registrar: la de la cita del paso 5 si sigue abierta en la copia)
-no fui a zbuss, el cliente canceló
+# una visita propia de esta parte (el guion no depende de las citas que traiga la copia de datos ni la base)
+@empresa-prueba 20999888029 TRANSPORTES VISITA PRUEBA S.A.C.
+asignarme 20999888029
+cita transportes visita prueba martes 9am
+@espera-texto 📅 Cita con *TRANSPORTES VISITA PRUEBA
+no fui a transportes visita prueba, el cliente canceló
 @espera-texto *no realizada* (El cliente canceló)
 @btn Reprogramar
 @espera-texto ¿Para qué día y hora
 jueves 4pm
-@espera-texto 📅 Cita con *ZBUSS
-reprogramar visita de zbuss al lunes
+@espera-texto 📅 Cita con *TRANSPORTES VISITA PRUEBA
+reprogramar visita de transportes visita prueba al lunes
 @espera-texto ¿A qué hora
 10am
 @espera-texto 🔁 Reprogramé la visita
