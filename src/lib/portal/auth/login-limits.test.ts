@@ -176,10 +176,10 @@ describe("hotfix login 2: con sesión vigente, cualquier enlace entra", () => {
     const c = cookieOf(first);
     const get = await loginGet(new Request(link.url, { headers: { ...ipHeaders("200.1.1.1"), ...withCookie(c) } }), { ...opts(), store });
     expect(get.status).toBe(303);
-    expect(get.headers.get("location")).toBe("https://portal.example.pe/portal");
+    expect(get.headers.get("location")).toBe("https://portal.example.pe/portal/agenda");
     const again = await loginPost(post(link.token, "200.1.1.1", withCookie(c)), store, opts());
     expect(again.status).toBe(303);
-    expect(again.headers.get("location")).toBe("https://portal.example.pe/portal");
+    expect(again.headers.get("location")).toBe("https://portal.example.pe/portal/agenda");
     expect(again.headers.get("set-cookie")).toBeNull();
     // sin la cookie (otro navegador, o el mismo después de cerrarlo): el enlace sigue sirviendo
     const other = await loginPost(post(link.token, "200.1.1.1"), store, opts());
@@ -197,7 +197,7 @@ describe("hotfix login 2: con sesión vigente, cualquier enlace entra", () => {
       for (const q of tokens) {
         const res = await loginGet(new Request(`${BASE}${q}`, { headers: { ...ipHeaders("200.3.3.3"), ...withCookie(c) } }), { ...opts(), store });
         expect(res.status, q).toBe(303);
-        expect(res.headers.get("location"), q).toBe(q.includes("next=") ? "https://portal.example.pe/portal/validar-ranking" : "https://portal.example.pe/portal");
+        expect(res.headers.get("location"), q).toBe(q.includes("next=") ? "https://portal.example.pe/portal/validar-ranking" : "https://portal.example.pe/portal/agenda");
       }
     const post303 = await loginPost(post(expired.token, "200.3.3.3", withCookie(c)), store, opts());
     expect(post303.status).toBe(303);

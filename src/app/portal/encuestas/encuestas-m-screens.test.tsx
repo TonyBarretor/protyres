@@ -66,10 +66,10 @@ async function ficha(u: PortalUser, sp: Record<string, string> = {}) {
 describe("menú: globo de Encuestas", () => {
   it("muestra el número de respuestas sin ver; sin nuevas no hay globo", async () => {
     const { Nav } = await import("../_components/Nav");
-    const con = renderToStaticMarkup(<Nav encuestas encuestasNuevas={3} />);
-    expect(con).toContain('class="pt-nav-badge"');
+    const con = renderToStaticMarkup(<Nav encuestas encuestasSinVer={3} />);
+    expect(con).toContain('class="pt-nav-globo"');
     expect(con).toContain('aria-label="3 respuestas nuevas"');
-    expect(renderToStaticMarkup(<Nav encuestas encuestasNuevas={0} />)).not.toContain("pt-nav-badge");
+    expect(renderToStaticMarkup(<Nav encuestas encuestasSinVer={0} />)).not.toContain("pt-nav-globo");
   });
 });
 

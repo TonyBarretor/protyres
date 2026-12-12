@@ -1,6 +1,6 @@
 /**
- * "Tus 20 mejores flotas para trabajar" (Hoy, corrida G punto 5): las de mayor puntaje que no son de otro vendedor
- * (bestFleets), primero las sin dueño (con Asignarme, que vuelve a Hoy) y luego las propias sin actividad reciente.
+ * "Tus 20 mejores flotas para trabajar" (Agenda, pestaña Sugerencias; corrida G punto 5): las de mayor puntaje que no son de otro vendedor
+ * (bestFleets), primero las sin dueño (con Asignarme, que vuelve a la Agenda) y luego las propias sin actividad reciente.
  * Corrida P: solo Flota y Sin clasificar (bestFleets por defecto); los demás tipos, en Prospectos con el filtro de tipo.
  */
 import Link from "next/link";
@@ -9,6 +9,9 @@ import type { BestCompany } from "@/lib/portal/store/types";
 import { fmtInt, sectorLabel } from "@/lib/portal/ui/labels";
 import { assignCompany } from "../actions";
 import { ExplainLine, NivelBadge } from "../_components/bits";
+
+/** Asignarme vuelve a la pestaña Sugerencias de la Agenda (lista cerrada en assignReturnPath). */
+const VOLVER = "/portal/agenda?tab=sugerencias";
 
 function Item({ c, assign }: { c: BestCompany; assign: boolean }) {
   return (
@@ -28,7 +31,7 @@ function Item({ c, assign }: { c: BestCompany; assign: boolean }) {
       {assign && (
         <form action={assignCompany}>
           <input type="hidden" name="companyId" value={c.id} />
-          <input type="hidden" name="volver" value="/portal/hoy" />
+          <input type="hidden" name="volver" value={VOLVER} />
           <button className="pt-btn pt-btn-sm pt-btn-primary" type="submit">
             Asignarme
           </button>

@@ -15,13 +15,14 @@
  * Corrida R: la empresa, su flota, SUNAT, actividad, oportunidad, lugares, personas y sondeo son el contenido principal y
  * se leen en una ronda (las lecturas repetidas, una sola vez); Match, historial de ventas, encuestas y crédito llegan
  * después, cada uno en su Suspense.
+ * Corrida M: bloque "Próximo paso" arriba (tareas pendientes como en la Agenda y "Agendar"), "Cambiar etapa" (antes
+ * "Mover") con el motivo si se pierde, y "← Volver" a la pantalla de antes.
  */
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { canEditCompany, canGeneratePrepropuesta } from "@/lib/portal/auth/permissions";
 import { requireUser } from "@/lib/portal/auth/session";
-import { STAGES, stageLabel } from "@/lib/portal/stages";
+import { stageLabel } from "@/lib/portal/stages";
 import { requestStore } from "@/lib/portal/store/request-memo";
 import type { Company, PortalStore, PortalUser, SunatRecord } from "@/lib/portal/store/types";
 import { SkCard } from "../../_components/EsqueletoVendedor";
@@ -30,9 +31,13 @@ import { groupByBrand } from "@/lib/portal/ui/fleet";
 import { TEMPERATURAS, fmtInt, fmtMoney, rolLabel, sectorLabel } from "@/lib/portal/ui/labels";
 import { canAssignSelf, canEditOpportunity, canReassign } from "@/lib/portal/ui/permissions";
 import { canEditManualFleet } from "@/lib/portal/ui/empresa-nueva";
-import { formatLimaDateTime, toLimaLocalInput } from "@/lib/portal/ui/time";
-import { assignCompany, moveOpportunityStage, releaseCompany, setNextAction, setTemperatura } from "../../actions";
-import { DemoTag, Flash, MANUAL_LEGEND, ManualTag, MTC_LEGEND, MtcTag, TempChip } from "../../_components/bits";
+import { formatLimaDateTime } from "@/lib/portal/ui/time";
+import { assignCompany, releaseCompany, setTemperatura } from "../../actions";
+import { BackLink } from "../../_components/BackLink";
+import { StageForm } from "../../_components/StageForm";
+import { ProximoPaso } from "./ProximoPaso";
+import { agendaConfig } from "@/lib/portal/agenda/settings";
+import { DemoTag, Flash, InferidaTag, MANUAL_LEGEND, ManualTag, MTC_LEGEND, MtcTag, TempChip } from "../../_components/bits";
 import { CreditBlock } from "../../_components/CreditBlock";
 import { loadSalesHistory, SalesHistory } from "./SalesHistory";
 import { SurveyBlock } from "./SurveyBlock";
@@ -166,10 +171,8 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
   return (
     <div className="pt-stack">
       <div>
-        <Link href="/portal" className="pt-small pt-muted">
-          ← Prospectos
-        </Link>
-        <div className="pt-page-head" style={{ marginTop: "0.4rem", marginBottom: 0 }}>
+        <BackLink href="/portal" />
+        <div className="pt-page-head" style={{ marginTop: "0.2rem", marginBottom: 0 }}>
           <div>
             <h1>{company.razonSocial}</h1>
             <div className="pt-muted pt-small pt-mono">
@@ -191,6 +194,11 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
       </div>
 
       <Flash aviso={str(sp.aviso)} error={str(sp.error)} />
+
+      {/* corrida M: el próximo paso (tareas pendientes y Agendar) arriba: "¿qué sigue con esta empresa?" */}
+      <Suspense fallback={<SkCard title="Próximo paso" lines={1} />}>
+        <ProximoPaso store={store} user={user} company={company} />
+      </Suspense>
 
       <DireccionFicha
         d={dir}
@@ -447,44 +455,9 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
                     </div>
                   )}
                 </div>
-                {canOpp && (
-                  <>
-                    <form action={moveOpportunityStage} className="pt-row">
-                      <input type="hidden" name="opportunityId" value={opp.id} />
-                      <input type="hidden" name="volver" value={back} />
-                      <select name="etapa" defaultValue={opp.etapa} aria-label="Etapa" style={{ flex: "1 1 160px", width: "auto" }}>
-                        {STAGES.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.label} ({s.probabilidad} %)
-                          </option>
-                        ))}
-                      </select>
-                      <button className="pt-btn" type="submit">
-                        Mover
-                      </button>
-                    </form>
-                    <details>
-                      <summary className="pt-small">Próxima acción</summary>
-                      <form action={setNextAction} className="pt-stack" style={{ gap: "0.5rem", marginTop: "0.5rem" }}>
-                        <input type="hidden" name="opportunityId" value={opp.id} />
-                        <input type="hidden" name="volver" value={back} />
-                        <label className="pt-field">
-                          Qué hacer
-                          <input type="text" name="proximaAccion" maxLength={300} defaultValue={opp.proximaAccion ?? ""} />
-                        </label>
-                        <label className="pt-field">
-                          Cuándo (hora de Lima)
-                          <input type="datetime-local" name="proximaAccionAt" defaultValue={toLimaLocalInput(opp.proximaAccionAt)} />
-                        </label>
-                        <div className="pt-row">
-                          <button className="pt-btn pt-btn-sm pt-btn-dark" type="submit">
-                            Guardar
-                          </button>
-                        </div>
-                      </form>
-                    </details>
-                  </>
-                )}
+                {/* corrida M: "Cambiar etapa" (antes "Mover"), con el motivo si se pierde; la próxima acción se agenda arriba
+                    (Próximo paso: Agendar) */}
+                {canOpp && <StageForm opportunityId={opp.id} etapa={opp.etapa} volver={back} motivos={agendaConfig().motivosPerdida} />}
                 {history.length > 0 && (
                   <details>
                     <summary className="pt-small">Historial de etapas</summary>

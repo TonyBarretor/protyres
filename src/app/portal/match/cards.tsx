@@ -13,9 +13,9 @@ import { direccionUi } from "@/lib/portal/ui/direccion";
 import { DireccionForm, DireccionLine, SunatAvisoTag } from "../_components/Direccion";
 import type { Contact, PortalUser } from "@/lib/portal/store/types";
 import { botTextUrl, cardActions, phoneLinks, quoteText, type MatchActionId } from "@/lib/portal/ui/match";
-import { limaDateKey } from "@/lib/portal/ui/time";
-import { assignMatch, scheduleMatch } from "./actions";
+import { assignMatch } from "./actions";
 import { CopyButton } from "./client";
+import { AgendarBoton } from "../_components/Agendar";
 import { CentroTags } from "./tags";
 
 type Viewer = Pick<PortalUser, "id" | "rol" | "activo" | "nombre">;
@@ -144,52 +144,6 @@ function ContactLine({ c, contacts }: { c: MatchCard; contacts: Contact[] }) {
   );
 }
 
-export function ScheduleForm({ companyId, products, back, now }: { companyId: number; products: ProductRef[]; back: string; now: Date }) {
-  return (
-    <form action={scheduleMatch} className="mv-panel mv-sched">
-      <input type="hidden" name="companyId" value={companyId} />
-      <input type="hidden" name="volver" value={back} />
-      {products.length === 1 ? (
-        <input type="hidden" name="code" value={products[0].code} />
-      ) : (
-        <label className="pt-field">
-          Para ofrecer
-          <select name="code" defaultValue={products[0].code}>
-            {products.map((p) => (
-              <option key={p.code} value={p.code}>
-                {p.etiqueta}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <fieldset className="mv-days">
-        <legend className="pt-small pt-muted">Día</legend>
-        <label>
-          <input type="radio" name="dia" value="hoy" /> Hoy
-        </label>
-        <label>
-          <input type="radio" name="dia" value="manana" defaultChecked /> Mañana
-        </label>
-        <label>
-          <input type="radio" name="dia" value="otra" /> Otra fecha
-        </label>
-      </fieldset>
-      <label className="pt-field mv-fecha">
-        Fecha
-        <input type="date" name="fecha" min={limaDateKey(now)} />
-      </label>
-      <label className="pt-field">
-        Hora (opcional; sin hora, 9:00)
-        <input type="time" name="hora" step={900} />
-      </label>
-      <button type="submit" className="pt-btn pt-btn-primary">
-        Agendar visita
-      </button>
-    </form>
-  );
-}
-
 function QuotePanel({ text, bot, aviso }: { text: string; bot: string; aviso?: string | null }) {
   const url = botTextUrl(bot, text);
   return (
@@ -238,12 +192,8 @@ function Action({ id, ctx, menu }: { id: MatchActionId; ctx: ActionCtx; menu: bo
         </form>
       );
     case "agendar":
-      return (
-        <details className="mv-act">
-          <summary className={btn(" pt-btn-primary")}>Agendar visita</summary>
-          <ScheduleForm companyId={c.companyId!} products={products} back={back} now={ctx.now} />
-        </details>
-      );
+      // corrida M: la hoja "Agendar" (llamar, WhatsApp, correo o visita, y el día); la visita queda ligada al producto
+      return <AgendarBoton destino={{ companyId: c.companyId!, razonSocial: c.razonSocial, origen: "match", productCode: products[0]?.code ?? null }} className={btn(" pt-btn-primary")} />;
     case "cotizar":
       return (
         <details className="mv-act">

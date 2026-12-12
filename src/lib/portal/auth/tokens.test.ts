@@ -121,7 +121,7 @@ describe("login link", () => {
     expect(portalBaseUrl({ PORTAL_BASE_URL: "https://a.pe/" })).toBe("https://a.pe");
     expect(portalBaseUrl({ VERCEL_PROJECT_PRODUCTION_URL: "protyres.vercel.app" })).toBe("https://protyres.vercel.app");
     expect(portalBaseUrl({})).toBe("http://localhost:3000");
-    expect(fixedPortalAddress({ VERCEL_PROJECT_PRODUCTION_URL: "protyres.vercel.app" })).toBe("protyres.vercel.app/portal");
+    expect(fixedPortalAddress({ VERCEL_PROJECT_PRODUCTION_URL: "protyres.vercel.app" })).toBe("protyres.vercel.app/portal/agenda");
   });
 });
 

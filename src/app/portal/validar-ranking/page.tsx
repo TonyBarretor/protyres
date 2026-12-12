@@ -33,14 +33,14 @@ export default async function ValidarRankingPage({ searchParams }: { searchParam
         <section className="pt-card" role="status">
           <h2>¡Gracias!</h2>
           <p>
-            Guardamos {gracias} respuesta{gracias === 1 ? "" : "s"}. Con tu criterio y el de tus compañeros se ajusta la estimación que ordena Prospectos y Hoy.
+            Guardamos {gracias} respuesta{gracias === 1 ? "" : "s"}. Con tu criterio y el de tus compañeros se ajusta la estimación que ordena Prospectos y la Agenda.
           </p>
           <p className="pt-row">
             <Link className="pt-btn pt-btn-primary" href="/portal/validar-ranking">
               Hacer otra ronda
             </Link>
-            <Link className="pt-btn" href="/portal/hoy">
-              Ir a Hoy
+            <Link className="pt-btn" href="/portal/agenda">
+              Ir a la Agenda
             </Link>
           </p>
         </section>

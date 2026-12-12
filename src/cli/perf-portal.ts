@@ -18,7 +18,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 
-const DEFAULT_SECCIONES = ["/portal", "/portal/match", "/portal/pipeline", "/portal/hoy", "/portal/tablero", "/portal/tablero/centro", "/portal/ventas/lista", "/portal/encuestas", "/portal/datos"];
+const DEFAULT_SECCIONES = ["/portal", "/portal/match", "/portal/pipeline", "/portal/agenda", "/portal/tablero", "/portal/tablero/centro", "/portal/ventas/lista", "/portal/encuestas", "/portal/datos"];
 
 interface Medida {
   ttfb: number;

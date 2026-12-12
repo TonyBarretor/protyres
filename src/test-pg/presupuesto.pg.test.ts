@@ -125,7 +125,9 @@ afterAll(async () => {
 const SECCIONES: { nombre: string; ruta: () => Promise<{ default: unknown }>; quien: "vendedor" | "admin"; principal: number; total: number; params?: () => Record<string, string>; searchParams?: Record<string, string> }[] = [
   // corrida R (secciones del vendedor): lo medido + un margen chico
   { nombre: "Prospectos", ruta: () => import("../app/portal/page"), quien: "vendedor", principal: 9, total: 11 },
-  { nombre: "Hoy", ruta: () => import("../app/portal/hoy/page"), quien: "vendedor", principal: 7, total: 18 },
+  // corrida M: Hoy pasó a ser la Agenda (/portal/hoy redirige)
+  { nombre: "Agenda", ruta: () => import("../app/portal/agenda/page"), quien: "vendedor", principal: 14, total: 22 },
+  { nombre: "Agenda sugerencias", ruta: () => import("../app/portal/agenda/page"), quien: "vendedor", principal: 12, total: 22, searchParams: { tab: "sugerencias" } },
   { nombre: "Pipeline", ruta: () => import("../app/portal/pipeline/page"), quien: "vendedor", principal: 7, total: 8 },
   { nombre: "Match Venta", ruta: () => import("../app/portal/match/page"), quien: "vendedor", principal: 10, total: 11 },
   { nombre: "Match Venta por empresa", ruta: () => import("../app/portal/match/page"), quien: "vendedor", principal: 11, total: 12, searchParams: { vista: "empresas" } },

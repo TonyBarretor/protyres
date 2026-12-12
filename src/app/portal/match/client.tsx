@@ -29,8 +29,9 @@ export function CopyButton({ text, label = "Copiar", className = "pt-btn pt-btn-
 }
 
 /**
- * Barra fija de "Planificar visitas": cuenta las casillas del formulario `formId` (están en cada tarjeta, fuera del
- * formulario, con el atributo form) y solo deja enviar con al menos una marcada.
+ * Barra fija de "Planificar": cuenta las casillas del formulario `formId` (están en cada tarjeta, fuera del formulario,
+ * con el atributo form) y solo deja enviar con al menos una marcada. Corrida M: el tipo para todas las marcadas
+ * (Visita, Llamar, WhatsApp, Correo) va en el mismo formulario (?tipo=).
  */
 export function PlanBar({ formId, max }: { formId: string; max: number }) {
   const [n, setN] = useState(0);
@@ -42,7 +43,7 @@ export function PlanBar({ formId, max }: { formId: string; max: number }) {
   }, [formId]);
   if (n === 0) return null;
   return (
-    <div className="mv-planbar" role="region" aria-label="Planificar visitas">
+    <div className="mv-planbar" role="region" aria-label="Planificar">
       <span>
         <strong>{n}</strong> {n === 1 ? "empresa marcada" : "empresas marcadas"}
         {n > max ? ` (se planifican las primeras ${max})` : ""}
@@ -58,8 +59,14 @@ export function PlanBar({ formId, max }: { formId: string; max: number }) {
         >
           Quitar marcas
         </button>
+        <select name="tipo" form={formId} defaultValue="visita" aria-label="Tipo para todas" className="mv-plan-tipo">
+          <option value="visita">Visita</option>
+          <option value="llamar">Llamar</option>
+          <option value="whatsapp">WhatsApp</option>
+          <option value="correo">Correo</option>
+        </select>
         <button type="submit" form={formId} className="pt-btn pt-btn-primary pt-btn-sm">
-          Planificar visitas
+          Planificar
         </button>
       </span>
     </div>

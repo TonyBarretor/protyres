@@ -17,8 +17,11 @@ export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** Ruta pública del portal: con ?t=... entra; sin token muestra cómo pedir el enlace. */
 export const LOGIN_PATH = "/portal/login";
 
-/** Pantalla de inicio tras entrar. */
-export const HOME_PATH = "/portal";
+/**
+ * Pantalla de inicio tras entrar (y la dirección para guardar): la Agenda (corrida M), para vendedor, supervisor y
+ * administrador. Prospectos sigue en /portal (enlaces con filtros intactos) y en el menú.
+ */
+export const HOME_PATH = "/portal/agenda";
 
 /**
  * Pantallas a las que el enlace del bot puede llevar tras entrar (`?next=`, corrida G: el aviso de validar el ranking).

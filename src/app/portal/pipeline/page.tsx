@@ -1,6 +1,7 @@
 /**
  * Pipeline: tablero por etapa. El vendedor ve las suyas; supervisor/admin todas (filtro por vendedor con ?vendedor=id).
- * Mover de etapa = server action moveOpportunityStage (guarda historial con moveStage).
+ * Cambiar etapa = server action moveOpportunityStage (guarda historial con moveStage; Perdido pide el motivo).
+ * Corrida M: cada oportunidad que puede tocar lleva "Agendar" (la hoja inferior: llamar, WhatsApp, correo o visita).
  * Corrida P: cada oportunidad lleva el avance del paso 1 de su empresa (Flota y Sin clasificar) o su tipo de cliente si es
  * otro; una consulta del resumen del paso 1 y una de ventas (tipo sugerido) para todo el tablero.
  * Corrida R: dos rondas de consultas en paralelo después de la sesión (oportunidades, usuarios y ventas; luego las
@@ -9,14 +10,15 @@
 import Link from "next/link";
 import { canSeeAll } from "@/lib/portal/auth/permissions";
 import { requireUser } from "@/lib/portal/auth/session";
-import { STAGES } from "@/lib/portal/stages";
 import { getPortalStore } from "@/lib/portal/store";
 import type { Company } from "@/lib/portal/store/types";
 import { fmtInt, fmtMoney } from "@/lib/portal/ui/labels";
 import { canEditOpportunity } from "@/lib/portal/ui/permissions";
 import { CLOSED_WINDOW_DAYS, groupPipeline, pipelineTotals } from "@/lib/portal/ui/pipeline";
 import { formatLimaDateTime } from "@/lib/portal/ui/time";
-import { moveOpportunityStage } from "../actions";
+import { AgendarBoton } from "../_components/Agendar";
+import { StageForm } from "../_components/StageForm";
+import { agendaConfig } from "@/lib/portal/agenda/settings";
 import { Flash, TempChip } from "../_components/bits";
 import { avancesPorEmpresa } from "@/lib/portal/centro/avance";
 import { loadTipoContext, tipoDe } from "@/lib/portal/match/tipo";
@@ -50,6 +52,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
   const totals = pipelineTotals(cols);
   const userName = (uid: number | null) => (uid === null ? "Sin dueño" : (users.find((u) => u.id === uid)?.nombre ?? `#${uid}`));
   const back = `/portal/pipeline${ownerId !== undefined && all ? `?vendedor=${ownerId}` : ""}`;
+  const motivos = agendaConfig().motivosPerdida;
 
   return (
     <div className="pt-stack">
@@ -125,21 +128,12 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
                       {o.proximaAccionAt && <span className="pt-muted"> ({formatLimaDateTime(o.proximaAccionAt)})</span>}
                     </div>
                   )}
-                  {editable && (
-                    <form action={moveOpportunityStage}>
-                      <input type="hidden" name="opportunityId" value={o.id} />
-                      <input type="hidden" name="volver" value={back} />
-                      <select name="etapa" defaultValue={o.etapa} aria-label="Mover a etapa">
-                        {STAGES.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.label}
-                          </option>
-                        ))}
-                      </select>
-                      <button className="pt-btn pt-btn-sm" type="submit">
-                        Mover
-                      </button>
-                    </form>
+                  {/* corrida M: Agendar (la hoja; reemplaza el paso pendiente y lo dice) y Cambiar etapa (Perdido pide el motivo) */}
+                  {editable && company && (
+                    <div className="pt-opp-acts">
+                      <AgendarBoton destino={{ companyId: company.id, razonSocial: company.razonSocial, origen: "pipeline", reemplaza: o.proximaAccion ? `${o.proximaAccion}${o.proximaAccionAt ? ` (${formatLimaDateTime(o.proximaAccionAt)})` : ""}` : null }} className="pt-btn pt-btn-sm pt-btn-primary" />
+                      <StageForm opportunityId={o.id} etapa={o.etapa} volver={back} motivos={motivos} compacto />
+                    </div>
                   )}
                 </article>
               );

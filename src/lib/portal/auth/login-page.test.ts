@@ -37,7 +37,7 @@ describe("página de entrada al portal", () => {
     const body = new URLSearchParams({ t: link.token, via: "auto" });
     const res = await loginPost(new Request("https://portal.example.pe/portal/login", { method: "POST", body, headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://portal.example.pe", host: "portal.example.pe" } }), store, { env });
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("https://portal.example.pe/portal");
+    expect(res.headers.get("location")).toBe("https://portal.example.pe/portal/agenda");
   });
 
   it("presentable: identidad del portal, botón grande, una línea de explicación, móvil y modo oscuro", async () => {
