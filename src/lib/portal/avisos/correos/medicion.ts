@@ -70,7 +70,8 @@ export function medicionAvisos(i: MedicionInput): MedicionAvisos {
   const weeks = lastWeeks(i.now, i.semanas ?? 8);
   const desde = weeks[0].from.getTime();
   const hoy = limaDateKey(i.now);
-  const enviados = i.sends.filter((s) => s.estado === "enviado");
+  // las invitaciones de calendario (tipo "calendario", "calendario_cancelar") se registran en la misma tabla pero no son recordatorios
+  const enviados = i.sends.filter((s) => s.estado === "enviado" && !s.tipo.startsWith("calendario"));
   const enVentana = enviados.filter((s) => s.createdAt.getTime() >= desde);
   const porTipo: Record<string, number> = {};
   for (const s of enVentana) porTipo[s.tipo] = (porTipo[s.tipo] ?? 0) + 1;

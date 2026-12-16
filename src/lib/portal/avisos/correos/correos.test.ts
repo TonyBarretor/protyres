@@ -412,6 +412,8 @@ describe("medición (Tablero)", () => {
     const sends = [
       { id: 1, userId: 1, tipo: "tu_dia", canal: "correo" as const, dedupeKey: "a", dia: "2026-12-01", taskKeys: ["na:3"], actionId: null, asunto: null, estado: "enviado" as const, providerId: null, programadoPara: null, error: null, createdAt: d("2026-12-01") },
       { id: 2, userId: 1, tipo: "cierre", canal: "correo" as const, dedupeKey: "b", dia: "2026-12-09", taskKeys: [], actionId: null, asunto: null, estado: "enviado" as const, providerId: null, programadoPara: null, error: null, createdAt: d("2026-12-09") },
+      // invitación de calendario: va a la misma tabla pero no es un recordatorio (ni marca la activación)
+      { id: 4, userId: 1, tipo: "calendario", canal: "correo" as const, dedupeKey: "cal", dia: "2026-11-20", taskKeys: [], actionId: null, asunto: null, estado: "enviado" as const, providerId: null, programadoPara: null, error: null, createdAt: d("2026-11-20") },
       { id: 3, userId: 1, tipo: "cierre", canal: "correo" as const, dedupeKey: "c", dia: "2026-12-10", taskKeys: [], actionId: null, asunto: null, estado: "error" as const, providerId: null, programadoPara: null, error: "x", createdAt: d("2026-12-10") },
     ];
     const uses = [
