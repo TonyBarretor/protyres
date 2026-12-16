@@ -1,0 +1,17 @@
+/* Corrida S, parte 4 — tarjeta "Recibir avisos en este teléfono". */
+.av-telefono h2 { margin-top: 0; }
+.av-tel { display: grid; gap: 0.6rem; margin: 0.6rem 0; }
+.av-tel-estado { margin: 0; }
+.av-tel-acts .pt-btn { min-height: 44px; }
+.av-pasos { display: grid; gap: 0.4rem; }
+.av-pasos details { border: 1px solid var(--line); border-radius: var(--radius); padding: 0.5rem 0.75rem; }
+.av-pasos summary { font-weight: 600; cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+.av-pasos ol { margin: 0.4rem 0 0.2rem; padding-left: 1.2rem; display: grid; gap: 0.3rem; }
+.av-h3 { font-size: 0.95rem; margin: 0.6rem 0 0; }
+.av-dispositivos { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.av-dispositivos li { display: flex; gap: 0.5rem; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 0.5rem; overflow-wrap: anywhere; }
+.av-dispositivos .pt-tag { margin-left: 0.4rem; }
+.av-dispositivos .pt-btn { min-height: 44px; flex: 0 0 auto; }
+.av-degradado { background: #fff4e5; color: #6b3a00; border-radius: var(--radius); padding: 0.5rem 0.7rem; }
+.av-prefs { display: grid; gap: 0.6rem; margin-top: 0.8rem; }
+.av-prefs .pt-btn { min-height: 44px; }

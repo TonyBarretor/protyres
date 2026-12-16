@@ -47,11 +47,15 @@
     "portal:tipos-cliente": "tsx --tsconfig tsconfig.cli.json src/cli/portal-tipos-cliente.ts",
     "match:analisis-flotas": "tsx --tsconfig tsconfig.cli.json src/cli/match-analisis-flotas.ts",
     "perf:portal": "tsx --tsconfig tsconfig.cli.json src/cli/perf-portal.ts",
-    "match:equivalencias": "tsx --tsconfig tsconfig.cli.json src/cli/match-equivalencias.ts"
+    "match:equivalencias": "tsx --tsconfig tsconfig.cli.json src/cli/match-equivalencias.ts",
+    "portal:vapid-keys": "tsx --tsconfig tsconfig.cli.json src/cli/portal-vapid-keys.ts",
+    "portal:avisos-cron": "tsx --tsconfig tsconfig.cli.json src/cli/portal-avisos-cron.ts",
+    "portal:pwa-iconos": "tsx --tsconfig tsconfig.cli.json src/cli/portal-pwa-iconos.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
     "@react-pdf/renderer": "^4.4.0",
+    "@types/web-push": "^3.6.4",
     "drizzle-orm": "^0.45.3",
     "exceljs": "^4.4.0",
     "google-auth-library": "^11.1.0",
@@ -63,6 +67,7 @@
     "resend": "^6.32.1",
     "sharp": "^0.35.5",
     "unpdf": "^1.8.1",
+    "web-push": "^3.6.7",
     "zod": "^4.1.0"
   },
   "devDependencies": {

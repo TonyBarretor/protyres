@@ -53,7 +53,8 @@ export interface PushChannel {
   send(store: PortalStore, user: Pick<PortalUser, "id">, payload: PushPayload, env: Env): Promise<{ delivered: number; error?: string }>;
 }
 
-let pushChannel: PushChannel | null = null;
+/** undefined: nadie registró uno todavía → se carga el de Web Push (avisos/push/channel.ts) la primera vez que hace falta. */
+let pushChannel: PushChannel | null | undefined;
 
 /** El módulo de notificaciones del teléfono se registra aquí (avisos/push). null lo quita (pruebas). */
 export function registerPushChannel(c: PushChannel | null): void {
@@ -61,6 +62,15 @@ export function registerPushChannel(c: PushChannel | null): void {
 }
 
 export function getPushChannel(): PushChannel | null {
+  return pushChannel ?? null;
+}
+
+/** El canal vigente: el registrado o, si nadie registró ninguno, el de Web Push (sin claves VAPID queda apagado). */
+export async function canalPush(): Promise<PushChannel | null> {
+  if (pushChannel === undefined) {
+    const { webPushChannel } = await import("./push/channel");
+    if (pushChannel === undefined) pushChannel = webPushChannel;
+  }
   return pushChannel;
 }
 
@@ -121,7 +131,7 @@ export async function notifyUser(store: PortalStore, userOrId: number | PortalUs
   let omitido: NotifyOmitido = "sin_canal";
 
   // 1) teléfono
-  const push = pushChannel;
+  const push = datos.push ? await canalPush() : null;
   if (datos.push && push && push.available(env) && tipoEncendido(prefs, tipo, "push")) {
     const subs = await store.listPushSubscriptions({ userId: user.id });
     if (subs.length) {

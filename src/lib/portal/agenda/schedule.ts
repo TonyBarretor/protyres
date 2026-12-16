@@ -27,6 +27,7 @@ import { isPaso, tipoLabel, type ProximaAccionConfig } from "./config";
 import { agendaConfig } from "./settings";
 import { dueAtFor, inferTipo } from "./fechas";
 import { mirrorText, setMirror } from "./sync";
+import { alCambiarTareas } from "../avisos/disparador/programados";
 
 export type AgendaUser = Pick<PortalUser, "id" | "nombre" | "rol">;
 
@@ -226,6 +227,8 @@ export async function scheduleNextAction(store: PortalStore, input: ScheduleNext
     { replacePending: true },
   );
   const saved = action!;
+  // corrida S: correo programado de respaldo del aviso a la hora (no espera ni lanza)
+  alCambiarTareas(store, [saved.id, replaced?.id]);
   if (!mirrorDone) opportunity = (await setMirror(store, saved, typeof input.espejo === "string" ? input.espejo : null)) ?? opportunity;
   const label = tipoLabel(cfg, saved.tipo);
   const lines = [
@@ -284,6 +287,7 @@ export async function scheduleFromText(
       const [pending] = await store.listNextActions({ companyId: input.companyId, estado: "pendiente", esPaso: true });
       if (!pending) return { action: null, replaced: null, cancelled: null };
       const cancelled = await store.updateNextAction(pending.id, { estado: "cancelada", doneAt: now, doneBy: input.user.id }, { onlyIfEstado: "pendiente" });
+      alCambiarTareas(store, [cancelled?.id]);
       return { action: null, replaced: null, cancelled };
     }
     const when = input.dueAt ? { dueAt: input.dueAt, conHora: true } : dueAtFor(now, null, cfg.horaSinHora)!;

@@ -39,13 +39,18 @@ export type AvisosMailer = (mail: AvisoEmail & { from: string }, env: Env) => Pr
 /** Cancelar un correo programado (Resend: POST /emails/:id/cancel). */
 export type AvisosCanceler = (id: string, env: Env) => Promise<{ ok: boolean; error?: string }>;
 
+/** Reprogramar un correo programado (Resend: PATCH /emails/:id con scheduled_at). */
+export type AvisosRescheduler = (id: string, at: Date, env: Env) => Promise<{ ok: boolean; error?: string }>;
+
 let override: AvisosMailer | null = null;
 let cancelOverride: AvisosCanceler | null = null;
+let rescheduleOverride: AvisosRescheduler | null = null;
 
-/** Pruebas y simulador: reemplaza el envío y la cancelación (null = los reales). */
-export function configureAvisosMailer(m: AvisosMailer | null, c: AvisosCanceler | null = null): void {
+/** Pruebas y simulador: reemplaza el envío, la cancelación y la reprogramación (null = los reales). */
+export function configureAvisosMailer(m: AvisosMailer | null, c: AvisosCanceler | null = null, r: AvisosRescheduler | null = null): void {
   override = m;
   cancelOverride = c;
+  rescheduleOverride = r;
 }
 
 export type AvisosEmailStatus = { ready: true; from: string } | { ready: false; reason: string };
@@ -95,6 +100,24 @@ export async function cancelAvisoEmail(id: string, env: Env = process.env): Prom
     const { Resend } = await import("resend");
     const resend = new Resend(env.RESEND_API_KEY);
     const { error } = await resend.emails.cancel(id);
+    return error ? { ok: false, error: error.message } : { ok: true };
+  } catch (err) {
+    return { ok: false, error: (err as Error).message };
+  }
+}
+
+/**
+ * Mueve un correo programado a otra hora (Resend `emails.update`: PATCH /emails/:id { scheduled_at }). Un correo ya
+ * enviado o cancelado no se puede mover: { ok: false, error } (quien llama programa uno nuevo).
+ */
+export async function rescheduleAvisoEmail(id: string, at: Date, env: Env = process.env): Promise<{ ok: boolean; error?: string }> {
+  if (rescheduleOverride) return rescheduleOverride(id, at, env);
+  if (override) return { ok: true };
+  if (!avisosEmailStatus(env).ready) return { ok: false, error: "correo no configurado" };
+  try {
+    const { Resend } = await import("resend");
+    const resend = new Resend(env.RESEND_API_KEY);
+    const { error } = await resend.emails.update({ id, scheduledAt: at.toISOString() });
     return error ? { ok: false, error: error.message } : { ok: true };
   } catch (err) {
     return { ok: false, error: (err as Error).message };

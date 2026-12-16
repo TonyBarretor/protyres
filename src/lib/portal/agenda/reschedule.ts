@@ -18,6 +18,7 @@ import { agendaConfig } from "./settings";
 import { materialize, type DerivedRef } from "./complete";
 import { setMirror } from "./sync";
 import type { AgendaUser } from "./schedule";
+import { alCambiarTareas } from "../avisos/disparador/programados";
 
 /** Cambio de cita para la invitación de calendario (la manda quien tiene el contexto del correo). */
 export interface CalendarChange {
@@ -99,6 +100,7 @@ async function replaceWith(store: PortalStore, old: NextAction, patch: Partial<N
     { companyId: old.companyId, opportunityId: old.opportunityId, contactId: old.contactId, userId: old.userId, tipo: old.tipo, esPaso: old.esPaso, dueAt, conHora, nota: old.nota, origen: old.origen, origenRef: old.origenRef, appointmentId, intento: old.intento, createdBy: user.id, at: now },
     { replacePending: true },
   );
+  alCambiarTareas(store, [closed.id, action?.id]); // corrida S: correo programado (cancela el de la vieja, programa el de la nueva)
   return { closed, created: action! };
 }
 
@@ -126,6 +128,7 @@ export async function noFui(store: PortalStore, input: Base & { motivo: string |
     await setMirror(store, created);
   } else {
     closed = (await store.updateNextAction(action.id, { estado: "no_realizada", resultado: "no_fui", motivo, doneAt: now, doneBy: input.user.id }, { onlyIfEstado: "pendiente" })) ?? action;
+    alCambiarTareas(store, [closed.id]);
   }
   const activity =
     action.companyId !== null
@@ -191,6 +194,7 @@ export async function posponer(store: PortalStore, input: Base & { dueAt: Date; 
   if (action.tipo === "visita" && action.appointmentId) return reprogramarVisita(store, { ...input, actionId: action.id, appointmentId: undefined, derived: undefined });
   if (Number.isNaN(input.dueAt.getTime())) return { ok: false, reason: "fecha_invalida", text: "Fecha no válida." };
   const moved = (await store.updateNextAction(action.id, { dueAt: input.dueAt, conHora: input.conHora ?? false }, { onlyIfEstado: "pendiente" })) ?? action;
+  alCambiarTareas(store, [moved.id]); // corrida S: mueve (PATCH) o cancela su correo programado
   await setMirror(store, moved);
   return { ok: true, anterior: action, action: moved, appointment: null, previousAppointment: null, activity: null, calendarLines: [], text: `⏭️ Pospuesta al *${formatLimaDateTime(moved.dueAt)}*.` };
 }

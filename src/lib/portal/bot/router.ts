@@ -123,7 +123,7 @@ export interface ClassifyInput {
 
 // ── comandos explícitos del portal ──
 
-export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion" | "encuesta" | "encuestas" | "datos" | "centro" | "lugar" | "decisor" | "sondeo" | "tipo_cliente" | "modelo" | "modelo_grupo" | "agendar" | "pendientes" | "sin_paso" | "cita_cambio";
+export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion" | "encuesta" | "encuestas" | "datos" | "centro" | "lugar" | "decisor" | "sondeo" | "tipo_cliente" | "modelo" | "modelo_grupo" | "agendar" | "pendientes" | "sin_paso" | "cita_cambio" | "avisos";
 
 interface CommandSpec {
   name: PortalCommandName;
@@ -213,6 +213,8 @@ const COMMANDS: CommandSpec[] = [
   // reenviado por error)
   { name: "cerrar_portal", re: /^(?:cerrar|cierra|cierrame)\s+(?:(?:la\s+|mi\s+)?sesion\s+(?:del?\s+|en\s+el\s+)?)?portal$/ },
   { name: "ayuda_portal", re: /^(?:ayuda|help|comandos)\s+portal$|^portal\s+(?:ayuda|help|comandos)$/ },
+  // corrida S: el enlace a "Avisos" para recibir los avisos en el teléfono (la frase entera, nada más)
+  { name: "avisos", re: /^(?:(?:activar|activa|activame|configurar|ver|mis)\s+)?(?:los\s+)?avisos(?:\s+(?:en\s+)?(?:el\s+|mi\s+)?(?:telefono|celular))?$|^(?:recibir|quiero)\s+(?:los\s+)?avisos(?:\s+(?:en\s+)?(?:el\s+|mi\s+)?(?:telefono|celular))?$/ },
   // corrida M: la sección se llama Agenda; `hoy` sigue sirviendo
   { name: "hoy", re: /^(?:hoy|agenda|mi\s+agenda|ver\s+(?:mi\s+)?agenda|que\s+tengo\s+(?:hoy|para\s+hoy))$/ },
   // corrida J: alta de una empresa que no está en el padrón (con los datos detrás o sin ellos); antes que `empresa`
@@ -315,6 +317,7 @@ const RAW_HEAD: Record<PortalCommandName, RegExp> = {
   agendar: /^/,
   cita_cambio: /^/,
   pendientes: /^[\s\S]*$/,
+  avisos: /^[\s\S]*$/,
   sin_paso: /^[\s\S]*$/,
   direccion:
     /^[¿¡\s]*(?:(?:la\s+)?direcci[oó]n(?:es)?(?:\s+(?:de|del))?(?:\s+(?:la\s+)?empresa)?|(?:d[oó]nde|ad[oó]nde)\s+(?:queda|quedan|se\s+ubica|est[aá]\s+ubicad[ao])|c[oó]mo\s+llego\s+(?:a|al|donde)|ubicaci[oó]n\s+del?)(?![\p{L}\d])/iu,
