@@ -34,7 +34,7 @@ export interface ScheduleMatchVisitInput {
   startsAt: Date;
   lugar?: string | null;
   now?: Date;
-  canal?: "portal" | "whatsapp" | "voz";
+  canal?: "portal" | "whatsapp" | "voz" | "correo";
 }
 
 export type ScheduleMatchVisitResult =
