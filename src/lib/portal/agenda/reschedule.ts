@@ -17,7 +17,7 @@ import { motivoLabel, type ProximaAccionConfig } from "./config";
 import { agendaConfig } from "./settings";
 import { materialize, type DerivedRef } from "./complete";
 import { setMirror } from "./sync";
-import type { AgendaUser } from "./schedule";
+import type { AgendaCanal, AgendaUser } from "./schedule";
 
 /** Cambio de cita para la invitación de calendario (la manda quien tiene el contexto del correo). */
 export interface CalendarChange {
@@ -39,7 +39,7 @@ interface Base {
   derived?: DerivedRef;
   user: AgendaUser;
   now?: Date;
-  canal?: "portal" | "whatsapp" | "voz";
+  canal?: AgendaCanal;
   calendar?: CalendarHook;
   cfg?: ProximaAccionConfig;
 }
