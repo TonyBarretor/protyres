@@ -267,6 +267,18 @@ describe("¿Cómo te fue hoy? (correo de cierre)", () => {
     expect(mails).toHaveLength(0);
     await runCierre({ store, now: new Date(TARDE.getTime() + 61 * 60_000), dryRun: false, env: ENV, log: () => undefined, respetarHora: true });
     expect(mails).toHaveLength(1);
+    // las corridas siguientes de la noche no vuelven a armar la Agenda de quien ya recibió su cierre (cada 5 min hasta medianoche)
+    const lecturas = { n: 0 };
+    const orig = store.listNextActions.bind(store);
+    // (los que no tenían nada a la hora del cierre sí se vuelven a mirar: pueden haber quedado tareas sin registrar)
+    store.listNextActions = (async (...a: Parameters<typeof orig>) => {
+      if (a[0]?.userId === frank.id) lecturas.n++;
+      return orig(...a);
+    }) as typeof store.listNextActions;
+    const luego = await runCierre({ store, now: new Date(TARDE.getTime() + 66 * 60_000), dryRun: false, env: ENV, log: () => undefined, respetarHora: true });
+    expect(lecturas.n).toBe(0);
+    expect(luego.resultados.find((r) => r.userId === frank.id)?.status).toBe("ya_enviado");
+    expect(mails).toHaveLength(1);
   });
 });
 

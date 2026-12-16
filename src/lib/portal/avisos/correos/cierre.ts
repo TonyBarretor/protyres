@@ -119,8 +119,15 @@ export async function runCierre(deps: CorreoJobDeps & { respetarHora?: boolean }
   const generales = await avisosGenerales(store);
   if (!generales.activo) return { ...report, apagado: true };
   if (deps.respetarHora && limaMinutes(now) < hhmm(generales.horaCierre)) return { ...report, antesDeHora: true };
+  // el disparador cada 5 minutos llama hasta medianoche: quien ya recibió su cierre hoy (por correo o teléfono) se salta
+  // sin volver a armar su Agenda (una sola lectura de reminder_sends por corrida)
+  const yaEnviado = deps.dryRun ? new Set<number>() : new Set((await store.listReminderSends({ tipo: "cierre", dia: limaDateKey(now) })).map((r) => r.userId));
   for (const user of destinatariosAgenda(await store.listUsers())) {
     const base = { userId: user.id, nombre: user.nombre };
+    if (yaEnviado.has(user.id)) {
+      report.resultados.push({ ...base, status: "ya_enviado" });
+      continue;
+    }
     try {
       const prefs = await prefsDe(store, user.id, generales);
       if (esDiaSinAvisos(prefs, now)) {
