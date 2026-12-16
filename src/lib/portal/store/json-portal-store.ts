@@ -123,6 +123,7 @@ import type { ValueInvite, ValueInviteInput, ValueResponseFilter, ValueResponseI
 import type { ValueThemesEntry, ValueThemesInput } from "./types";
 import { resolveCreditSave } from "../credit/changes";
 import type { CompanyCredit, CreditHistoryEntry, CreditPdf, CreditSaveInput } from "./types";
+import type { CalendarFeed, PushSubscriptionInput, PushSubscriptionRow, ReminderLinkUse, ReminderSend, ReminderSendFilter, ReminderSendInput, ReminderEstado } from "./types";
 import type { DistritoCount, PortalRuc, SunatBrief, SunatLocal, SunatLocalInput, SunatRecord, SunatRecordInput } from "./types";
 import { byCodeNullsLast, distritoCounts, inDistrito, sunatAlertRank, sunatBrief } from "./shared";
 import { JUEGOS_SONDEO, PAPELES_COMPRA } from "./types";
@@ -224,6 +225,11 @@ interface FileData {
   /** Corrida M: modelo por placa y tabla modelo -> medida. */
   vehicleModels?: VehicleModel[];
   modeloMedidas?: ModeloMedida[];
+  /** Corrida S: recordatorios. */
+  reminderSends?: ReminderSend[];
+  reminderLinkUses?: ReminderLinkUse[];
+  calendarFeeds?: CalendarFeed[];
+  pushSubscriptions?: PushSubscriptionRow[];
 }
 
 /** Campos Date por colección (JSON los guarda como texto ISO). */
@@ -269,6 +275,10 @@ const DATE_FIELDS: Record<string, string[]> = {
   portalSettings: ["updatedAt"],
   vehicleModels: ["createdAt", "updatedAt"],
   modeloMedidas: ["createdAt", "updatedAt"],
+  reminderSends: ["programadoPara", "createdAt"],
+  reminderLinkUses: ["usedAt"],
+  calendarFeeds: ["createdAt"],
+  pushSubscriptions: ["createdAt", "lastOkAt"],
 };
 
 const DEBOUNCE_MS = 300;
@@ -442,6 +452,11 @@ export class JsonPortalStore implements PortalStore {
   /** Corrida M: modelo por placa (clave sin guion) y tabla modelo -> medida. */
   private vehicleModels = new Map<string, VehicleModel>();
   private modeloMedidas = new Map<number, ModeloMedida>();
+  /** Corrida S: recordatorios. */
+  private reminderSends = new Map<number, ReminderSend>();
+  private reminderLinkUses = new Map<string, ReminderLinkUse>();
+  private calendarFeeds = new Map<number, CalendarFeed>();
+  private pushSubs = new Map<string, PushSubscriptionRow>();
   /**
    * Límite de intentos (corrida E, punto 5): solo en memoria, no va al archivo (el store JSON es de un proceso; en
    * producción manda la tabla rate_limit_hits de Postgres). Clave `bucket|ventana`.
@@ -560,6 +575,10 @@ export class JsonPortalStore implements PortalStore {
     for (const a of revive("nextActions", raw.nextActions)) this.nextActions.set(a.id, a);
     for (const m of revive("vehicleModels", raw.vehicleModels)) this.vehicleModels.set(m.placaKey, m);
     for (const m of revive("modeloMedidas", raw.modeloMedidas)) this.modeloMedidas.set(m.id, m);
+    for (const r of revive("reminderSends", raw.reminderSends)) this.reminderSends.set(r.id, r);
+    for (const r of revive("reminderLinkUses", raw.reminderLinkUses)) this.reminderLinkUses.set(r.jti, r);
+    for (const r of revive("calendarFeeds", raw.calendarFeeds)) this.calendarFeeds.set(r.userId, r);
+    for (const r of revive("pushSubscriptions", raw.pushSubscriptions)) this.pushSubs.set(r.endpoint, r);
     this.migrateOperacionPlaces();
   }
 
@@ -623,6 +642,10 @@ export class JsonPortalStore implements PortalStore {
       portalSettings: [...this.portalSettings.values()],
       vehicleModels: [...this.vehicleModels.values()],
       modeloMedidas: [...this.modeloMedidas.values()],
+      reminderSends: [...this.reminderSends.values()],
+      reminderLinkUses: [...this.reminderLinkUses.values()],
+      calendarFeeds: [...this.calendarFeeds.values()],
+      pushSubscriptions: [...this.pushSubs.values()],
     };
   }
 
@@ -2352,6 +2375,146 @@ export class JsonPortalStore implements PortalStore {
 
   async setPortalSetting(key: string, value: unknown, userId: number | null, at: Date = new Date()): Promise<void> {
     this.portalSettings.set(key, { key, value: structuredClone(value), updatedBy: userId, updatedAt: at });
+    this.changed();
+  }
+
+  // ── corrida S: recordatorios ──
+
+  async claimReminderSend(input: ReminderSendInput): Promise<ReminderSend | null> {
+    if ([...this.reminderSends.values()].some((r) => r.dedupeKey === input.dedupeKey)) return null;
+    const id = Math.max(0, ...this.reminderSends.keys()) + 1;
+    const r: ReminderSend = {
+      id,
+      userId: input.userId,
+      tipo: input.tipo,
+      canal: input.canal,
+      dedupeKey: input.dedupeKey,
+      dia: input.dia,
+      taskKeys: [...(input.taskKeys ?? [])],
+      actionId: input.actionId ?? null,
+      asunto: input.asunto ?? null,
+      estado: input.estado,
+      providerId: input.providerId ?? null,
+      programadoPara: input.programadoPara ?? null,
+      error: input.error ?? null,
+      createdAt: input.at ?? new Date(),
+    };
+    this.reminderSends.set(id, r);
+    this.changed();
+    return { ...r, taskKeys: [...r.taskKeys] };
+  }
+
+  async updateReminderSend(id: number, patch: { estado?: ReminderEstado; providerId?: string | null; error?: string | null; programadoPara?: Date | null }): Promise<ReminderSend | null> {
+    const r = this.reminderSends.get(id);
+    if (!r) return null;
+    const next: ReminderSend = { ...r, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) };
+    this.reminderSends.set(id, next);
+    this.changed();
+    return { ...next, taskKeys: [...next.taskKeys] };
+  }
+
+  async getReminderSendByKey(dedupeKey: string): Promise<ReminderSend | null> {
+    const r = [...this.reminderSends.values()].find((x) => x.dedupeKey === dedupeKey);
+    return r ? { ...r, taskKeys: [...r.taskKeys] } : null;
+  }
+
+  async listReminderSends(f: ReminderSendFilter = {}): Promise<ReminderSend[]> {
+    const rows = [...this.reminderSends.values()]
+      .filter(
+        (r) =>
+          (f.userId === undefined || r.userId === f.userId) &&
+          (!f.userIds || f.userIds.includes(r.userId)) &&
+          (f.tipo === undefined || r.tipo === f.tipo) &&
+          (!f.tipos || f.tipos.includes(r.tipo)) &&
+          (f.canal === undefined || r.canal === f.canal) &&
+          (f.estado === undefined || r.estado === f.estado) &&
+          (!f.estados || f.estados.includes(r.estado)) &&
+          (f.actionId === undefined || r.actionId === f.actionId) &&
+          (f.dia === undefined || r.dia === f.dia) &&
+          (!f.desde || r.createdAt.getTime() >= f.desde.getTime()) &&
+          (!f.hasta || r.createdAt.getTime() < f.hasta.getTime()),
+      )
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id - a.id)
+      .map((r) => ({ ...r, taskKeys: [...r.taskKeys] }));
+    return f.limit !== undefined ? rows.slice(0, f.limit) : rows;
+  }
+
+  async useReminderLink(input: Omit<ReminderLinkUse, "usedAt"> & { at?: Date }): Promise<{ first: boolean; use: ReminderLinkUse }> {
+    const prev = this.reminderLinkUses.get(input.jti);
+    if (prev) return { first: false, use: { ...prev } };
+    const use: ReminderLinkUse = { jti: input.jti, userId: input.userId, taskKey: input.taskKey, accion: input.accion, resultado: input.resultado ?? null, usedAt: input.at ?? new Date() };
+    this.reminderLinkUses.set(use.jti, use);
+    this.changed();
+    return { first: true, use: { ...use } };
+  }
+
+  async getReminderLinkUse(jti: string): Promise<ReminderLinkUse | null> {
+    const r = this.reminderLinkUses.get(jti);
+    return r ? { ...r } : null;
+  }
+
+  async listReminderLinkUses(f: { userId?: number; desde?: Date; hasta?: Date } = {}): Promise<ReminderLinkUse[]> {
+    return [...this.reminderLinkUses.values()]
+      .filter((r) => (f.userId === undefined || r.userId === f.userId) && (!f.desde || r.usedAt.getTime() >= f.desde.getTime()) && (!f.hasta || r.usedAt.getTime() < f.hasta.getTime()))
+      .sort((a, b) => b.usedAt.getTime() - a.usedAt.getTime())
+      .map((r) => ({ ...r }));
+  }
+
+  async getCalendarFeed(userId: number): Promise<CalendarFeed | null> {
+    const r = this.calendarFeeds.get(userId);
+    return r ? { ...r } : null;
+  }
+
+  async getCalendarFeedByHash(tokenHash: string): Promise<CalendarFeed | null> {
+    const r = [...this.calendarFeeds.values()].find((x) => x.tokenHash === tokenHash);
+    return r ? { ...r } : null;
+  }
+
+  async setCalendarFeed(userId: number, tokenHash: string, at: Date = new Date()): Promise<CalendarFeed> {
+    const r: CalendarFeed = { userId, tokenHash, createdAt: at };
+    this.calendarFeeds.set(userId, r);
+    this.changed();
+    return { ...r };
+  }
+
+  async deleteCalendarFeed(userId: number): Promise<void> {
+    if (this.calendarFeeds.delete(userId)) this.changed();
+  }
+
+  async upsertPushSubscription(input: PushSubscriptionInput): Promise<PushSubscriptionRow> {
+    const prev = this.pushSubs.get(input.endpoint);
+    const row: PushSubscriptionRow = {
+      id: prev?.id ?? Math.max(0, ...[...this.pushSubs.values()].map((p) => p.id)) + 1,
+      userId: input.userId,
+      endpoint: input.endpoint,
+      p256dh: input.p256dh,
+      auth: input.auth,
+      userAgent: input.userAgent ?? prev?.userAgent ?? null,
+      createdAt: prev && prev.userId === input.userId ? prev.createdAt : (input.at ?? new Date()),
+      lastOkAt: prev && prev.userId === input.userId ? prev.lastOkAt : null,
+      lastError: null,
+    };
+    this.pushSubs.set(row.endpoint, row);
+    this.changed();
+    return { ...row };
+  }
+
+  async listPushSubscriptions(f: { userId?: number } = {}): Promise<PushSubscriptionRow[]> {
+    return [...this.pushSubs.values()].filter((r) => f.userId === undefined || r.userId === f.userId).sort((a, b) => a.id - b.id).map((r) => ({ ...r }));
+  }
+
+  async deletePushSubscription(endpoint: string, userId?: number): Promise<boolean> {
+    const r = this.pushSubs.get(endpoint);
+    if (!r || (userId !== undefined && r.userId !== userId)) return false;
+    this.pushSubs.delete(endpoint);
+    this.changed();
+    return true;
+  }
+
+  async markPushSubscription(endpoint: string, patch: { lastOkAt?: Date | null; lastError?: string | null }): Promise<void> {
+    const r = this.pushSubs.get(endpoint);
+    if (!r) return;
+    this.pushSubs.set(endpoint, { ...r, ...(patch.lastOkAt !== undefined ? { lastOkAt: patch.lastOkAt } : {}), ...(patch.lastError !== undefined ? { lastError: patch.lastError } : {}) });
     this.changed();
   }
 

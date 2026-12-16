@@ -6,6 +6,7 @@ import { MatchSchema } from "./match/config";
 import { SunatSchema } from "./sunat/config";
 import { DatosSchema } from "./datos/config";
 import { ProximaAccionSchema } from "./agenda/config";
+import { AvisosSchema } from "./avisos/config";
 
 /** Portal settings (config/portal.json). Other blocks add their own keys here; unknown keys are kept. */
 const ImportSchema = z.object({
@@ -152,6 +153,13 @@ const PublicInputsSchema = z.looseObject({
       /** Corrida N: encuesta de valor (/encuesta/v/<token> por IP y por token; /encuesta/valor solo por IP). */
       valorView: RateRuleSchema.default({ windowMinutes: 60, perIp: 300, perToken: 300 }),
       valorSubmit: RateRuleSchema.default({ windowMinutes: 60, perIp: 200, perToken: 150 }),
+      /** Corrida S: enlaces de un toque del correo (/r/<token>): abrir y confirmar. */
+      enlaceView: RateRuleSchema.default({ windowMinutes: 60, perIp: 120, perToken: 20 }),
+      enlaceSubmit: RateRuleSchema.default({ windowMinutes: 60, perIp: 60, perToken: 5 }),
+      /** Corrida S: disparador de avisos cada 5 minutos (pg_cron de Supabase: 12 por hora desde la misma IP). */
+      cronAvisos: RateRuleSchema.default({ windowMinutes: 60, perIp: 30 }),
+      /** Corrida S: suscripción al calendario (/api/calendario/<token>.ics): un calendario la pide cada pocas horas. */
+      calendarFeed: RateRuleSchema.default({ windowMinutes: 60, perIp: 120, perToken: 60 }),
     })
     .prefault({}),
   /** Token de enlace (login o encuesta) más largo que esto: se rechaza sin tocar la base. */
@@ -243,6 +251,8 @@ export const PortalConfigSchema = z.looseObject({
   datos: DatosSchema.prefault({}),
   /** Corrida M: próxima acción con tipo y Agenda (src/lib/portal/agenda/config.ts). */
   proximaAccion: ProximaAccionSchema.prefault({}),
+  /** Corrida S: recordatorios de la Agenda (src/lib/portal/avisos/config.ts). */
+  avisos: AvisosSchema.prefault({}),
 });
 
 export type PortalConfig = z.infer<typeof PortalConfigSchema>;

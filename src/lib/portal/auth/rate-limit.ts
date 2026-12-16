@@ -17,7 +17,7 @@ import type { PortalStore } from "../store/types";
 
 type Env = Record<string, string | undefined>;
 
-export type RateScope = "login" | "surveyView" | "surveySubmit" | "cron" | "valorView" | "valorSubmit";
+export type RateScope = "login" | "surveyView" | "surveySubmit" | "cron" | "valorView" | "valorSubmit" | "enlaceView" | "enlaceSubmit" | "cronAvisos" | "calendarFeed";
 
 export interface RateLimitDeps {
   store: Pick<PortalStore, "hitRateLimit"> | (() => Promise<Pick<PortalStore, "hitRateLimit">>);

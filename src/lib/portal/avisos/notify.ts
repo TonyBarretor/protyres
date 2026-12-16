@@ -1,0 +1,191 @@
+/**
+ * Corrida S — `notifyUser`: la única puerta para avisar a un usuario del portal (vendedor, supervisor, administrador;
+ * nunca a clientes). Elige el canal:
+ *   1. notificación del teléfono (Web Push) si el aviso la trae, hay un canal push registrado (avisos/push) y el usuario
+ *      tiene un dispositivo activo;
+ *   2. si no llegó por el teléfono (o el usuario pidió `tambienPorCorreo`), correo a users.email.
+ * Nunca los dos para el mismo aviso salvo que el usuario lo pida. Sin WhatsApp proactivo (cuesta por mensaje; ver
+ * PROGRESO.md, corrida S).
+ *
+ * Freno, en este orden: interruptor general (`avisos.activo`), día sin avisos del usuario (domingo por defecto), el
+ * tipo apagado en sus preferencias, horario 7:00–20:00 de Lima (los correos de la mañana y del cierre salen por el cron
+ * a su hora y no lo miran: `ignorarHorario`), y topes diarios (correos de Agenda y notificaciones).
+ *
+ * Idempotencia: cada aviso lleva una `dedupeKey` estable; se reserva en reminder_sends antes de enviar (insert … on
+ * conflict do nothing), así dos corridas del disparador a la vez no avisan dos veces. Cada envío queda registrado (a
+ * quién, cuándo, qué tareas, canal y resultado) para la medición del Tablero.
+ */
+import type { PortalStore, PortalUser, ReminderCanal, ReminderSend } from "../store/types";
+import { limaDateKey, limaStartOfDay } from "../ui/time";
+import { TIPOS_CON_TOPE_CORREO, type AvisoTipo, type AvisosConfig, type AvisosPrefs } from "./config";
+import { sendAvisoEmail, type AvisoEmail } from "./email";
+import { avisosGenerales, dentroDeHorario, esDiaSinAvisos, prefsDe } from "./prefs";
+
+type Env = Record<string, string | undefined>;
+
+/** Contenido de la notificación del teléfono. Sin costos, márgenes ni datos sensibles (se ve en la pantalla bloqueada). */
+export interface PushPayload {
+  title: string;
+  body: string;
+  /** Al tocarla (relativa al portal: "/portal/agenda?tarea=na:55"). */
+  url: string;
+  /** Agrupa/reemplaza notificaciones del mismo asunto. */
+  tag?: string;
+  /** Botones (Android; iOS no los muestra: la pantalla que se abre los repite). */
+  actions?: { action: string; title: string }[];
+}
+
+export interface AvisoDatos {
+  /** Estable por aviso: "tu_dia:12:2026-12-16", "hora:na:55:2026-12-16T15:00:00.000Z". */
+  dedupeKey: string;
+  taskKeys?: string[];
+  actionId?: number | null;
+  push?: PushPayload | null;
+  correo?: Omit<AvisoEmail, "to"> | null;
+  /** Correo de la mañana / cierre / semanal: salen a su hora desde el cron; no se aplica el horario. */
+  ignorarHorario?: boolean;
+}
+
+export interface PushChannel {
+  /** ¿Hay claves (VAPID) para enviar? */
+  available(env: Env): boolean;
+  /** Envía a los dispositivos del usuario; devuelve si llegó a alguno (las suscripciones 404/410 se borran dentro). */
+  send(store: PortalStore, user: Pick<PortalUser, "id">, payload: PushPayload, env: Env): Promise<{ delivered: number; error?: string }>;
+}
+
+let pushChannel: PushChannel | null = null;
+
+/** El módulo de notificaciones del teléfono se registra aquí (avisos/push). null lo quita (pruebas). */
+export function registerPushChannel(c: PushChannel | null): void {
+  pushChannel = c;
+}
+
+export function getPushChannel(): PushChannel | null {
+  return pushChannel;
+}
+
+export type NotifyOmitido = "apagado" | "dia_sin_avisos" | "tipo_apagado" | "fuera_de_horario" | "tope" | "ya_enviado" | "sin_canal" | "usuario_inactivo";
+
+export type NotifyResult =
+  | { ok: true; canales: ReminderCanal[]; sends: ReminderSend[]; dryRun?: boolean }
+  | { ok: false; omitido: NotifyOmitido; detalle?: string; sends?: ReminderSend[] };
+
+export interface NotifyDeps {
+  now?: Date;
+  env?: Env;
+  log?: (m: string) => void;
+  /** true: no envía ni registra; dice qué haría. */
+  dryRun?: boolean;
+  /** Ya leídos en esta corrida (el cron los reutiliza entre usuarios). */
+  generales?: AvisosConfig;
+  prefs?: AvisosPrefs;
+}
+
+/** ¿El tipo está encendido en las preferencias? (los que no tienen interruptor propio, siempre). */
+export function tipoEncendido(prefs: AvisosPrefs, tipo: AvisoTipo, canal: ReminderCanal): boolean {
+  if (canal === "push") {
+    const p = prefs.push;
+    if (tipo === "tarea_con_hora") return p.tareaConHora;
+    if (tipo === "como_te_fue") return p.comoTeFue;
+    if (tipo === "vencidas") return p.vencidas;
+    if (tipo === "tu_dia") return p.tuDia;
+    if (tipo === "encuesta") return p.encuesta;
+    return true;
+  }
+  if (tipo === "tu_dia") return prefs.correoManana;
+  if (tipo === "cierre") return prefs.correoCierre;
+  return true;
+}
+
+async function enviadosHoy(store: PortalStore, userId: number, canal: ReminderCanal, now: Date, tipos?: readonly string[]): Promise<number> {
+  const rows = await store.listReminderSends({ userId, canal, desde: limaStartOfDay(now), estados: ["enviado", "programado"] });
+  return tipos ? rows.filter((r) => tipos.includes(r.tipo)).length : rows.length;
+}
+
+export async function notifyUser(store: PortalStore, userOrId: number | PortalUser, tipo: AvisoTipo, datos: AvisoDatos, deps: NotifyDeps = {}): Promise<NotifyResult> {
+  const now = deps.now ?? new Date();
+  const env = deps.env ?? (process.env as Env);
+  const log = deps.log ?? (() => undefined);
+  const user = typeof userOrId === "number" ? await store.getUser(userOrId) : userOrId;
+  if (!user || !user.activo) return { ok: false, omitido: "usuario_inactivo" };
+  const gen = deps.generales ?? (await avisosGenerales(store));
+  if (!gen.activo && tipo !== "prueba") return { ok: false, omitido: "apagado" };
+  const prefs = deps.prefs ?? (await prefsDe(store, user.id, gen));
+  if (tipo !== "prueba" && esDiaSinAvisos(prefs, now)) return { ok: false, omitido: "dia_sin_avisos" };
+  if (!datos.ignorarHorario && tipo !== "prueba" && !dentroDeHorario(gen, now)) return { ok: false, omitido: "fuera_de_horario" };
+
+  const dia = limaDateKey(now);
+  const sends: ReminderSend[] = [];
+  const canales: ReminderCanal[] = [];
+  let pushOk = false;
+  let omitido: NotifyOmitido = "sin_canal";
+
+  // 1) teléfono
+  const push = pushChannel;
+  if (datos.push && push && push.available(env) && tipoEncendido(prefs, tipo, "push")) {
+    const subs = await store.listPushSubscriptions({ userId: user.id });
+    if (subs.length) {
+      if (tipo !== "prueba" && (await enviadosHoy(store, user.id, "push", now)) >= gen.topePushDia) omitido = "tope";
+      else if (deps.dryRun) {
+        pushOk = true;
+        canales.push("push");
+      } else {
+        const claim = await store.claimReminderSend({ userId: user.id, tipo, canal: "push", dedupeKey: `${datos.dedupeKey}:push`, dia, taskKeys: datos.taskKeys, actionId: datos.actionId ?? null, asunto: datos.push.title, estado: "enviado", at: now });
+        if (!claim) omitido = "ya_enviado";
+        else {
+          const r = await push.send(store, user, datos.push, env).catch((err: unknown) => ({ delivered: 0, error: (err as Error).message }));
+          if (r.delivered > 0) {
+            pushOk = true;
+            canales.push("push");
+            sends.push(claim);
+          } else {
+            log(`avisos: no llegó al teléfono de ${user.nombre}: ${r.error ?? "sin dispositivos activos"}`);
+            sends.push((await store.updateReminderSend(claim.id, { estado: "error", error: r.error ?? "sin dispositivos activos" })) ?? claim);
+          }
+        }
+      }
+    }
+  }
+
+  // 2) correo (si no llegó al teléfono, o si lo pidió además)
+  if (datos.correo && (!pushOk || prefs.tambienPorCorreo) && tipoEncendido(prefs, tipo, "correo")) {
+    const to = (user.email ?? "").trim();
+    if (!to) {
+      if (!pushOk) omitido = "sin_canal";
+    } else if (tipo !== "prueba" && TIPOS_CON_TOPE_CORREO.includes(tipo) && (await enviadosHoy(store, user.id, "correo", now, TIPOS_CON_TOPE_CORREO)) >= gen.topeCorreosDia) {
+      if (!pushOk) omitido = "tope";
+    } else if (deps.dryRun) {
+      canales.push("correo");
+    } else {
+      const claim = await store.claimReminderSend({
+        userId: user.id,
+        tipo,
+        canal: "correo",
+        dedupeKey: `${datos.dedupeKey}:correo`,
+        dia,
+        taskKeys: datos.taskKeys,
+        actionId: datos.actionId ?? null,
+        asunto: datos.correo.subject,
+        estado: datos.correo.scheduledAt ? "programado" : "enviado",
+        programadoPara: datos.correo.scheduledAt ?? null,
+        at: now,
+      });
+      if (!claim) {
+        if (!pushOk) omitido = "ya_enviado";
+      } else {
+        const r = await sendAvisoEmail({ ...datos.correo, to }, env);
+        if (r.sent) {
+          canales.push("correo");
+          sends.push((await store.updateReminderSend(claim.id, { providerId: r.id ?? null })) ?? claim);
+        } else {
+          log(`avisos: no pude enviar el correo a ${user.nombre}: ${r.error ?? "?"}`);
+          sends.push((await store.updateReminderSend(claim.id, { estado: "error", error: r.error ?? "no enviado" })) ?? claim);
+        }
+      }
+    }
+  } else if (!pushOk && datos.correo && !tipoEncendido(prefs, tipo, "correo")) omitido = "tipo_apagado";
+  else if (!pushOk && !datos.correo && datos.push && !tipoEncendido(prefs, tipo, "push")) omitido = "tipo_apagado";
+
+  if (canales.length) return { ok: true, canales, sends, ...(deps.dryRun ? { dryRun: true } : {}) };
+  return { ok: false, omitido, sends };
+}

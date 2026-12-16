@@ -32,6 +32,7 @@ import {
 } from "./shared";
 import type { SaleClientDoc, SaleDetail, SaleDocType, SaleLineType, SalesClientRow, SalesClientSort, SalesListClientRow, SalesListFilter, SalesListSummary, SalesQuery, SalesUpload, SalesUploadInput, ServiceType } from "./types";
 import type { DataLoad, DataLoadCanal, DataLoadInput, PortalDataCounts } from "./types";
+import type { CalendarFeed, PushSubscriptionInput, PushSubscriptionRow, ReminderCanal, ReminderEstado, ReminderLinkUse, ReminderSend, ReminderSendFilter, ReminderSendInput } from "./types";
 import type { DistritoCount, PortalRuc, SunatAlertMatch, SunatBrief, SunatLocal, SunatLocalInput, SunatPiezasRecord, SunatRecord, SunatRecordInput } from "./types";
 import { distritoCounts } from "./shared";
 import { JUEGOS_SONDEO, NEXT_ACTION_PASOS, PAPELES_COMPRA } from "./types";
@@ -215,6 +216,37 @@ function toModeloMedida(r: Row): ModeloMedida {
 }
 
 const date = (v: unknown): Date | null => (v === null || v === undefined ? null : v instanceof Date ? v : new Date(String(v)));
+
+// corrida S: recordatorios
+const toReminderSend = (r: postgres.Row): ReminderSend => ({
+  id: Number(r.id),
+  userId: Number(r.user_id),
+  tipo: String(r.tipo),
+  canal: String(r.canal) as ReminderCanal,
+  dedupeKey: String(r.dedupe_key),
+  dia: String(r.dia),
+  taskKeys: ((r.task_keys as string[] | null) ?? []).map(String),
+  actionId: num(r.action_id),
+  asunto: str(r.asunto),
+  estado: String(r.estado) as ReminderEstado,
+  providerId: str(r.provider_id),
+  programadoPara: date(r.programado_para),
+  error: str(r.error),
+  createdAt: date(r.created_at)!,
+});
+const toLinkUse = (r: postgres.Row): ReminderLinkUse => ({ jti: String(r.jti), userId: Number(r.user_id), taskKey: String(r.task_key), accion: String(r.accion), resultado: str(r.resultado), usedAt: date(r.used_at)! });
+const toFeed = (r: postgres.Row): CalendarFeed => ({ userId: Number(r.user_id), tokenHash: String(r.token_hash), createdAt: date(r.created_at)! });
+const toPushSub = (r: postgres.Row): PushSubscriptionRow => ({
+  id: Number(r.id),
+  userId: Number(r.user_id),
+  endpoint: String(r.endpoint),
+  p256dh: String(r.p256dh),
+  auth: String(r.auth),
+  userAgent: str(r.user_agent),
+  createdAt: date(r.created_at)!,
+  lastOkAt: date(r.last_ok_at),
+  lastError: str(r.last_error),
+});
 
 /** Corrida O: fila de data_loads. */
 function toDataLoad(r: Record<string, unknown>): DataLoad {
@@ -2691,6 +2723,139 @@ export class PgPortalStore implements PortalStore {
     await this.sql`
       insert into portal_settings (key, value, updated_by, updated_at) values (${key}, ${this.sql.json(value as postgres.JSONValue)}::jsonb, ${userId}, ${at})
       on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`;
+  }
+
+  // ── corrida S: recordatorios ──
+
+  async claimReminderSend(input: ReminderSendInput): Promise<ReminderSend | null> {
+    const [r] = await this.sql`
+      insert into reminder_sends (user_id, tipo, canal, dedupe_key, dia, task_keys, action_id, asunto, estado, provider_id, programado_para, error, created_at)
+      values (${input.userId}, ${input.tipo}, ${input.canal}, ${input.dedupeKey}, ${input.dia}, ${input.taskKeys ?? []}::text[], ${input.actionId ?? null}, ${input.asunto ?? null},
+        ${input.estado}, ${input.providerId ?? null}, ${input.programadoPara ?? null}, ${input.error ?? null}, ${input.at ?? new Date()})
+      on conflict (dedupe_key) do nothing
+      returning *`;
+    return r ? toReminderSend(r) : null;
+  }
+
+  async updateReminderSend(id: number, patch: { estado?: ReminderEstado; providerId?: string | null; error?: string | null; programadoPara?: Date | null }): Promise<ReminderSend | null> {
+    const [r] = await this.sql`
+      update reminder_sends set
+        estado = coalesce(${patch.estado ?? null}, estado),
+        provider_id = case when ${patch.providerId !== undefined} then ${patch.providerId ?? null} else provider_id end,
+        error = case when ${patch.error !== undefined} then ${patch.error ?? null} else error end,
+        programado_para = case when ${patch.programadoPara !== undefined} then ${patch.programadoPara ?? null}::timestamptz else programado_para end
+      where id = ${id}
+      returning *`;
+    return r ? toReminderSend(r) : null;
+  }
+
+  async getReminderSendByKey(dedupeKey: string): Promise<ReminderSend | null> {
+    const [r] = await this.sql`select * from reminder_sends where dedupe_key = ${dedupeKey}`;
+    return r ? toReminderSend(r) : null;
+  }
+
+  async listReminderSends(f: ReminderSendFilter = {}): Promise<ReminderSend[]> {
+    const rows = await this.sql`
+      select * from reminder_sends where true
+        ${f.userId !== undefined ? this.sql`and user_id = ${f.userId}` : this.sql``}
+        ${f.userIds ? this.sql`and user_id = any(${f.userIds}::int[])` : this.sql``}
+        ${f.tipo !== undefined ? this.sql`and tipo = ${f.tipo}` : this.sql``}
+        ${f.tipos ? this.sql`and tipo = any(${f.tipos as string[]}::text[])` : this.sql``}
+        ${f.canal !== undefined ? this.sql`and canal = ${f.canal}` : this.sql``}
+        ${f.estado !== undefined ? this.sql`and estado = ${f.estado}` : this.sql``}
+        ${f.estados ? this.sql`and estado = any(${f.estados as string[]}::text[])` : this.sql``}
+        ${f.actionId !== undefined ? this.sql`and action_id = ${f.actionId}` : this.sql``}
+        ${f.dia !== undefined ? this.sql`and dia = ${f.dia}` : this.sql``}
+        ${f.desde ? this.sql`and created_at >= ${f.desde}` : this.sql``}
+        ${f.hasta ? this.sql`and created_at < ${f.hasta}` : this.sql``}
+      order by created_at desc, id desc
+      ${f.limit !== undefined ? this.sql`limit ${f.limit}` : this.sql``}`;
+    return rows.map(toReminderSend);
+  }
+
+  async useReminderLink(input: Omit<ReminderLinkUse, "usedAt"> & { at?: Date }): Promise<{ first: boolean; use: ReminderLinkUse }> {
+    const [r] = await this.sql`
+      insert into reminder_link_uses (jti, user_id, task_key, accion, resultado, used_at)
+      values (${input.jti}, ${input.userId}, ${input.taskKey}, ${input.accion}, ${input.resultado ?? null}, ${input.at ?? new Date()})
+      on conflict (jti) do nothing
+      returning *`;
+    if (r) return { first: true, use: toLinkUse(r) };
+    const [prev] = await this.sql`select * from reminder_link_uses where jti = ${input.jti}`;
+    return { first: false, use: toLinkUse(prev) };
+  }
+
+  async getReminderLinkUse(jti: string): Promise<ReminderLinkUse | null> {
+    const [r] = await this.sql`select * from reminder_link_uses where jti = ${jti}`;
+    return r ? toLinkUse(r) : null;
+  }
+
+  async listReminderLinkUses(f: { userId?: number; desde?: Date; hasta?: Date } = {}): Promise<ReminderLinkUse[]> {
+    const rows = await this.sql`
+      select * from reminder_link_uses where true
+        ${f.userId !== undefined ? this.sql`and user_id = ${f.userId}` : this.sql``}
+        ${f.desde ? this.sql`and used_at >= ${f.desde}` : this.sql``}
+        ${f.hasta ? this.sql`and used_at < ${f.hasta}` : this.sql``}
+      order by used_at desc`;
+    return rows.map(toLinkUse);
+  }
+
+  async getCalendarFeed(userId: number): Promise<CalendarFeed | null> {
+    const [r] = await this.sql`select * from calendar_feeds where user_id = ${userId}`;
+    return r ? toFeed(r) : null;
+  }
+
+  async getCalendarFeedByHash(tokenHash: string): Promise<CalendarFeed | null> {
+    const [r] = await this.sql`select * from calendar_feeds where token_hash = ${tokenHash}`;
+    return r ? toFeed(r) : null;
+  }
+
+  async setCalendarFeed(userId: number, tokenHash: string, at: Date = new Date()): Promise<CalendarFeed> {
+    const [r] = await this.sql`
+      insert into calendar_feeds (user_id, token_hash, created_at) values (${userId}, ${tokenHash}, ${at})
+      on conflict (user_id) do update set token_hash = excluded.token_hash, created_at = excluded.created_at
+      returning *`;
+    return toFeed(r);
+  }
+
+  async deleteCalendarFeed(userId: number): Promise<void> {
+    await this.sql`delete from calendar_feeds where user_id = ${userId}`;
+  }
+
+  async upsertPushSubscription(input: PushSubscriptionInput): Promise<PushSubscriptionRow> {
+    const at = input.at ?? new Date();
+    const [r] = await this.sql`
+      insert into push_subscriptions (user_id, endpoint, p256dh, auth, user_agent, created_at)
+      values (${input.userId}, ${input.endpoint}, ${input.p256dh}, ${input.auth}, ${input.userAgent ?? null}, ${at})
+      on conflict (endpoint) do update set
+        p256dh = excluded.p256dh,
+        auth = excluded.auth,
+        user_agent = coalesce(excluded.user_agent, push_subscriptions.user_agent),
+        created_at = case when push_subscriptions.user_id = excluded.user_id then push_subscriptions.created_at else excluded.created_at end,
+        last_ok_at = case when push_subscriptions.user_id = excluded.user_id then push_subscriptions.last_ok_at else null end,
+        user_id = excluded.user_id,
+        last_error = null
+      returning *`;
+    return toPushSub(r);
+  }
+
+  async listPushSubscriptions(f: { userId?: number } = {}): Promise<PushSubscriptionRow[]> {
+    const rows = await this.sql`
+      select * from push_subscriptions where true ${f.userId !== undefined ? this.sql`and user_id = ${f.userId}` : this.sql``} order by id`;
+    return rows.map(toPushSub);
+  }
+
+  async deletePushSubscription(endpoint: string, userId?: number): Promise<boolean> {
+    const rows = await this.sql`
+      delete from push_subscriptions where endpoint = ${endpoint} ${userId !== undefined ? this.sql`and user_id = ${userId}` : this.sql``} returning id`;
+    return rows.length > 0;
+  }
+
+  async markPushSubscription(endpoint: string, patch: { lastOkAt?: Date | null; lastError?: string | null }): Promise<void> {
+    await this.sql`
+      update push_subscriptions set
+        last_ok_at = case when ${patch.lastOkAt !== undefined} then ${patch.lastOkAt ?? null}::timestamptz else last_ok_at end,
+        last_error = case when ${patch.lastError !== undefined} then ${patch.lastError ?? null} else last_error end
+      where endpoint = ${endpoint}`;
   }
 
   // ── encuesta de valor (corrida N) ──

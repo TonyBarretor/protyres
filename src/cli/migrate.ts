@@ -925,6 +925,56 @@ export const STATEMENTS = [
     updated_at timestamptz not null default now()
   )`,
   `create unique index if not exists modelo_medidas_key_idx on modelo_medidas (marca_key, modelo_key)`,
+  // Corrida S: recordatorios. Registro de cada aviso (tope diario, idempotencia del disparador cada 5 min, correos
+  // programados y medición), usos de los enlaces de un toque del correo, la dirección privada del calendario de cada
+  // usuario (solo el hash del token) y las suscripciones Web Push por dispositivo.
+  `create table if not exists reminder_sends (
+    id serial primary key,
+    user_id integer not null,
+    tipo text not null,
+    canal text not null,
+    dedupe_key text not null,
+    dia text not null,
+    task_keys text[] not null default '{}',
+    action_id integer,
+    asunto text,
+    estado text not null,
+    provider_id text,
+    programado_para timestamptz,
+    error text,
+    created_at timestamptz not null default now()
+  )`,
+  `create unique index if not exists reminder_sends_dedupe_idx on reminder_sends (dedupe_key)`,
+  `create index if not exists reminder_sends_user_idx on reminder_sends (user_id, created_at)`,
+  `create index if not exists reminder_sends_action_idx on reminder_sends (action_id) where action_id is not null`,
+  `create table if not exists reminder_link_uses (
+    jti text primary key,
+    user_id integer not null,
+    task_key text not null,
+    accion text not null,
+    resultado text,
+    used_at timestamptz not null default now()
+  )`,
+  `create index if not exists reminder_link_uses_user_idx on reminder_link_uses (user_id, used_at)`,
+  `create table if not exists calendar_feeds (
+    user_id integer primary key,
+    token_hash text not null,
+    created_at timestamptz not null default now()
+  )`,
+  `create unique index if not exists calendar_feeds_hash_idx on calendar_feeds (token_hash)`,
+  `create table if not exists push_subscriptions (
+    id serial primary key,
+    user_id integer not null,
+    endpoint text not null,
+    p256dh text not null,
+    auth text not null,
+    user_agent text,
+    created_at timestamptz not null default now(),
+    last_ok_at timestamptz,
+    last_error text
+  )`,
+  `create unique index if not exists push_subscriptions_endpoint_idx on push_subscriptions (endpoint)`,
+  `create index if not exists push_subscriptions_user_idx on push_subscriptions (user_id)`,
 ];
 
 /** Desde aquí empiezan las sentencias del portal: antes de ejecutarlas se pasa la guardia (migrate-guard.ts). */

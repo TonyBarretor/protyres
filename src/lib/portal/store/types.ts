@@ -1583,6 +1583,139 @@ export interface SurveyNoticeRepo {
   setPortalSetting(key: string, value: unknown, userId: number | null, at?: Date): Promise<void>;
 }
 
+// ── Corrida S: recordatorios (registro de envíos, enlaces de un toque, suscripción al calendario, teléfonos) ──
+
+export type ReminderCanal = "correo" | "push" | "whatsapp";
+export type ReminderEstado = "enviado" | "programado" | "cancelado" | "error" | "simulado" | "omitido";
+
+/** Un aviso enviado (o intentado): para el tope diario, la idempotencia del disparador y la medición del Tablero. */
+export interface ReminderSend {
+  id: number;
+  userId: number;
+  /** AvisoTipo (avisos/config.ts): tu_dia, cierre, semanal, tarea_con_hora, como_te_fue, vencidas, encuesta, prueba… */
+  tipo: string;
+  canal: ReminderCanal;
+  /** Única: el mismo aviso no se registra (ni envía) dos veces ("tu_dia:12:2026-12-16", "hora:na:55:2026-12-16T15:00Z"…). */
+  dedupeKey: string;
+  /** Día de Lima (AAAA-MM-DD) al que corresponde. */
+  dia: string;
+  /** Claves de las tareas incluidas (AgendaTask.key: "na:55", derivadas…). */
+  taskKeys: string[];
+  /** Tarea a la que va ligado (aviso a la hora, correo programado), o null. */
+  actionId: number | null;
+  asunto: string | null;
+  estado: ReminderEstado;
+  /** Id del proveedor (Resend, push) para cancelar o rastrear. */
+  providerId: string | null;
+  /** Correo programado: cuándo sale. */
+  programadoPara: Date | null;
+  error: string | null;
+  createdAt: Date;
+}
+
+export interface ReminderSendInput {
+  userId: number;
+  tipo: string;
+  canal: ReminderCanal;
+  dedupeKey: string;
+  dia: string;
+  taskKeys?: string[];
+  actionId?: number | null;
+  asunto?: string | null;
+  estado: ReminderEstado;
+  providerId?: string | null;
+  programadoPara?: Date | null;
+  error?: string | null;
+  at?: Date;
+}
+
+export interface ReminderSendFilter {
+  userId?: number;
+  userIds?: number[];
+  tipo?: string;
+  tipos?: string[];
+  canal?: ReminderCanal;
+  estado?: ReminderEstado;
+  estados?: ReminderEstado[];
+  actionId?: number;
+  dia?: string;
+  /** createdAt >= desde */
+  desde?: Date;
+  /** createdAt < hasta */
+  hasta?: Date;
+  limit?: number;
+}
+
+/** Uso de un enlace de un toque del correo (idempotencia: un mismo enlace registra una sola vez). */
+export interface ReminderLinkUse {
+  /** Identificador único del enlace (va dentro del enlace firmado). */
+  jti: string;
+  userId: number;
+  /** AgendaTask.key de la tarea. */
+  taskKey: string;
+  /** "hecho", "no_contesto", "manana", "fui", "no_fui", "reprogramar"… */
+  accion: string;
+  /** Resultado registrado (texto corto para mostrar al volver a abrirlo). */
+  resultado: string | null;
+  usedAt: Date;
+}
+
+export interface CalendarFeed {
+  userId: number;
+  /** sha256 del token (el token en claro nunca se guarda). */
+  tokenHash: string;
+  createdAt: Date;
+}
+
+/** Suscripción Web Push de un dispositivo. */
+export interface PushSubscriptionRow {
+  id: number;
+  userId: number;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  userAgent: string | null;
+  createdAt: Date;
+  lastOkAt: Date | null;
+  lastError: string | null;
+}
+
+export interface PushSubscriptionInput {
+  userId: number;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  userAgent?: string | null;
+  at?: Date;
+}
+
+export interface ReminderRepo {
+  /**
+   * Registra un aviso si su dedupeKey no existe; si ya existe no hace nada y devuelve null (dos corridas del disparador a
+   * la vez no envían dos veces). Atómico (Postgres: insert … on conflict do nothing).
+   */
+  claimReminderSend(input: ReminderSendInput): Promise<ReminderSend | null>;
+  updateReminderSend(id: number, patch: { estado?: ReminderEstado; providerId?: string | null; error?: string | null; programadoPara?: Date | null }): Promise<ReminderSend | null>;
+  getReminderSendByKey(dedupeKey: string): Promise<ReminderSend | null>;
+  /** Más recientes primero. */
+  listReminderSends(filter?: ReminderSendFilter): Promise<ReminderSend[]>;
+  /** Primer uso de un enlace: { first: true }; si ya se usó: { first: false, use } con lo que se registró entonces. */
+  useReminderLink(input: Omit<ReminderLinkUse, "usedAt"> & { at?: Date }): Promise<{ first: boolean; use: ReminderLinkUse }>;
+  getReminderLinkUse(jti: string): Promise<ReminderLinkUse | null>;
+  listReminderLinkUses(filter?: { userId?: number; desde?: Date; hasta?: Date }): Promise<ReminderLinkUse[]>;
+  getCalendarFeed(userId: number): Promise<CalendarFeed | null>;
+  getCalendarFeedByHash(tokenHash: string): Promise<CalendarFeed | null>;
+  /** Crea o reemplaza (regenerar invalida la dirección anterior). */
+  setCalendarFeed(userId: number, tokenHash: string, at?: Date): Promise<CalendarFeed>;
+  deleteCalendarFeed(userId: number): Promise<void>;
+  /** Por endpoint (un dispositivo que se vuelve a suscribir actualiza sus claves y su dueño). */
+  upsertPushSubscription(input: PushSubscriptionInput): Promise<PushSubscriptionRow>;
+  listPushSubscriptions(filter?: { userId?: number }): Promise<PushSubscriptionRow[]>;
+  /** Con userId: solo si es de ese usuario. true si borró. */
+  deletePushSubscription(endpoint: string, userId?: number): Promise<boolean>;
+  markPushSubscription(endpoint: string, patch: { lastOkAt?: Date | null; lastError?: string | null }): Promise<void>;
+}
+
 // ── Encuesta de valor (corrida N): una vez a toda la cartera; enlace personal por empresa y enlace general ──
 
 /**
@@ -2642,7 +2775,7 @@ export interface VehicleModelRepo {
   modelStatsData(): Promise<ModelStatsData>;
 }
 
-export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, SurveyNoticeRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo, DataInventoryRepo, PlaceRepo, SondeoRepo, NextActionRepo, VehicleModelRepo {
+export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, SurveyNoticeRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo, DataInventoryRepo, PlaceRepo, SondeoRepo, NextActionRepo, VehicleModelRepo, ReminderRepo {
   /** Escribe lo pendiente (JSON); no-op en Postgres. Los CLI la llaman antes de salir. */
   flush(): Promise<void>;
   close(): Promise<void>;
