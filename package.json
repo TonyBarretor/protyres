@@ -47,7 +47,8 @@
     "portal:tipos-cliente": "tsx --tsconfig tsconfig.cli.json src/cli/portal-tipos-cliente.ts",
     "match:analisis-flotas": "tsx --tsconfig tsconfig.cli.json src/cli/match-analisis-flotas.ts",
     "perf:portal": "tsx --tsconfig tsconfig.cli.json src/cli/perf-portal.ts",
-    "match:equivalencias": "tsx --tsconfig tsconfig.cli.json src/cli/match-equivalencias.ts"
+    "match:equivalencias": "tsx --tsconfig tsconfig.cli.json src/cli/match-equivalencias.ts",
+    "portal:avisos-preview": "tsx --tsconfig tsconfig.cli.json src/cli/portal-avisos-preview.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
