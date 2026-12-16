@@ -214,9 +214,13 @@ export async function getSessionUser(store: PortalStore, cookieValue: string | n
   return user;
 }
 
-/** Hotfix login 2 (`cerrar portal` y la terminal del administrador): cierra todas las sesiones y anula los enlaces. */
+/**
+ * Hotfix login 2 (`cerrar portal` y la terminal del administrador): cierra todas las sesiones y anula los enlaces.
+ * Corrida S: también borra la dirección privada de su calendario (/api/calendario/<token>.ics), que deja de servir.
+ */
 export async function revokeAccess(store: PortalStore, userId: number, opts: AuthOptions = {}): Promise<{ sessions: number; links: number }> {
   const r = await store.revokeUserAccess(userId, opts.now ?? new Date());
+  await store.deleteCalendarFeed(userId);
   await store.flush();
   return r;
 }

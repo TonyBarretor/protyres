@@ -29,10 +29,12 @@ registerPortalCommand("portal", async (ctx) => {
 });
 
 registerPortalCommand("cerrar_portal", async (ctx) => {
+  // corrida S: revokeAccess también anula la dirección del calendario; se dice solo si tenía una
+  const calendario = !!(await ctx.store.getCalendarFeed(ctx.user.id).catch(() => null));
   const r = await revokeAccess(ctx.store, ctx.user.id, { now: ctx.now });
-  ctx.log(`portal: cerrar portal de ${ctx.user.nombre}: ${r.sessions} sesiones y ${r.links} enlaces anulados`);
+  ctx.log(`portal: cerrar portal de ${ctx.user.nombre}: ${r.sessions} sesiones y ${r.links} enlaces anulados${calendario ? ", y la dirección del calendario" : ""}`);
   const sesiones = r.sessions === 1 ? "1 sesión abierta" : `${r.sessions} sesiones abiertas`;
   await ctx.reply(
-    `Listo: cerré tu portal en todos los teléfonos (${sesiones}) y anulé tus enlaces de entrada. Para volver a entrar, escribe *portal* y te mando uno nuevo.`,
+    `Listo: cerré tu portal en todos los teléfonos (${sesiones}) y anulé tus enlaces de entrada.${calendario ? " También anulé la dirección de tu calendario: tu calendario dejará de actualizarse hasta que crees una nueva en *Avisos*." : ""} Para volver a entrar, escribe *portal* y te mando uno nuevo.`,
   );
 });

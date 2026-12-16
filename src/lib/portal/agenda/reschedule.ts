@@ -11,6 +11,7 @@
  *  - posponer: cualquier tarea a otra fecha (mañana / próxima semana / elegida). Una visita con cita se reprograma.
  *  - Todas aceptan una tarea derivada (cita sin fila, próxima acción antigua…): se crea su fila primero.
  */
+import { calendarioTrasCambio } from "./calendario";
 import { formatLimaDateTime } from "../ui/time";
 import type { Activity, Appointment, Company, NextAction, PortalStore } from "../store/types";
 import { motivoLabel, type ProximaAccionConfig } from "./config";
@@ -192,5 +193,7 @@ export async function posponer(store: PortalStore, input: Base & { dueAt: Date; 
   if (Number.isNaN(input.dueAt.getTime())) return { ok: false, reason: "fecha_invalida", text: "Fecha no válida." };
   const moved = (await store.updateNextAction(action.id, { dueAt: input.dueAt, conHora: input.conHora ?? false }, { onlyIfEstado: "pendiente" })) ?? action;
   await setMirror(store, moved);
+  // corrida S: mueve (mismo UID, SEQUENCE mayor) o cancela la invitación por correo de una llamada o tarea con hora
+  if (moved.tipo !== "visita") await calendarioTrasCambio(store, [moved.userId], now);
   return { ok: true, anterior: action, action: moved, appointment: null, previousAppointment: null, activity: null, calendarLines: [], text: `⏭️ Pospuesta al *${formatLimaDateTime(moved.dueAt)}*.` };
 }

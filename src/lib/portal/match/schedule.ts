@@ -25,6 +25,7 @@ import { productLabel, type MatchStockProduct } from "./stock";
 import { visitReason } from "./text";
 import type { MatchRunData } from "./recalc";
 import { closeVisitRowsForAppointment } from "../agenda/sync";
+import { calendarioTrasCambio } from "../agenda/calendario";
 
 export interface ScheduleMatchVisitInput {
   companyId: number;
@@ -121,6 +122,8 @@ export async function scheduleMatchVisit(store: PortalStore, input: ScheduleMatc
     { companyId: company.id, opportunityId: opportunity.id, userId: company.ownerUserId ?? user.id, tipo: "visita", dueAt: input.startsAt, conHora: true, nota: motivo, origen: "match", origenRef: code, appointmentId: appointment.id, createdBy: user.id, at: now },
     { replacePending: true },
   );
+  // corrida S: si reemplazó una llamada o tarea con hora, su invitación por correo se cancela
+  if (replaced && replaced.tipo !== "visita") await calendarioTrasCambio(store, [replaced.userId], now);
   await store.addActivity({
     companyId: company.id,
     opportunityId: opportunity.id,
