@@ -11,13 +11,14 @@
  *  - posponer: cualquier tarea a otra fecha (mañana / próxima semana / elegida). Una visita con cita se reprograma.
  *  - Todas aceptan una tarea derivada (cita sin fila, próxima acción antigua…): se crea su fila primero.
  */
+import { calendarioTrasCambio } from "./calendario";
 import { formatLimaDateTime } from "../ui/time";
 import type { Activity, Appointment, Company, NextAction, PortalStore } from "../store/types";
 import { motivoLabel, type ProximaAccionConfig } from "./config";
 import { agendaConfig } from "./settings";
 import { materialize, type DerivedRef } from "./complete";
 import { setMirror } from "./sync";
-import type { AgendaUser } from "./schedule";
+import type { AgendaCanal, AgendaUser } from "./schedule";
 import { alCambiarTareas } from "../avisos/disparador/programados";
 
 /** Cambio de cita para la invitación de calendario (la manda quien tiene el contexto del correo). */
@@ -40,7 +41,7 @@ interface Base {
   derived?: DerivedRef;
   user: AgendaUser;
   now?: Date;
-  canal?: "portal" | "whatsapp" | "voz";
+  canal?: AgendaCanal;
   calendar?: CalendarHook;
   cfg?: ProximaAccionConfig;
 }
@@ -196,5 +197,7 @@ export async function posponer(store: PortalStore, input: Base & { dueAt: Date; 
   const moved = (await store.updateNextAction(action.id, { dueAt: input.dueAt, conHora: input.conHora ?? false }, { onlyIfEstado: "pendiente" })) ?? action;
   alCambiarTareas(store, [moved.id]); // corrida S: mueve (PATCH) o cancela su correo programado
   await setMirror(store, moved);
+  // corrida S: mueve (mismo UID, SEQUENCE mayor) o cancela la invitación por correo de una llamada o tarea con hora
+  if (moved.tipo !== "visita") await calendarioTrasCambio(store, [moved.userId], now);
   return { ok: true, anterior: action, action: moved, appointment: null, previousAppointment: null, activity: null, calendarLines: [], text: `⏭️ Pospuesta al *${formatLimaDateTime(moved.dueAt)}*.` };
 }

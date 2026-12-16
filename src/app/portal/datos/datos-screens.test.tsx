@@ -123,4 +123,21 @@ describe("/portal/datos", () => {
       Object.assign(process.env, prev);
     }
   });
+
+  it("corrida S: dice qué usuarios activos no tienen correo (no reciben los recordatorios; sí el resumen por WhatsApp)", async () => {
+    user = admin;
+    const card = (html: string) => visible(html.slice(html.indexOf('id="sin-correo"'), html.indexOf("</article>", html.indexOf('id="sin-correo"')))).replace(/\s+/g, " ");
+    let t = card(await render());
+    expect(t).toContain("Recordatorios por correo");
+    expect(t).toContain("2 sin correo");
+    expect(t).toContain("Ana Admin (admin)");
+    expect(t).toContain("Vico Vendedor (vendedor)");
+    expect(t).toContain("les sigue llegando el resumen por WhatsApp");
+    expect(hasTechText(t)).toBe(false);
+    await portal.upsertUser({ nombre: "Vico Vendedor", whatsapp: "51900000001", rol: "vendedor", email: "vico@ejemplo.pe" });
+    t = card(await render());
+    expect(t).toContain("1 sin correo");
+    expect(t).not.toContain("Vico Vendedor");
+    await portal.upsertUser({ nombre: "Vico Vendedor", whatsapp: "51900000001", rol: "vendedor", email: null });
+  });
 });

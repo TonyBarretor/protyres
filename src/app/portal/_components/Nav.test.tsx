@@ -59,14 +59,16 @@ describe("Nav", () => {
     expect(hoy).toContain("data-marcado");
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
     expect(html.match(/data-marcado/g)).toHaveLength(1);
-    expect(html.match(/class="pt-nav-wait"/g)?.length).toBe(10);
+    // corrida S: 11 enlaces (se sumó "Avisos", para todos)
+    expect(html.match(/class="pt-nav-wait"/g)?.length).toBe(11);
     expect(html).not.toContain("is-pending");
   });
 });
 
 describe("corrida M: orden del menú por rol, barra inferior y globo de encuestas", () => {
   const labels = (p: Parameters<typeof navLinks>[0]) => navLinks(p).map((l) => l.label);
-  it("Agenda primero; luego Prospectos, Match Venta, Pipeline, Ventas, Tablero, Encuestas y al final lo de administración", () => {
+  // corrida S: "Avisos" (preferencias de cada usuario) va después de Encuestas, para todos los roles
+  it("Agenda primero; luego Prospectos, Match Venta, Pipeline, Ventas, Tablero, Encuestas, Avisos y al final lo de administración", () => {
     // admin y supervisor (ven todo)
     expect(labels({ match: true, ventas: true, encuestas: true, validar: true, datos: true })).toEqual([
       "Agenda",
@@ -76,14 +78,15 @@ describe("corrida M: orden del menú por rol, barra inferior y globo de encuesta
       "Ventas",
       "Tablero",
       "Encuestas",
+      "Avisos",
       "Subir ventas",
       "Validar",
       "Datos",
     ]);
     // vendedor (sin Datos)
-    expect(labels({ match: true, ventas: true, encuestas: true, validar: true })).toEqual(["Agenda", "Prospectos", "Match Venta", "Pipeline", "Ventas", "Tablero", "Encuestas", "Subir ventas", "Validar"]);
+    expect(labels({ match: true, ventas: true, encuestas: true, validar: true })).toEqual(["Agenda", "Prospectos", "Match Venta", "Pipeline", "Ventas", "Tablero", "Encuestas", "Avisos", "Subir ventas", "Validar"]);
     // técnico (sin Match, Ventas ni Encuestas)
-    expect(labels({})).toEqual(["Agenda", "Prospectos", "Pipeline", "Tablero", "Subir ventas"]);
+    expect(labels({})).toEqual(["Agenda", "Prospectos", "Pipeline", "Tablero", "Avisos", "Subir ventas"]);
   });
 
   it("barra inferior del teléfono: Agenda, Prospectos, Match Venta y Pipeline; el resto en Más", () => {
@@ -91,7 +94,8 @@ describe("corrida M: orden del menú por rol, barra inferior y globo de encuesta
     pathname = "/portal/agenda";
     const html = renderToStaticMarkup(<Nav match ventas encuestas datos validar />);
     expect(html.match(/class="pt-nav-principal"/g)).toHaveLength(4);
-    expect(html.match(/class="pt-nav-extra"/g)).toHaveLength(6);
+    // corrida S: 7 en "Más" (se sumó "Avisos")
+    expect(html.match(/class="pt-nav-extra"/g)).toHaveLength(7);
     expect(html).toMatch(/<button[^>]*class="pt-nav-mas"[^>]*>.*Más/);
   });
 

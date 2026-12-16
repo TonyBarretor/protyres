@@ -17,15 +17,12 @@ import { getPortalStore } from "@/lib/portal/store";
 import type { PortalStore, PortalUser } from "@/lib/portal/store/types";
 import { agendaConfig } from "@/lib/portal/agenda/settings";
 import { scheduleNextAction } from "@/lib/portal/agenda/schedule";
-import { completeNextAction, soltarEmpresa, type DerivedRef } from "@/lib/portal/agenda/complete";
+import { completeNextAction, soltarEmpresa } from "@/lib/portal/agenda/complete";
 import { noFui, posponer, reprogramarVisita, type CalendarHook } from "@/lib/portal/agenda/reschedule";
-import { loadAgenda } from "@/lib/portal/agenda/load";
-import { derivedRefOf, type AgendaTask } from "@/lib/portal/agenda/select";
 import { isTipo } from "@/lib/portal/agenda/config";
-import { actionIdOfKey, parseAgendar, parseCompletar, parseCuando, parseNoFui, parsePosponer, resolverCuando, type AgendaRespuesta } from "@/lib/portal/agenda/ui";
+import { parseAgendar, parseCompletar, parseCuando, parseNoFui, parsePosponer, resolverCuando, type AgendaRespuesta } from "@/lib/portal/agenda/ui";
 import { cargarSondeo } from "@/lib/portal/sondeo/service";
-import { calendarHookFor } from "@/lib/portal/bot/commands/cita";
-import type { PortalContext } from "@/lib/portal/bot/registry";
+import { calendarHook, taskRef } from "@/lib/portal/avisos/resolver";
 import { formText, type FormLike } from "@/lib/portal/ui/labels";
 import { canUseMatch } from "@/lib/portal/ui/match";
 
@@ -37,25 +34,8 @@ async function after(store: PortalStore) {
   revalidatePath("/portal", "layout");
 }
 
-/** La tarea por su clave: una fila (na:<id>) o una derivada que el servidor vuelve a armar desde la Agenda del vendedor. */
-async function taskRef(store: PortalStore, user: PortalUser, key: string, now: Date): Promise<{ actionId: number } | { derived: DerivedRef } | null> {
-  const id = actionIdOfKey(key);
-  if (id) return { actionId: id };
-  const data = await loadAgenda(store, user, { now, sugerencias: key.startsWith("sondeo:") });
-  const all: AgendaTask[] = [...data.atrasadas, ...data.hoy.grupos.flatMap((g) => g.tareas), ...data.hoy.paraAvanzar, ...data.semana.flatMap((d) => d.tareas)];
-  const t = all.find((x) => x.key === key);
-  const derived = t ? derivedRefOf(t) : null;
-  return derived ? { derived } : null;
-}
-
-/**
- * La invitación de calendario al reprogramar o decir "No fui" (la de siempre: cita.ts). Solo si está encendida y el
- * correo está configurado; si no, no hace nada (sendCitaInvite responde "apagado").
- */
-function calendar(store: PortalStore, user: PortalUser, now: Date): CalendarHook {
-  const ctx = { store, user, env: process.env as Record<string, string | undefined>, now, log: (m: string) => console.log(`[portal] ${m}`) } as unknown as PortalContext;
-  return calendarHookFor(ctx);
-}
+/** La invitación de calendario de siempre (cita.ts), con el entorno del proceso. */
+const calendar = (store: PortalStore, user: PortalUser, now: Date): CalendarHook => calendarHook(store, user, now);
 
 /** Hoja "Agendar": tipo + cuándo (hora, nota, lugar y técnico opcionales). Visita desde Match: ligada al producto. */
 export async function agendarAction(raw: unknown): Promise<AgendaRespuesta> {

@@ -277,7 +277,10 @@ describe("/api/cron/avisos", () => {
     expect((await cronGET(req("198.51.100.1", "Bearer otro"))).status).toBe(401);
     const r = await cronPOST(req("198.51.100.1", `Bearer ${SECRET}`, "", "POST"));
     expect(r.status).toBe(200);
-    expect(await r.json()).toMatchObject({ ok: true, origen: "cron" });
+    const body = await r.json();
+    expect(body).toMatchObject({ ok: true, origen: "cron" });
+    // también corre el correo de cierre respetando avisos.horaCierre (correos/cierre.ts)
+    expect(body.cierre).not.toBeNull();
     expect((await estadoDisparador(store)).instalado).toBe(true);
   });
 

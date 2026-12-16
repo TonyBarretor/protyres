@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { checkRateLimit, clientIp } from "@/lib/portal/auth/rate-limit";
 import { correrDisparador } from "@/lib/portal/avisos/disparador/core";
+import { runCierre } from "@/lib/portal/avisos/correos/cierre";
 import { getPortalStore } from "@/lib/portal/store";
 
 export const runtime = "nodejs";
@@ -28,8 +29,10 @@ async function handle(req: Request): Promise<Response> {
   try {
     const store = await getPortalStore();
     const r = await correrDisparador(store, { now: new Date(), env: process.env, dryRun, origen: "cron", log });
+    // el correo de cierre "¿Cómo te fue hoy?" sale a avisos.horaCierre (su dedupeKey del día evita duplicarlo con el cron de las 18:00)
+    const cierre = await runCierre({ store, now: new Date(), dryRun, env: process.env, log, respetarHora: true }).catch((err: unknown) => (log(`cierre: ${(err as Error).message}`), null));
     if (!dryRun) await store.flush();
-    return Response.json({ ...r, dryRun, avisos: r.avisos.length, detalle: r.avisos.map((a) => ({ tipo: a.tipo, canales: a.canales })) });
+    return Response.json({ ...r, dryRun, avisos: r.avisos.length, detalle: r.avisos.map((a) => ({ tipo: a.tipo, canales: a.canales })), cierre: cierre ? { antesDeHora: !!cierre.antesDeHora } : null });
   } catch (err) {
     return Response.json({ ok: false, error: (err as Error).message }, { status: 500 });
   }

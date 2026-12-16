@@ -1,0 +1,19 @@
+/* Corrida S, parte 3 — tarjeta "Calendario" de Avisos. En el teléfono, todo botón mide al menos 44 px. */
+.cal-card { display: grid; gap: 0.75rem; margin-top: 1rem; }
+.cal-card h2, .cal-card h3 { margin: 0; }
+.cal-card h3 { font-size: 1rem; margin-top: 0.5rem; }
+.cal-form { display: grid; gap: 0.75rem; }
+.cal-fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.75rem; margin: 0; display: grid; gap: 0.25rem; }
+.cal-fieldset legend { font-weight: 600; padding: 0 0.25rem; }
+.cal-opcion { display: flex; align-items: flex-start; gap: 0.6rem; min-height: 44px; padding: 0.35rem 0; cursor: pointer; }
+.cal-opcion input { margin-top: 0.25rem; width: 1.15rem; height: 1.15rem; flex: none; }
+.cal-direccion { display: grid; gap: 0.6rem; }
+.cal-copiar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.cal-url { flex: 1 1 14rem; min-width: 0; min-height: 44px; padding: 0.4rem 0.6rem; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 0.85rem; }
+.cal-code { word-break: break-all; }
+.cal-botones { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.pt-shell .cal-card .pt-btn, .cal-card .pt-btn { min-height: 44px; }
+.cal-pasos { border-top: 1px solid var(--line); padding-top: 0.4rem; }
+.cal-pasos summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+.cal-pasos ol { margin: 0.25rem 0 0.5rem; padding-left: 1.25rem; display: grid; gap: 0.3rem; }
+.cal-nota { margin: 0; }

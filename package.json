@@ -48,6 +48,7 @@
     "match:analisis-flotas": "tsx --tsconfig tsconfig.cli.json src/cli/match-analisis-flotas.ts",
     "perf:portal": "tsx --tsconfig tsconfig.cli.json src/cli/perf-portal.ts",
     "match:equivalencias": "tsx --tsconfig tsconfig.cli.json src/cli/match-equivalencias.ts",
+    "portal:avisos-preview": "tsx --tsconfig tsconfig.cli.json src/cli/portal-avisos-preview.ts",
     "portal:vapid-keys": "tsx --tsconfig tsconfig.cli.json src/cli/portal-vapid-keys.ts",
     "portal:avisos-cron": "tsx --tsconfig tsconfig.cli.json src/cli/portal-avisos-cron.ts",
     "portal:pwa-iconos": "tsx --tsconfig tsconfig.cli.json src/cli/portal-pwa-iconos.ts"
@@ -55,7 +56,6 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
     "@react-pdf/renderer": "^4.4.0",
-    "@types/web-push": "^3.6.4",
     "drizzle-orm": "^0.45.3",
     "exceljs": "^4.4.0",
     "google-auth-library": "^11.1.0",
@@ -75,6 +75,7 @@
     "@types/papaparse": "^5.3.16",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@types/web-push": "^3.6.4",
     "dotenv": "^17.0.0",
     "drizzle-kit": "^0.31.0",
     "patchright": "^1.56.1",

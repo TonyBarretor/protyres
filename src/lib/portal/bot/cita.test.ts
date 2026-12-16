@@ -12,6 +12,7 @@ import { routePortal } from ".";
 import { isWindowError, NO_TECH_NUMBER, parseCitaArgs } from "./commands/cita";
 import { parseIcsLines } from "./ics";
 import { getPending } from "./state";
+import { setPrefs } from "../avisos/prefs";
 
 // miércoles 11/11/2026 09:00 en Lima
 const NOW = new Date("2026-11-11T14:00:00Z");
@@ -493,6 +494,30 @@ describe("invitación de la cita por correo", () => {
     expect(doc.fileName).toMatch(/\.ics$/);
     const [act] = await store.listActivities({ companyId: ids[RUC_ANDES] });
     expect(act.data).toMatchObject({ invitacion: { status: "enviado", to: ["frank.rodriguez@example.pe"] } });
+  });
+
+  // corrida S: suscripción al calendario e invitación son excluyentes (dos calendarios distintos = evento doble)
+  it("con la suscripción elegida en Avisos: ni invitación ni .ics de respaldo; el mensaje dice que llega por la suscripción", async () => {
+    await setPrefs(store, frankId, { calendario: "suscripcion" });
+    await send("cita transportes andes martes 10am en su base de Ate", { env: MAIL_ENV });
+    expect(mails).toHaveLength(0);
+    expect(out.map((o) => o.kind)).toEqual(["text"]);
+    expect(lastText()).toContain("📅 Cita con *TRANSPORTES ANDES DEL PERU S.A.C.*");
+    expect(lastText()).toContain("Tu calendario suscrito lo mostrará solo");
+    expect(lastText()).not.toContain("Te envié la invitación");
+    const [act] = await store.listActivities({ companyId: ids[RUC_ANDES] });
+    expect(act.data).toMatchObject({ invitacion: { status: "preferencia", calendario: "suscripcion" } });
+  });
+
+  it("con «ninguno»: nada de calendario; con danyer, el técnico igual recibe la suya", async () => {
+    await setPrefs(store, frankId, { calendario: "no" });
+    await store.upsertUser({ nombre: "Danyer Saavedra", whatsapp: DANYER, rol: "tecnico", email: "danyer@example.pe" });
+    await send("cita andes del peru mañana 3pm con danyer", { env: { ...MAIL_ENV, PORTAL_TECH_LEAD_NUMBER: DANYER } });
+    expect(mails).toHaveLength(1);
+    expect(mails[0].to).toEqual(["danyer@example.pe"]);
+    expect(out.filter((o) => o.to === FRANK).map((o) => o.kind)).toEqual(["text"]);
+    expect(lastText()).toContain("Al Ing. Danyer Saavedra le envié la invitación por correo.");
+    expect(lastText()).not.toContain("Te envié la invitación");
   });
 
   it("con danyer: el técnico (usuario interno con correo) recibe la misma invitación; nunca un contacto de la empresa", async () => {

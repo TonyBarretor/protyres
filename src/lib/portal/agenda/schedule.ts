@@ -19,6 +19,7 @@
  *  - Espejo en la oportunidad abierta (sync.ts). No crea oportunidades para llamadas, WhatsApp ni correos (solo la visita,
  *    como antes): una empresa sin oportunidad tiene igual su paso en la Agenda.
  */
+import { calendarioTrasCambio } from "./calendario";
 import { formatLimaDateTime } from "../ui/time";
 import { stageIndex } from "../stages";
 import type { Appointment, Company, MatchVisit, NextAction, NextActionOrigen, NextActionTipo, Opportunity, PortalStore, PortalUser } from "../store/types";
@@ -60,9 +61,12 @@ export interface ScheduleNextActionInput {
   /** Intento explícito (si no, se calcula de la racha). */
   intento?: number;
   now?: Date;
-  canal?: "portal" | "whatsapp" | "voz";
+  canal?: AgendaCanal;
   cfg?: ProximaAccionConfig;
 }
+
+/** Por dónde se registró (actividad.canal). Corrida S: "correo" = desde un enlace de un toque de un aviso (/r/<token>). */
+export type AgendaCanal = "portal" | "whatsapp" | "voz" | "correo";
 
 export type ScheduleNextActionResult =
   | {
@@ -236,6 +240,8 @@ export async function scheduleNextAction(store: PortalStore, input: ScheduleNext
     replaced ? `Reemplaza: ${actionShort(cfg, replaced)}.` : null,
     assigned ? "La empresa quedó asignada a ti." : null,
   ].filter(Boolean);
+  // corrida S: invitación por correo de llamadas y tareas con hora (y cancelación de la reemplazada)
+  if (saved.tipo !== "visita" || (replaced && replaced.tipo !== "visita")) await calendarioTrasCambio(store, [saved.userId, replaced?.userId], now);
   return { ok: true, action: saved, replaced, assigned, opportunity, appointment, matchVisit, duplicate, text: lines.join("\n") };
 }
 
@@ -277,7 +283,7 @@ export async function createVisitAppointment(
  */
 export async function scheduleFromText(
   store: PortalStore,
-  input: { companyId: number; opportunityId?: number | null; user: AgendaUser; texto: string | null; dueAt: Date | null; origen: NextActionOrigen; now?: Date; canal?: "portal" | "whatsapp" | "voz"; cfg?: ProximaAccionConfig },
+  input: { companyId: number; opportunityId?: number | null; user: AgendaUser; texto: string | null; dueAt: Date | null; origen: NextActionOrigen; now?: Date; canal?: AgendaCanal; cfg?: ProximaAccionConfig },
 ): Promise<{ action: NextAction | null; replaced: NextAction | null; cancelled: NextAction | null; error?: string }> {
   const now = input.now ?? new Date();
   const cfg = input.cfg ?? agendaConfig();
@@ -288,6 +294,7 @@ export async function scheduleFromText(
       if (!pending) return { action: null, replaced: null, cancelled: null };
       const cancelled = await store.updateNextAction(pending.id, { estado: "cancelada", doneAt: now, doneBy: input.user.id }, { onlyIfEstado: "pendiente" });
       alCambiarTareas(store, [cancelled?.id]);
+      if (cancelled && cancelled.tipo !== "visita") await calendarioTrasCambio(store, [cancelled.userId], now);
       return { action: null, replaced: null, cancelled };
     }
     const when = input.dueAt ? { dueAt: input.dueAt, conHora: true } : dueAtFor(now, null, cfg.horaSinHora)!;

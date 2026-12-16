@@ -7,6 +7,9 @@
  * intentos por IP y por token, token absurdo y cuerpo enorme, con 429/404/413 de verdad (una página no puede fijar el estado).
  * Corrida N: /encuesta/valor y /encuesta/v/<token> (encuesta de valor) pasan por su puerta (survey/valor/gate.ts, a la
  * que deriva surveyGate) y llevan X-Robots-Tag noindex.
+ * Corrida S: /r/<token> (enlace de un toque de los correos de recordatorio) pasa por enlaceGate (avisos/resolver-gate.ts):
+ * GET → enlaceView, POST → enlaceSubmit, con 429 de verdad; toda respuesta lleva noindex, no-store y no-referrer, y nunca
+ * toca la cookie de sesión (el enlace no da sesión).
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { LOGIN_PATH, SESSION_COOKIE } from "./lib/portal/auth/constants";
@@ -14,6 +17,7 @@ import { sessionTtlMs } from "./lib/portal/auth/access";
 import { proxyRateLimitStore } from "./lib/portal/auth/rate-limit";
 import { sessionCookie } from "./lib/portal/auth/tokens";
 import { surveyGate } from "./lib/portal/survey/gate";
+import { enlaceGate, enlaceHeaders, isEnlacePath } from "./lib/portal/avisos/resolver-gate";
 import { SURVEY_PATH } from "./lib/portal/survey/tokens";
 import { isValueSurveyPath, VALUE_SURVEY_ROBOTS } from "./lib/portal/survey/valor/gate";
 
@@ -43,6 +47,7 @@ async function route(request: NextRequest): Promise<Response> {
     if (isValueSurveyPath(pathname)) res.headers.set("x-robots-tag", VALUE_SURVEY_ROBOTS);
     return res;
   }
+  if (isEnlacePath(pathname)) return enlaceHeaders((await enlaceGate(request, { store: proxyRateLimitStore })) ?? NextResponse.next());
   if (pathname === LOGIN_PATH || pathname.startsWith(`${LOGIN_PATH}/`)) return next(request);
   const session = request.cookies.get(SESSION_COOKIE)?.value;
   if (session) {
@@ -62,5 +67,5 @@ async function route(request: NextRequest): Promise<Response> {
 }
 
 export const config = {
-  matcher: ["/portal", "/portal/:path*", "/encuesta/:path*"],
+  matcher: ["/portal", "/portal/:path*", "/encuesta/:path*", "/r/:path*"],
 };

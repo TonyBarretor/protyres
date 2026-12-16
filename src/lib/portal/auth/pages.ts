@@ -22,12 +22,12 @@ export function page(title: string, body: string, status = 200, extraHeaders: Re
  * amarillo), tarjeta blanca, botón grande; se ve bien a 390 px y en modo oscuro. Sin fuentes externas ni scripts de
  * terceros (los colores son los de src/app/portal/portal.css). `script` = JS en línea opcional (solo la confirmación).
  */
-export function portalPage(title: string, body: string, status = 200, opts: { extraHeaders?: Record<string, string>; script?: string } = {}): Response {
+export function portalPage(title: string, body: string, status = 200, opts: { extraHeaders?: Record<string, string>; script?: string; css?: string } = {}): Response {
   const html = `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark"><meta name="theme-color" content="#16181c">
 <title>${esc(title)} · 360 Tyres</title>
-<style>${PORTAL_PAGE_CSS}</style></head>
+<style>${PORTAL_PAGE_CSS}${opts.css ?? ""}</style></head>
 <body><header class="top"><span class="brand">360 <span>Tyres</span></span></header>
 <main class="card">${body}</main>${opts.script ? `\n<script>${opts.script}</script>` : ""}</body></html>`;
   return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": TOKEN_PAGE_REFERRER_POLICY, ...(opts.extraHeaders ?? {}) } });
