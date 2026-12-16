@@ -59,9 +59,12 @@ export interface ScheduleNextActionInput {
   /** Intento explícito (si no, se calcula de la racha). */
   intento?: number;
   now?: Date;
-  canal?: "portal" | "whatsapp" | "voz";
+  canal?: AgendaCanal;
   cfg?: ProximaAccionConfig;
 }
+
+/** Por dónde se registró (actividad.canal). Corrida S: "correo" = desde un enlace de un toque de un aviso (/r/<token>). */
+export type AgendaCanal = "portal" | "whatsapp" | "voz" | "correo";
 
 export type ScheduleNextActionResult =
   | {
@@ -274,7 +277,7 @@ export async function createVisitAppointment(
  */
 export async function scheduleFromText(
   store: PortalStore,
-  input: { companyId: number; opportunityId?: number | null; user: AgendaUser; texto: string | null; dueAt: Date | null; origen: NextActionOrigen; now?: Date; canal?: "portal" | "whatsapp" | "voz"; cfg?: ProximaAccionConfig },
+  input: { companyId: number; opportunityId?: number | null; user: AgendaUser; texto: string | null; dueAt: Date | null; origen: NextActionOrigen; now?: Date; canal?: AgendaCanal; cfg?: ProximaAccionConfig },
 ): Promise<{ action: NextAction | null; replaced: NextAction | null; cancelled: NextAction | null; error?: string }> {
   const now = input.now ?? new Date();
   const cfg = input.cfg ?? agendaConfig();

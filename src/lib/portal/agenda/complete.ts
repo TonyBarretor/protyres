@@ -23,7 +23,7 @@ import { isPaso, motivoLabel, resultadoLabel, resultadosDe, tipoLabel, type Opci
 import { agendaConfig } from "./settings";
 import { inDays } from "./fechas";
 import { clearMirror } from "./sync";
-import { scheduleNextAction, type AgendaUser, type ScheduleNextActionResult } from "./schedule";
+import { scheduleNextAction, type AgendaCanal, type AgendaUser, type ScheduleNextActionResult } from "./schedule";
 
 /** Tarea que la Agenda muestra sin fila propia (select.ts); al completarla, posponerla o reprogramarla se crea la fila. */
 export interface DerivedRef {
@@ -103,7 +103,7 @@ export interface CompleteNextActionInput {
   /** El siguiente paso, agendado en el mismo paso (lo propuesto o lo que eligió el vendedor). */
   siguiente?: { tipo: NextActionTipo; dueAt: Date; conHora?: boolean; nota?: string | null; contactId?: number | null } | null;
   now?: Date;
-  canal?: "portal" | "whatsapp" | "voz";
+  canal?: AgendaCanal;
   cfg?: ProximaAccionConfig;
   /**
    * La actividad que ya cuenta este contacto (el reporte del bot: "llamé a Ancro, no contestó"): no se crea otra. Quien
@@ -164,6 +164,51 @@ function canTouch(user: AgendaUser, a: NextAction): boolean {
   return false;
 }
 
+/** La oportunidad de una tarea: la suya o, si no tiene o ya se cerró, la abierta de su empresa. */
+export async function oportunidadDe(store: PortalStore, action: Pick<NextAction, "companyId" | "opportunityId">): Promise<Opportunity | null> {
+  if (action.companyId === null) return null;
+  const own = action.opportunityId ? await store.getOpportunity(action.opportunityId) : null;
+  return own && !own.closedAt ? own : store.getOpenOpportunity(action.companyId);
+}
+
+/**
+ * El siguiente paso de una tarea ya registrada (`action` cerrada con `resultado`): misma empresa, contacto, origen y
+ * oportunidad abierta; el intento sigue la racha si el resultado fue sin respuesta y el paso es del mismo canal. Lo usa
+ * completeNextAction (en el mismo toque) y el enlace de un toque del correo (después de registrar: avisos/resolver.ts).
+ */
+export async function agendarSiguiente(
+  store: PortalStore,
+  input: {
+    action: NextAction;
+    resultado: string;
+    opportunity: Opportunity | null;
+    siguiente: NonNullable<CompleteNextActionInput["siguiente"]>;
+    user: AgendaUser;
+    now: Date;
+    canal: AgendaCanal;
+    cfg: ProximaAccionConfig;
+  },
+): Promise<ScheduleNextActionResult> {
+  const { action, siguiente, opportunity, cfg } = input;
+  const sameStreak = cfg.sinRespuesta.includes(input.resultado) && siguiente.tipo === action.tipo;
+  return scheduleNextAction(store, {
+    companyId: action.companyId,
+    tipo: siguiente.tipo,
+    user: input.user,
+    dueAt: siguiente.dueAt,
+    conHora: siguiente.conHora ?? false,
+    nota: siguiente.nota ?? null,
+    contactId: siguiente.contactId ?? action.contactId,
+    opportunityId: opportunity && !opportunity.closedAt ? opportunity.id : null,
+    origen: action.origen,
+    origenRef: action.origenRef,
+    intento: sameStreak ? action.intento + 1 : isPaso(siguiente.tipo) ? undefined : 1,
+    now: input.now,
+    canal: input.canal,
+    cfg,
+  });
+}
+
 export async function completeNextAction(store: PortalStore, input: CompleteNextActionInput): Promise<CompleteNextActionResult> {
   const cfg = input.cfg ?? agendaConfig();
   const now = input.now ?? new Date();
@@ -197,12 +242,7 @@ export async function completeNextAction(store: PortalStore, input: CompleteNext
   const resLabel = opciones.length ? resultadoLabel(cfg, action.tipo, resultado) : "Hecho";
   const motivoTxt = motivoLabel(sinInteres ? cfg.motivosPerdida : cfg.motivosNoFui, motivo);
 
-  // la oportunidad: la de la tarea o la abierta de la empresa
-  let opportunity: Opportunity | null = null;
-  if (action.companyId !== null) {
-    opportunity = action.opportunityId ? await store.getOpportunity(action.opportunityId) : null;
-    if (!opportunity || opportunity.closedAt) opportunity = await store.getOpenOpportunity(action.companyId);
-  }
+  let opportunity = await oportunidadDe(store, action);
 
   let activity: Activity | null = input.activity ?? null;
   if (action.companyId !== null && !activity) {
@@ -245,25 +285,7 @@ export async function completeNextAction(store: PortalStore, input: CompleteNext
   const sugerencia = sugerenciaIntentos(cfg, action.tipo, intento, resultado);
 
   let siguiente: ScheduleNextActionResult | null = null;
-  if (input.siguiente && !sinInteres) {
-    const sameStreak = sinResp && input.siguiente.tipo === action.tipo;
-    siguiente = await scheduleNextAction(store, {
-      companyId: action.companyId,
-      tipo: input.siguiente.tipo,
-      user,
-      dueAt: input.siguiente.dueAt,
-      conHora: input.siguiente.conHora ?? false,
-      nota: input.siguiente.nota ?? null,
-      contactId: input.siguiente.contactId ?? action.contactId,
-      opportunityId: opportunity && !opportunity.closedAt ? opportunity.id : null,
-      origen: action.origen,
-      origenRef: action.origenRef,
-      intento: sameStreak ? intento + 1 : isPaso(input.siguiente.tipo) ? undefined : 1,
-      now,
-      canal,
-      cfg,
-    });
-  }
+  if (input.siguiente && !sinInteres) siguiente = await agendarSiguiente(store, { action, resultado, opportunity, siguiente: input.siguiente, user, now, canal, cfg });
   if (!siguiente?.ok && action.esPaso) await clearMirror(store, action);
 
   const lines = [
@@ -279,7 +301,7 @@ export async function completeNextAction(store: PortalStore, input: CompleteNext
  * "Sin respuesta, soltar": lo que el vendedor elige tras la sugerencia de intentos (nunca automático). Libera la empresa
  * (atómico: solo si sigue siendo suya), cancela su paso pendiente y deja la actividad.
  */
-export async function soltarEmpresa(store: PortalStore, input: { companyId: number; user: AgendaUser; now?: Date; canal?: "portal" | "whatsapp" | "voz" }): Promise<{ ok: boolean; text: string }> {
+export async function soltarEmpresa(store: PortalStore, input: { companyId: number; user: AgendaUser; now?: Date; canal?: AgendaCanal }): Promise<{ ok: boolean; text: string }> {
   const now = input.now ?? new Date();
   const company = await store.getCompany(input.companyId);
   if (!company) return { ok: false, text: "No encuentro esa empresa." };
@@ -302,7 +324,7 @@ export async function soltarEmpresa(store: PortalStore, input: { companyId: numb
  */
 export async function perderOportunidad(
   store: PortalStore,
-  input: { opportunityId: number; user: AgendaUser; motivo: string | null; now?: Date; canal?: "portal" | "whatsapp" | "voz"; cfg?: ProximaAccionConfig },
+  input: { opportunityId: number; user: AgendaUser; motivo: string | null; now?: Date; canal?: AgendaCanal; cfg?: ProximaAccionConfig },
 ): Promise<{ ok: true; opportunity: Opportunity; text: string } | { ok: false; reason: "no_existe" | "falta_motivo"; text: string }> {
   const cfg = input.cfg ?? agendaConfig();
   const now = input.now ?? new Date();
