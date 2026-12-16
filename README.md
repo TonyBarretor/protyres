@@ -442,6 +442,45 @@ de aplicación `Calendars.ReadWrite` (con consentimiento de un administrador y, 
 vendedores con una directiva de acceso de aplicación), y `POST /users/{correo}/events` / `PATCH` / `DELETE` sobre el evento
 guardado por cita (haría falta guardar el id del evento). No sirve para calendarios "Solo este PC".
 
+### La Agenda en el calendario de cada vendedor (corrida S)
+
+En **Avisos → Calendario** cada usuario elige cómo le llega la Agenda (`calendario` en sus preferencias):
+
+- **Suscripción (recomendada)**: una dirección privada `https://<portal>/api/calendario/<token>.ics` (también como
+  `webcal://`) que cualquier calendario suscribe una vez y luego pide solo. Contiene sus visitas y, si eligió "Todo lo que
+  tenga hora", sus llamadas y tareas con hora; las tareas sin hora como eventos de día completo solo si lo activa. Ventana:
+  30 días atrás y 90 adelante. Cada evento lleva título ("Visita · PRISMA", "Llamar · ZBUSS"), dirección del centro de
+  compra (o el lugar de la cita), persona, teléfono, motivo y enlace a la ficha, y aviso (10 min; visitas, 60). Mismo UID
+  que la invitación por correo (`cita-<cita>-<RUC>@portal.360tyres` / `na-<tarea>@portal.360tyres`): reprogramar mueve el
+  evento. Lo hecho o cancelado desaparece del calendario en el siguiente refresco. Zona `America/Lima` declarada
+  (VTIMEZONE + `DTSTART;TZID=America/Lima`). Pide refresco cada hora (`REFRESH-INTERVAL`, `X-PUBLISHED-TTL`), pero cada
+  proveedor decide: Outlook web cada 3 a 6 h (a veces más de 24 h), Google hasta un día, iPhone según su ajuste.
+  El token (32 bytes, base64url) es un HMAC con `PORTAL_SESSION_SECRET`; en `calendar_feeds` solo va su sha256. Se
+  regenera desde Avisos (la dirección anterior deja de servir) y `cerrar portal` lo anula. Respuestas con caché privada de
+  5 minutos y límite de intentos (`publicInputs.rateLimits.calendarFeed`, por IP y por token); token desconocido = 404.
+- **Invitaciones por correo** (lo de siempre, por defecto): la de la cita y, con "Todo lo que tenga hora", también una
+  invitación corta por cada llamada o tarea con hora (aviso 10 min antes), actualizada al reprogramar (mismo UID,
+  `SEQUENCE` mayor) y cancelada al completarla, reemplazarla o cancelarla (registro en `reminder_sends`, sin duplicados).
+- **Ninguno**.
+
+Suscripción e invitaciones son **excluyentes**: son dos calendarios distintos y el UID solo se compara dentro de uno, así
+que el mismo evento se vería dos veces. Al pasar a la suscripción se cancelan las invitaciones de llamadas que tenía; las
+visitas ya aceptadas hay que borrarlas a mano (la pantalla lo dice).
+
+**Paso futuro: conexión directa con Google Calendar API o Microsoft Graph** (no se construyó; no hace falta para el
+piloto). Daría actualización inmediata (sin esperar el refresco del proveedor) y permitiría leer la disponibilidad del
+vendedor para proponer horas. Exigiría:
+
+1. Registrar la aplicación en cada proveedor (Google Cloud con la pantalla de consentimiento OAuth y **verificación** de
+   Google para el permiso de calendario, que es sensible; Microsoft Entra ID con los permisos `Calendars.ReadWrite`) y
+   mantener esos registros (dominios, políticas de privacidad, revisiones).
+2. **Consentimiento de cada usuario** (OAuth) o, en Microsoft 365, de un administrador del inquilino.
+3. **Guardar credenciales de forma segura**: tokens de acceso y de renovación cifrados en la base, rotación y revocación
+   (y el id de cada evento creado, para moverlo o borrarlo).
+4. Para Outlook, **buzones en la nube** (Exchange Online / Microsoft 365 u Outlook.com): no sirve para un calendario local
+   de Outlook de escritorio ("Solo este PC"), que es el caso del vendedor del piloto; para él siguen la suscripción a un
+   calendario de Internet o las invitaciones.
+
 ### Resumen diario (cron)
 
 `vercel.json` programa `GET /api/cron/daily` a las **8:00 de Lima** (`0 13 * * *`: los crons de Vercel van en UTC; Lima es

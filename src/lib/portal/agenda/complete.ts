@@ -16,6 +16,7 @@
  *    la cita queda no realizada (reschedule.ts para "No fui" y "Reprogramar").
  *  - Tareas derivadas (cita sin fila, próxima acción antigua, cotización…): al completarlas se crea su fila y se cierra.
  */
+import { calendarioTrasCambio } from "./calendario";
 import { stageIndex, stageLabel } from "../stages";
 import type { Activity, NextAction, NextActionInput, NextActionTipo, Opportunity, PortalStore } from "../store/types";
 import { markMatchVisitsReported } from "../match/schedule";
@@ -265,6 +266,8 @@ export async function completeNextAction(store: PortalStore, input: CompleteNext
     });
   }
   if (!siguiente?.ok && action.esPaso) await clearMirror(store, action);
+  // corrida S: la invitación por correo de una llamada o tarea con hora se cancela al completarla
+  if (action.tipo !== "visita" && action.conHora) await calendarioTrasCambio(store, [action.userId], now);
 
   const lines = [
     `✔ ${label}: *${resLabel}*${sinResp ? ` — ${intentoTexto(cfg, action.tipo, intento)}` : ""}.`,
@@ -288,10 +291,13 @@ export async function soltarEmpresa(store: PortalStore, input: { companyId: numb
   if (input.user.rol === "vendedor" && owner !== input.user.id) return { ok: false, text: "Esa empresa es de otro vendedor." };
   const released = await store.setOwner(company.id, null, { onlyIfOwner: owner });
   if (!released) return { ok: false, text: "No pude soltarla (cambió de dueño entretanto)." };
+  const afectados: (number | null)[] = [];
   for (const p of await store.listNextActions({ companyId: company.id, estado: "pendiente" })) {
     const c = await store.updateNextAction(p.id, { estado: "cancelada", motivo: "sin_respuesta", doneAt: now, doneBy: input.user.id }, { onlyIfEstado: "pendiente" });
     if (c) await clearMirror(store, c);
+    if (c && c.tipo !== "visita" && c.conHora) afectados.push(c.userId);
   }
+  await calendarioTrasCambio(store, afectados, now);
   await store.addActivity({ companyId: company.id, userId: input.user.id, tipo: "nota", texto: `Sin respuesta: ${input.user.nombre} soltó la empresa.`, canal: input.canal ?? "portal", occurredAt: now, data: { evento: "soltar", motivo: "sin_respuesta", previousOwnerUserId: owner } });
   return { ok: true, text: `Solté *${company.razonSocial}*: queda sin dueño.` };
 }
