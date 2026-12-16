@@ -43,6 +43,8 @@ import { agendaConfig } from "../../agenda/settings";
 import { claimForSchedule } from "../../agenda/schedule";
 import { motivoLabel } from "../../agenda/config";
 import { motivoNoFuiDe, parseCambioVisita, type CambioVisita } from "../agenda-text";
+import { prefsDe } from "../../avisos/prefs";
+import { calendarioTrasCambio } from "../../agenda/calendario";
 
 export const CITA_USAGE = "Escríbelo así: *cita ZBUSS martes 10am en su base de Ate* (añade *con danyer* si va el Ing. Danyer).";
 export const NO_TECH_NUMBER = "No tengo el número del Ing. Danyer; avísale tú o pide a Tony que lo configure.";
@@ -210,6 +212,8 @@ async function citaEvent(ctx: PortalContext, company: Company, appt: Appointment
 
 /** Manda el .ics de la cita como documento sin leyenda (si WhatsApp no acepta text/calendar, como text/plain). Respaldo. */
 async function sendCitaIcs(ctx: PortalContext, company: Company, appt: Appointment, contacts: Contact[], sequence = 0): Promise<void> {
+  // corrida S: con la suscripción (o "ninguno") el archivo de respaldo duplicaría el evento
+  if ((await calendarioDe(ctx, appt.userId ?? ctx.user.id)) !== "invitaciones") return;
   const ics = buildIcs({ ...(await citaEvent(ctx, company, appt, contacts)), sequence });
   const file = Buffer.from(ics, "utf8");
   const name = icsFileName(company, appt.startsAt);
@@ -245,7 +249,23 @@ export type InviteOutcome =
   | { status: "enviado"; to: string[]; id?: string; tecnico: TechInvite }
   | { status: "apagado"; reason: string }
   | { status: "sin_correo" }
-  | { status: "error"; error: string };
+  | { status: "error"; error: string }
+  /** Corrida S: el vendedor eligió la suscripción al calendario o "ninguno" en Avisos (al técnico sí, si él lo quiere). */
+  | { status: "preferencia"; calendario: "suscripcion" | "no"; tecnico: TechInvite };
+
+/**
+ * Corrida S: cómo quiere el usuario la Agenda en su calendario (Avisos). La invitación por correo y el .ics de respaldo
+ * salen solo con "invitaciones" (lo de siempre, y el valor por defecto): con la suscripción el evento ya llega por la
+ * dirección privada y una invitación lo duplicaría (son calendarios distintos); con "no", nada. Si no se puede leer,
+ * lo de siempre.
+ */
+async function calendarioDe(ctx: PortalContext, userId: number): Promise<"invitaciones" | "suscripcion" | "no"> {
+  try {
+    return (await prefsDe(ctx.store, userId)).calendario;
+  } catch {
+    return "invitaciones";
+  }
+}
 
 /** El jefe técnico como usuario interno: por su número configurado o, sin número, el técnico activo con su nombre. */
 async function techLeadUser(ctx: PortalContext): Promise<PortalUser | null> {
@@ -276,19 +296,21 @@ async function sendCitaInvite(ctx: PortalContext, company: Company, appt: Appoin
     const org = parseFromAddress(from)!;
     const organizer: IcsPerson = { email: org.email, name: org.name ?? "360 Tyres" };
     const vendedor = appt.userId && appt.userId !== ctx.user.id ? ((await ctx.store.getUser(appt.userId).catch(() => null)) ?? ctx.user) : ctx.user;
-    if (!vendedor.email) return { status: "sin_correo" };
-    const attendees: IcsPerson[] = [{ email: vendedor.email, name: vendedor.nombre }];
+    const modo = await calendarioDe(ctx, vendedor.id);
+    if (modo === "invitaciones" && !vendedor.email) return { status: "sin_correo" };
+    const attendees: IcsPerson[] = modo === "invitaciones" && vendedor.email ? [{ email: vendedor.email, name: vendedor.nombre }] : [];
     let tecnico: TechInvite = null;
     if (appt.conTecnico) {
       // sin usuario técnico (falta su número) ya lo dice techLine; aquí solo si existe y no tiene correo
       const tech = await techLeadUser(ctx);
-      if (tech && tech.id !== vendedor.id && tech.activo) {
+      if (tech && tech.id !== vendedor.id && tech.activo && (await calendarioDe(ctx, tech.id)) === "invitaciones") {
         if (tech.email) {
           attendees.push({ email: tech.email, name: tech.nombre });
           tecnico = "enviado";
         } else tecnico = "sin_correo";
       }
     }
+    if (modo !== "invitaciones" && !attendees.length) return { status: "preferencia", calendario: modo, tecnico: tecnico === "sin_correo" ? "sin_correo" : null };
     const method = kind === "cancelar" ? "CANCEL" : "REQUEST";
     const ics = buildIcs({ ...(await citaEvent(ctx, company, appt, contacts)), sequence, method, organizer, attendees });
     const when = formatCitaDate(appt.startsAt);
@@ -315,6 +337,7 @@ async function sendCitaInvite(ctx: PortalContext, company: Company, appt: Appoin
       return { status: "error", error: (r.error ?? "error desconocido").slice(0, 200) };
     }
     ctx.log(`portal: invitación (${method}) de la cita ${appt.id} enviada por correo a ${r.to.length} destinatario(s)${r.id ? ` (id ${r.id})` : ""}`);
+    if (modo !== "invitaciones") return { status: "preferencia", calendario: modo, tecnico };
     return { status: "enviado", to: r.to, ...(r.id ? { id: r.id } : {}), tecnico };
   } catch (err) {
     const error = ((err as Error)?.message ?? String(err)).slice(0, 200);
@@ -341,6 +364,11 @@ function inviteLines(o: InviteOutcome, kind: InviteKind, techName: string): stri
     const tech = o.tecnico === "enviado" ? ` También se la envié al Ing. ${techName}.` : o.tecnico === "sin_correo" ? ` El Ing. ${techName} no tiene correo registrado: no le llegó.` : "";
     return [`${main}${tech}`];
   }
+  if (o.status === "preferencia") {
+    const tech = o.tecnico === "enviado" ? `Al Ing. ${techName} le envié la invitación por correo.` : o.tecnico === "sin_correo" ? `El Ing. ${techName} no tiene correo registrado: no le llegó la invitación.` : null;
+    const main = o.calendario === "suscripcion" ? "📅 Tu calendario suscrito lo mostrará solo (los cambios pueden tardar unas horas en verse)." : null;
+    return [main, tech].filter((x): x is string => !!x);
+  }
   if (o.status === "sin_correo") return [`✉️ No tengo tu correo para enviarte la invitación (pide a Tony que lo registre). ${fallback}`];
   if (o.status === "apagado") return [`✉️ No te envié la invitación por correo: el correo del bot no está configurado. ${fallback}`];
   return [`⚠️ No pude enviarte la invitación por correo. ${fallback}`];
@@ -358,6 +386,7 @@ function inviteData(o: InviteOutcome): Record<string, unknown> {
   if (o.status === "enviado") return { status: o.status, to: o.to, tecnico: o.tecnico };
   if (o.status === "error") return { status: o.status, error: o.error };
   if (o.status === "apagado") return { status: o.status, reason: o.reason };
+  if (o.status === "preferencia") return { status: o.status, calendario: o.calendario, tecnico: o.tecnico };
   return { status: o.status };
 }
 
@@ -395,12 +424,14 @@ export async function createCita(ctx: PortalContext, company0: Company, input: C
   if (moved) opp = (await store.moveStage(opp.id, "cita_agendada", user.id, now)) ?? opp;
   opp = (await store.updateOpportunity(opp.id, { proximaAccion: "Visita", proximaAccionAt: input.date })) ?? opp;
   // corrida M: la visita es la próxima acción tipada de la empresa (reemplaza el paso pendiente; el espejo ya quedó arriba)
-  await store
+  const made = await store
     .createNextAction(
       { companyId: company.id, opportunityId: opp.id, userId: company.ownerUserId ?? user.id, tipo: "visita", dueAt: input.date, conHora: true, nota: input.lugar, origen: "bot", appointmentId: appt.id, createdBy: user.id, at: now },
       { replacePending: true },
     )
-    .catch((err) => ctx.log(`portal: no pude crear la tarea de la cita ${appt.id}: ${(err as Error).message}`));
+    .catch((err) => void ctx.log(`portal: no pude crear la tarea de la cita ${appt.id}: ${(err as Error).message}`));
+  // corrida S: si la visita reemplazó una llamada o tarea con hora, su invitación por correo se cancela
+  if (made?.replaced && made.replaced.tipo !== "visita") await calendarioTrasCambio(store, [made.replaced.userId], now);
 
   const contacts = await store.listContacts(company.id);
   const notice = input.conTecnico ? await notifyTechLead(ctx, company, appt, contacts) : null;

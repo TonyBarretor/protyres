@@ -19,6 +19,7 @@
  *  - Espejo en la oportunidad abierta (sync.ts). No crea oportunidades para llamadas, WhatsApp ni correos (solo la visita,
  *    como antes): una empresa sin oportunidad tiene igual su paso en la Agenda.
  */
+import { calendarioTrasCambio } from "./calendario";
 import { formatLimaDateTime } from "../ui/time";
 import { stageIndex } from "../stages";
 import type { Appointment, Company, MatchVisit, NextAction, NextActionOrigen, NextActionTipo, Opportunity, PortalStore, PortalUser } from "../store/types";
@@ -236,6 +237,8 @@ export async function scheduleNextAction(store: PortalStore, input: ScheduleNext
     replaced ? `Reemplaza: ${actionShort(cfg, replaced)}.` : null,
     assigned ? "La empresa quedó asignada a ti." : null,
   ].filter(Boolean);
+  // corrida S: invitación por correo de llamadas y tareas con hora (y cancelación de la reemplazada)
+  if (saved.tipo !== "visita" || (replaced && replaced.tipo !== "visita")) await calendarioTrasCambio(store, [saved.userId, replaced?.userId], now);
   return { ok: true, action: saved, replaced, assigned, opportunity, appointment, matchVisit, duplicate, text: lines.join("\n") };
 }
 
@@ -287,6 +290,7 @@ export async function scheduleFromText(
       const [pending] = await store.listNextActions({ companyId: input.companyId, estado: "pendiente", esPaso: true });
       if (!pending) return { action: null, replaced: null, cancelled: null };
       const cancelled = await store.updateNextAction(pending.id, { estado: "cancelada", doneAt: now, doneBy: input.user.id }, { onlyIfEstado: "pendiente" });
+      if (cancelled && cancelled.tipo !== "visita") await calendarioTrasCambio(store, [cancelled.userId], now);
       return { action: null, replaced: null, cancelled };
     }
     const when = input.dueAt ? { dueAt: input.dueAt, conHora: true } : dueAtFor(now, null, cfg.horaSinHora)!;
