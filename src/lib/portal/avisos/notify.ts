@@ -141,7 +141,8 @@ export async function notifyUser(store: PortalStore, userOrId: number | PortalUs
         canales.push("push");
       } else {
         const claim = await store.claimReminderSend({ userId: user.id, tipo, canal: "push", dedupeKey: `${datos.dedupeKey}:push`, dia, taskKeys: datos.taskKeys, actionId: datos.actionId ?? null, asunto: datos.push.title, estado: "enviado", at: now });
-        if (!claim) omitido = "ya_enviado";
+        // ya se intentó este aviso por el teléfono (otra corrida): entonces ya se resolvió también su correo de respaldo
+        if (!claim) return { ok: false, omitido: "ya_enviado" };
         else {
           const r = await push.send(store, user, datos.push, env).catch((err: unknown) => ({ delivered: 0, error: (err as Error).message }));
           if (r.delivered > 0) {

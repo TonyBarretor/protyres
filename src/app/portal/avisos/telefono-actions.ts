@@ -62,14 +62,13 @@ export async function enviarPruebaAction(): Promise<TelefonoRespuesta> {
   return { ok: false, text: `No llegó a tu teléfono${detalle ? ` (${detalle})` : ""}. Quítalo de la lista y vuelve a tocar Activar avisos.` };
 }
 
-/** Qué avisos van al teléfono (prefs.push.*) y "también por correo". Formulario normal (sin JavaScript también). */
+/** Qué avisos van al teléfono (prefs.push.*). Formulario normal (sin JavaScript también). "También por correo": CorreosCard. */
 export async function guardarPrefsTelefonoAction(form: FormData): Promise<void> {
   const user = await requireUser();
   const store = await getPortalStore();
   const on = (k: string) => form.get(k) === "on";
   await setPrefs(store, user.id, {
     push: { tareaConHora: on("tareaConHora"), comoTeFue: on("comoTeFue"), vencidas: on("vencidas"), tuDia: on("tuDia"), encuesta: on("encuesta") },
-    tambienPorCorreo: on("tambienPorCorreo"),
   });
   await store.flush();
   revalidatePath("/portal/avisos");

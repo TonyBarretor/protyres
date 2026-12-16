@@ -161,6 +161,16 @@ describe("notifyUser con el canal de Web Push", () => {
     expect(mails).toHaveLength(0);
   });
 
+  it("el mismo aviso otra vez (segunda corrida del disparador): nada, ni push ni correo de respaldo", async () => {
+    registerPushChannel(webPushChannel);
+    await guardarSuscripcion(store, frank.id, sub(1));
+    expect(await notifyUser(store, frank, "tarea_con_hora", { dedupeKey: "hora:9", push, correo }, { now: NOW, env: ENV })).toMatchObject({ ok: true, canales: ["push"] });
+    expect(await notifyUser(store, frank, "tarea_con_hora", { dedupeKey: "hora:9", push, correo }, { now: NOW, env: ENV })).toMatchObject({ ok: false, omitido: "ya_enviado" });
+    expect(sent).toHaveLength(1);
+    expect(mails).toHaveLength(0);
+    expect(await store.listReminderSends({ userId: frank.id })).toHaveLength(1);
+  });
+
   it("sin claves: correo, sin error", async () => {
     registerPushChannel(webPushChannel);
     await guardarSuscripcion(store, frank.id, sub(1));

@@ -1,7 +1,8 @@
 /**
  * Corrida S, parte 4 — "Recibir avisos en este teléfono": el portal instalado (PWA) con notificaciones Web Push. Estado
  * real del teléfono, pasos para iPhone y Android, Activar avisos (el permiso se pide solo tras un toque), aviso de prueba
- * y dispositivos con Quitar (TelefonoCliente.tsx); qué avisos van al teléfono y "también por correo" (formulario normal);
+ * y dispositivos con Quitar (TelefonoCliente.tsx); qué avisos van al teléfono (formulario normal; "también por correo" está
+ * en la tarjeta Correos);
  * y, con honestidad, si el disparador de cada 5 minutos no está instalado.
  */
 import type { AvisosConfig, AvisosPrefs } from "@/lib/portal/avisos/config";
@@ -85,14 +86,9 @@ export async function TelefonoCard({ user, prefs, generales, searchParams }: Avi
                 </label>
               </li>
             ))}
-            <li>
-              <label>
-                <input type="checkbox" name="tambienPorCorreo" defaultChecked={prefs.tambienPorCorreo} /> También por correo lo que ya llegó al teléfono
-              </label>
-            </li>
           </ul>
           <p className="pt-small pt-muted">
-            Entre {generales.desde} y {generales.hasta}, hasta {generales.topePushDia} al día. Sin teléfono activo, el aviso de la tarea con hora llega por correo.
+            Entre {generales.desde} y {generales.hasta}, hasta {generales.topePushDia} al día. Sin teléfono activo, el aviso de la tarea con hora llega por correo ("También por correo", en Correos).
           </p>
         </fieldset>
         <div className="pt-row">

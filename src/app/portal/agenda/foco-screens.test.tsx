@@ -105,7 +105,6 @@ describe("Avisos: Recibir avisos en este teléfono", () => {
     const html = await renderServer(await AvisosPage({ searchParams: sp() }));
     expect(html).toContain("Recibir avisos en este teléfono");
     expect(html).toContain('name="tareaConHora"');
-    expect(html).toContain('name="tambienPorCorreo"');
     expect(html).toContain("los avisos a la hora salen cuando alguien usa el portal o el bot y en el cron diario");
   });
 
