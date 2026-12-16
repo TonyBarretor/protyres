@@ -25,6 +25,7 @@ import { agendaConfig } from "./settings";
 import { inDays } from "./fechas";
 import { clearMirror } from "./sync";
 import { scheduleNextAction, type AgendaCanal, type AgendaUser, type ScheduleNextActionResult } from "./schedule";
+import { alCambiarTareas } from "../avisos/disparador/programados";
 
 /** Tarea que la Agenda muestra sin fila propia (select.ts); al completarla, posponerla o reprogramarla se crea la fila. */
 export interface DerivedRef {
@@ -235,6 +236,7 @@ export async function completeNextAction(store: PortalStore, input: CompleteNext
   );
   if (!closed) return { ok: false, reason: "ya_cerrada", text: "Esa tarea ya estaba registrada." };
   action = closed;
+  alCambiarTareas(store, [closed.id]); // corrida S: cancela su correo programado si tenía
 
   const efectivo = cfg.efectivos.includes(resultado);
   const intento = action.intento;
@@ -317,6 +319,7 @@ export async function soltarEmpresa(store: PortalStore, input: { companyId: numb
   for (const p of await store.listNextActions({ companyId: company.id, estado: "pendiente" })) {
     const c = await store.updateNextAction(p.id, { estado: "cancelada", motivo: "sin_respuesta", doneAt: now, doneBy: input.user.id }, { onlyIfEstado: "pendiente" });
     if (c) await clearMirror(store, c);
+    alCambiarTareas(store, [c?.id]);
     if (c && c.tipo !== "visita" && c.conHora) afectados.push(c.userId);
   }
   await calendarioTrasCambio(store, afectados, now);

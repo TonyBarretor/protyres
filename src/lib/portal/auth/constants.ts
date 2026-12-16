@@ -24,10 +24,11 @@ export const LOGIN_PATH = "/portal/login";
 export const HOME_PATH = "/portal/agenda";
 
 /**
- * Pantallas a las que el enlace del bot puede llevar tras entrar (`?next=`, corrida G: el aviso de validar el ranking).
+ * Pantallas a las que el enlace del bot puede llevar tras entrar (`?next=`, corrida G: el aviso de validar el ranking;
+ * corrida S: `avisos` lleva a "Avisos" para activar las notificaciones del teléfono).
  * Lista cerrada de rutas exactas: cualquier otro valor se ignora y se entra a HOME_PATH (sin redirecciones abiertas).
  */
-export const LOGIN_NEXT_PATHS: readonly string[] = ["/portal/validar-ranking"];
+export const LOGIN_NEXT_PATHS: readonly string[] = ["/portal/validar-ranking", "/portal/avisos"];
 
 /** El destino si está en la lista cerrada; si no, null. */
 export function safeNextPath(next: string | null | undefined): string | null {

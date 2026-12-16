@@ -1,5 +1,6 @@
 import { checkRateLimit, clientIp } from "@/lib/portal/auth/rate-limit";
 import { runDailyJobs } from "@/lib/portal/notify/jobs";
+import { correrDisparador } from "@/lib/portal/avisos/disparador/core";
 import { getPortalStore } from "@/lib/portal/store";
 import { getStore } from "@/lib/store";
 import { GraphWhatsAppClient, graphConfigFromEnv, type WhatsAppClient } from "@/lib/whatsapp/client";
@@ -37,10 +38,12 @@ export async function GET(req: Request): Promise<Response> {
     }
     const store = await getPortalStore();
     const jobs = await runDailyJobs({ store, client, now: new Date(), dryRun, env: process.env, log });
+    // corrida S: el disparador de avisos también corre aquí (sin el pg_cron de cada 5 minutos es uno de sus disparos)
+    const avisos = await correrDisparador(store, { now: new Date(), env: process.env, dryRun, origen: "uso", log }).catch((err: unknown) => (log(`avisos: ${(err as Error).message}`), null));
     // limpieza del límite de intentos (tabla rate_limit_hits); si falla (sin migrar) no tumba el cron
     await store.pruneRateLimitHits(new Date(Date.now() - RATE_LIMIT_KEEP_MS)).catch((err: unknown) => log(`limpieza de rate_limit_hits: ${(err as Error).message}`));
     if (!dryRun) await store.flush();
-    return Response.json({ ok: true, dryRun, jobs });
+    return Response.json({ ok: true, dryRun, jobs, avisos: avisos ? avisos.avisos.length : null });
   } catch (err) {
     return Response.json({ ok: false, error: (err as Error).message }, { status: 500 });
   }

@@ -11,6 +11,7 @@
  */
 import type { NextAction, NextActionTipo, Opportunity, PortalStore } from "../store/types";
 import { foldText } from "../store/shared";
+import { alCambiarTareas } from "../avisos/disparador/programados";
 
 /** Etiquetas fijas del espejo (las mismas que el texto que escribía cada camino antes: "Visita", "Visita: motivo"). */
 const MIRROR_LABEL: Record<string, string> = { llamar: "Llamar", whatsapp: "WhatsApp", correo: "Correo", visita: "Visita" };
@@ -64,17 +65,20 @@ export async function closeVisitRowsForAppointment(store: PortalStore, appointme
     const done = await store.updateNextAction(r.id, { estado: "hecha", resultado: "realizada", doneAt: opts.at, doneBy: opts.userId }, { onlyIfEstado: "pendiente" });
     if (done) out.push(done);
   }
+  alCambiarTareas(store, out.map((a) => a.id)); // corrida S: cancela su correo programado
   return out;
 }
 
 /** El bot movió la cita (misma cita, otra hora): la tarea pendiente la sigue. */
 export async function followAppointmentMove(store: PortalStore, appointmentId: number, startsAt: Date): Promise<void> {
-  for (const r of await store.listNextActions({ appointmentIds: [appointmentId], estado: "pendiente" })) await store.updateNextAction(r.id, { dueAt: startsAt, conHora: true }, { onlyIfEstado: "pendiente" });
+  const rows = await store.listNextActions({ appointmentIds: [appointmentId], estado: "pendiente" });
+  for (const r of rows) await store.updateNextAction(r.id, { dueAt: startsAt, conHora: true }, { onlyIfEstado: "pendiente" });
+  alCambiarTareas(store, rows.map((r) => r.id)); // corrida S: mueve (PATCH) su correo programado
 }
 
 /** El bot canceló la cita: la tarea pendiente queda cancelada (el espejo ya lo maneja `cita cancelar`). */
 export async function cancelRowsForAppointment(store: PortalStore, appointmentId: number, opts: { userId: number | null; at: Date }): Promise<void> {
-  for (const r of await store.listNextActions({ appointmentIds: [appointmentId], estado: "pendiente" })) {
-    await store.updateNextAction(r.id, { estado: "cancelada", doneAt: opts.at, doneBy: opts.userId }, { onlyIfEstado: "pendiente" });
-  }
+  const rows = await store.listNextActions({ appointmentIds: [appointmentId], estado: "pendiente" });
+  for (const r of rows) await store.updateNextAction(r.id, { estado: "cancelada", doneAt: opts.at, doneBy: opts.userId }, { onlyIfEstado: "pendiente" });
+  alCambiarTareas(store, rows.map((r) => r.id)); // corrida S: cancela su correo programado
 }

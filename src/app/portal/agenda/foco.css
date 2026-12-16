@@ -1,0 +1,6 @@
+/* Corrida S, parte 4 — la tarea abierta desde un aviso del teléfono, resaltada arriba de la Agenda. */
+.pt-foco { border: 2px solid var(--accent, #f5b400); border-radius: var(--radius, 12px); padding: 0.6rem 0.7rem; background: var(--accent-soft, #fff8e1); scroll-margin-top: 4.5rem; }
+.pt-foco .pt-agenda-h { margin-top: 0; }
+.pt-foco-acts { margin-top: 0.5rem; }
+.pt-foco-acts .pt-btn { min-height: 44px; }
+.pt-btn-wa { background: #25d366; border-color: #1fa855; color: #0b3d1f; font-weight: 700; }

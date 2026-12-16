@@ -1,5 +1,7 @@
 import { after } from "next/server";
 import { processInbound } from "@/lib/bot";
+import { avisosAlUsar } from "@/lib/portal/avisos/disparador/core";
+import { getPortalStore } from "@/lib/portal/store";
 import { parseWebhook, verifyChallenge, verifySignature } from "@/lib/whatsapp/webhook";
 
 export const runtime = "nodejs";
@@ -33,6 +35,8 @@ export async function POST(req: Request): Promise<Response> {
       } catch (err) {
         console.error("[webhook] processing failed", err);
       }
+      // corrida S: el disparador de avisos "al usar" (a lo más una vez por minuto por instancia; nunca lanza)
+      await (avisosAlUsar(getPortalStore) ?? undefined);
     });
   }
   return Response.json({ ok: true, received: messages.length });

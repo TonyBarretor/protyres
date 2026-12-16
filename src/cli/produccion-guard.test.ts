@@ -42,6 +42,7 @@ const WRITERS: [string, string[]][] = [
   ["migrate.ts", []],
   ["photos.ts", ["--source", "JCH"]],
   ["portal-cerrar-sesiones.ts", ["--usuario", "2"]],
+  ["portal-avisos-cron.ts", ["--instalar"]],
   ["portal-clear-demo.ts", []],
   ["portal-import-contactos.ts", [EXISTING]],
   ["portal-import-mtc.ts", []],

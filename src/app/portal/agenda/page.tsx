@@ -13,6 +13,7 @@
  * en pausa en el bot y el guion de oficina de las visitas a empresas sin ubicar.
  */
 import Link from "next/link";
+import { after } from "next/server";
 import { Suspense, type ReactNode } from "react";
 import { requireUser } from "@/lib/portal/auth/session";
 import { loadPortalConfig } from "@/lib/portal/config";
@@ -38,6 +39,9 @@ import { AvisoCard } from "./TaskCard";
 import { Tareas } from "./views";
 import { avisosAgenda } from "@/lib/portal/agenda/avisos";
 import { tareaLibreAction } from "./actions";
+import { FocoTarea } from "./FocoTarea";
+import { avisosAlUsar } from "@/lib/portal/avisos/disparador/core";
+import { getPortalStore } from "@/lib/portal/store";
 import "../match/match.css";
 import "./agenda.css";
 
@@ -275,6 +279,13 @@ export default async function AgendaPage({ searchParams }: { searchParams: Promi
   const showBest = canAssignSelf(user, { ownerUserId: null });
   // "Para avanzar" (te falta) solo en la pestaña Hoy
   const [data, avisos] = await Promise.all([loadAgenda(store, user, { now, sugerencias: tab === "hoy" }), avisosAgenda(store, user)]);
+  // corrida S: el disparador de avisos "al usar" (después de responder, a lo más una vez por minuto; nunca bloquea)
+  try {
+    after(() => avisosAlUsar(getPortalStore) ?? undefined);
+  } catch {
+    /* fuera de una petición (pruebas de pantallas): nada */
+  }
+  const foco = str(sp.tarea);
   const count: Record<TabId, number | null> = { hoy: data.counts.hoy, atrasadas: data.counts.atrasadas, semana: data.counts.semana, hechas: data.counts.hechas, sugerencias: null };
 
   return (
@@ -294,6 +305,7 @@ export default async function AgendaPage({ searchParams }: { searchParams: Promi
         ))}
       </nav>
       <Flash aviso={str(sp.aviso)} error={str(sp.error)} />
+      {foco && <FocoTarea data={data} clave={foco} accion={str(sp.accion)} cfg={cfg} now={now} />}
 
       {tab === "hoy" && (
         <>
