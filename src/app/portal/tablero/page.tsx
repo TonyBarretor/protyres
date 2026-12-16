@@ -33,6 +33,8 @@ import "../encuestas/encuestas.css";
 import { UsageSummary } from "./UsageSummary";
 import { ContactosSummary, type TableroQuery } from "./ContactosSummary";
 import { loadContactosDashboard } from "@/lib/portal/dashboard/contactos-load";
+import { loadMedicionAvisos } from "@/lib/portal/avisos/correos/medicion";
+import { RecordatoriosSummary } from "./RecordatoriosSummary";
 import "./tablero.css";
 
 export const metadata = { title: "Tablero · Portal 360 Tyres" };
@@ -218,6 +220,11 @@ export default async function TableroPage({ searchParams }: { searchParams: Prom
       {/* Corrida M: contactos y visitas por vendedor y semana, efectivo, sin próximo paso, atrasadas y embudo (llega después). */}
       <Suspense fallback={<BlockLoading title="Contactos y visitas" />}>
         <ContactosBlock scope={scope} users={all ? usersP : []} semana={str(sp.semana) ?? null} q={{ vendedor: picked?.id ?? null, tipo: tipoFiltro.valor }} />
+      </Suspense>
+
+      {/* Corrida S: recordatorios enviados, resueltas desde el correo y antes/después de activarlos (llega después). */}
+      <Suspense fallback={null}>
+        <RecordatoriosBlock scope={scope} equipo={all} />
       </Suspense>
 
       {/* ── Proyección ── */}
@@ -497,6 +504,12 @@ async function ModelosBlock() {
 async function ContactosBlock({ scope, users, semana, q }: { scope: DashboardScope; users: PortalUser[] | Promise<PortalUser[]>; semana: string | null; q: TableroQuery }) {
   const d = await loadContactosDashboard(await getPortalStore(), { scope, users, semana }).catch(() => null);
   return d ? <ContactosSummary d={d} q={q} /> : null;
+}
+
+/** Corrida S: 1 consulta si nunca se envió un recordatorio; si hay, 1 + una tanda de 4 (avisos/correos/medicion.ts). */
+async function RecordatoriosBlock({ scope, equipo }: { scope: DashboardScope; equipo: boolean }) {
+  const m = await loadMedicionAvisos(await getPortalStore(), { scope }).catch(() => null);
+  return <RecordatoriosSummary m={m} equipo={equipo} />;
 }
 
 async function SurveyBlock({ ownerUserId }: { ownerUserId?: number }) {

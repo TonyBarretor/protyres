@@ -44,6 +44,8 @@ const ENCUESTAS: NavLink = { href: "/portal/encuestas", label: "Encuestas", matc
 const SUBIR: NavLink = { href: "/portal/ventas", label: "Subir ventas", match: (p) => p.startsWith("/portal/ventas") && !isLista(p) };
 const VALIDAR: NavLink = { href: "/portal/validar-ranking", label: "Validar", match: (p) => p.startsWith("/portal/validar-ranking") };
 const DATOS: NavLink = { href: "/portal/datos", label: "Datos", match: (p) => p.startsWith("/portal/datos") };
+/** Corrida S: "Avisos" (qué te recuerda el portal, por dónde y cuándo), para todos; en el teléfono va en "Más". */
+const AVISOS: NavLink = { href: "/portal/avisos", label: "Avisos", match: (p) => p.startsWith("/portal/avisos") };
 
 const NUEVAS_URL = "/portal/encuestas/nuevas";
 export interface NavPermisos {
@@ -56,7 +58,8 @@ export interface NavPermisos {
 
 /**
  * Corrida M: el orden del menú. Agenda · Prospectos · Match Venta · Pipeline · Ventas · Tablero · Encuestas, y al final
- * lo de administración (Subir ventas, Validar, Datos), cada una según el rol (como antes).
+ * lo de administración (Subir ventas, Validar, Datos), cada una según el rol (como antes). Corrida S: "Avisos" (de cada
+ * usuario) después de Encuestas.
  */
 export function navLinks(p: NavPermisos): NavLink[] {
   return [
@@ -67,6 +70,7 @@ export function navLinks(p: NavPermisos): NavLink[] {
     ...(p.ventas ? [VENTAS] : []),
     TABLERO,
     ...(p.encuestas ? [ENCUESTAS] : []),
+    AVISOS,
     SUBIR,
     ...(p.validar ? [VALIDAR] : []),
     ...(p.datos ? [DATOS] : []),

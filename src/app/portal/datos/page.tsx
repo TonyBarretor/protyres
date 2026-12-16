@@ -19,6 +19,8 @@ import { correoStatus, type CorreoStatus } from "@/lib/portal/survey/correo-stat
 import { loadEncuestasConfig, loadSurveyFirma } from "@/lib/portal/survey/encuestas-config";
 import { Flash } from "../_components/bits";
 import { sendTestNoticeAction } from "./correo-actions";
+import { usuariosSinCorreo } from "@/lib/portal/avisos/correos/comun";
+import type { PortalUser } from "@/lib/portal/store/types";
 import { UploadData } from "./UploadData";
 import "./datos.css";
 
@@ -135,6 +137,39 @@ function CorreoCard({ c, admin }: { c: CorreoStatus; admin: boolean }) {
   );
 }
 
+/**
+ * Corrida S: los recordatorios de la Agenda salen a users.email. Quién (activo) no tiene correo: no recibe "Tu día", el
+ * cierre ni el semanal; le sigue llegando el resumen por WhatsApp.
+ */
+function SinCorreoCard({ users }: { users: Pick<PortalUser, "id" | "nombre" | "rol">[] }) {
+  const estado = users.length ? "desactualizado" : "al_dia";
+  return (
+    <article className="pt-card dt-card" id="sin-correo" data-estado={estado} aria-labelledby="dt-sin-correo">
+      <div className="dt-head">
+        <h3 id="dt-sin-correo">Recordatorios por correo</h3>
+        <span className="dt-badge" data-estado={estado}>
+          {users.length ? `${users.length} sin correo` : "Todos con correo"}
+        </span>
+      </div>
+      <p className="dt-que">«Tu día», «¿Cómo te fue hoy?» y el semanal llegan al correo de cada usuario. Cada uno los ajusta en Avisos.</p>
+      {users.length > 0 ? (
+        <>
+          <ul className="dt-detalle" style={{ paddingLeft: "1.1rem", margin: "0.3rem 0" }}>
+            {users.map((u) => (
+              <li key={u.id}>
+                {u.nombre} <span className="pt-muted">({u.rol})</span>
+              </li>
+            ))}
+          </ul>
+          <p className="dt-nota">Sin correo no les llegan los recordatorios; les sigue llegando el resumen por WhatsApp.</p>
+        </>
+      ) : (
+        <p className="dt-nota">Todos los usuarios activos tienen correo.</p>
+      )}
+    </article>
+  );
+}
+
 export default async function DatosPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   const user = await requireUser();
   if (!canSeeData(user)) {
@@ -151,7 +186,11 @@ export default async function DatosPage({ searchParams }: { searchParams?: Promi
   }
   const cfg = loadPortalConfig();
   const now = new Date();
-  const list = await loadInventory(await getStore(), await getPortalStore(), { customers: loadSettings().customers, umbrales: cfg.datos.umbralesDias, mtcCut: cfg.import.currentCut, now });
+  // corrida S: a la vez, quién no tiene correo (no recibe los correos de la Agenda)
+  const [list, sinCorreo] = await Promise.all([
+    loadInventory(await getStore(), await getPortalStore(), { customers: loadSettings().customers, umbrales: cfg.datos.umbralesDias, mtcCut: cfg.import.currentCut, now }),
+    usuariosSinCorreo(await getPortalStore()).catch(() => null),
+  ]);
   const c = countByEstado(list);
   const sp = (await searchParams) ?? {};
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -190,6 +229,7 @@ export default async function DatosPage({ searchParams }: { searchParams?: Promi
         <h2>Correo y avisos</h2>
         <div className="dt-grid">
           <CorreoCard c={correo} admin={admin} />
+          {sinCorreo && <SinCorreoCard users={sinCorreo} />}
         </div>
       </section>
 

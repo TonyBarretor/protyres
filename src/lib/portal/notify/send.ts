@@ -13,7 +13,15 @@
  * en el estado del portal (`dailyDigestDay`); `force` lo ignora.
  *
  * Ojo: si Meta acepta el mensaje y lo rechaza después (llega como estado "failed" al webhook), aquí no se ve.
+ *
+ * Corrida S: si el usuario pidió `whatsappCorto` (Avisos) y hoy ya le salió "Tu día" por correo (reminder_sends, el
+ * trabajo `tu_dia` corre antes en el cron), el resumen se abrevia a una línea con el enlace a la Agenda. Si no, el de
+ * siempre. Si no se puede leer (sin migrar), el de siempre.
  */
+import { portalBaseUrl } from "../auth/tokens";
+import { tuDiaKey } from "../avisos/correos/tu-dia";
+import type { AvisosConfig } from "../avisos/config";
+import { avisosGenerales, prefsDe } from "../avisos/prefs";
 import { isWindowError } from "../bot/commands/cita";
 import { addNotice, type PortalConvState } from "../bot/state";
 import { recordQuoteFollowUp } from "../quotes/reminders";
@@ -21,6 +29,24 @@ import type { PortalStore, PortalUser } from "../store/types";
 import { limaDateKey } from "../ui/time";
 import type { WhatsAppClient } from "../../whatsapp/client";
 import { buildDailyDigest, type DigestOptions, type UserDay } from "./daily";
+
+/** Resumen de una línea (whatsappCorto). */
+export function digestCortoText(user: Pick<PortalUser, "nombre">, env: Record<string, string | undefined> = process.env): string {
+  const nombre = user.nombre.trim().split(/\s+/)[0] || user.nombre;
+  return `☀️ *Buenos días, ${nombre}* · Tu día te llegó por correo; tu Agenda: ${portalBaseUrl(env)}/portal/agenda`;
+}
+
+/** ¿Va el resumen corto? Preferencia `whatsappCorto` y "Tu día" ya enviado hoy por correo. */
+async function quiereCorto(store: PortalStore, user: PortalUser, now: Date, gen: AvisosConfig | null): Promise<boolean> {
+  if (!gen) return false;
+  try {
+    if (!(await prefsDe(store, user.id, gen)).whatsappCorto) return false;
+    const send = await store.getReminderSendByKey(`${tuDiaKey(user.id, now)}:correo`);
+    return send?.estado === "enviado";
+  } catch {
+    return false;
+  }
+}
 
 export const DIGEST_NOTICE_KIND = "resumen_diario";
 const DAY_KEY = "dailyDigestDay";
@@ -77,6 +103,7 @@ export async function runDailyDigest(input: RunDailyDigestInput): Promise<DailyD
   const report: DailyDigestReport = { enviados: 0, sinNada: 0, fueraDeVentana: 0, errores: 0, yaEnviados: 0, dryRun, resultados: [] };
   if (!dryRun && !input.client) throw new Error("runDailyDigest: falta el cliente de WhatsApp");
   const recorded = new Set<string>();
+  const gen = await avisosGenerales(store).catch(() => null);
 
   for (const user of digestRecipients(await store.listUsers())) {
     const to = user.whatsapp!;
@@ -96,23 +123,25 @@ export async function runDailyDigest(input: RunDailyDigestInput): Promise<DailyD
         report.resultados.push({ ...base, status: "sin_nada" });
         continue;
       }
+      // corrida S: whatsappCorto (una línea) si "Tu día" ya le llegó por correo
+      const text = (await quiereCorto(store, user, now, gen)) ? digestCortoText(user, input.env ?? process.env) : digest.text;
       if (dryRun) {
-        report.resultados.push({ ...base, status: "simulado", text: digest.text });
+        report.resultados.push({ ...base, status: "simulado", text });
         continue;
       }
       let status: DigestOutcome;
       try {
-        await input.client!.sendText(to, digest.text);
+        await input.client!.sendText(to, text);
         status = "enviado";
         report.enviados++;
       } catch (err) {
         if (!isWindowError(err)) throw err;
         log(`resumen diario: ${user.nombre} (${to}) fuera de la ventana de 24 h; queda como aviso pendiente`);
-        await addNotice(store, to, { text: digest.text, createdAt: now.toISOString(), kind: DIGEST_NOTICE_KIND });
+        await addNotice(store, to, { text, createdAt: now.toISOString(), kind: DIGEST_NOTICE_KIND });
         status = "fuera_de_ventana";
         report.fueraDeVentana++;
       }
-      report.resultados.push({ ...base, status, text: digest.text });
+      report.resultados.push({ ...base, status, text });
       // ya entregado (o guardado): un fallo al anotarlo se registra, pero no cuenta como error de envío
       try {
         for (const f of digest.followUps) {
