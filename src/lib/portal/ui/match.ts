@@ -145,7 +145,7 @@ export function departamentoSelectHidden(p: MatchParams): Record<string, string>
 }
 
 /** Corrida P: campos ocultos de un selector (tipo de cliente o avance): los filtros de la vista sin ese filtro ni la tanda. */
-export function filterSelectHidden(p: MatchParams, key: "tipo" | "avance"): Record<string, string> {
+export function filterSelectHidden(p: MatchParams, key: "tipo" | "avance" | "sectorNegocio"): Record<string, string> {
   const href = matchHref(p, { filters: { ...p.filters, [key]: undefined } });
   return Object.fromEntries([...new URLSearchParams(href.split("?")[1] ?? "")].filter(([k]) => k !== "n"));
 }

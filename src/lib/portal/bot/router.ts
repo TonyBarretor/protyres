@@ -123,7 +123,7 @@ export interface ClassifyInput {
 
 // ── comandos explícitos del portal ──
 
-export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion" | "encuesta" | "encuestas" | "datos" | "centro" | "lugar" | "decisor" | "sondeo" | "tipo_cliente" | "modelo" | "modelo_grupo" | "agendar" | "pendientes" | "sin_paso" | "cita_cambio" | "avisos";
+export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion" | "encuesta" | "encuestas" | "datos" | "centro" | "lugar" | "decisor" | "sondeo" | "tipo_cliente" | "modelo" | "modelo_grupo" | "agendar" | "pendientes" | "sin_paso" | "cita_cambio" | "avisos" | "sector";
 
 interface CommandSpec {
   name: PortalCommandName;
@@ -188,6 +188,11 @@ const DECISOR_RE = /^(?:decisor|quien\s+decide\s+en)\s+\S.*$/;
  * o `tipo de cliente vizacon` (muestra el tipo y ofrece cambiarlo).
  */
 const SONDEO_RE = /^sondeo\s+\S.*$/;
+/**
+ * Corrida U (4): `sector ZBUSS minería`, "el sector de Zeta Bus es construcción", "cambia el sector de Zeta Bus a minería",
+ * "ponle sector minería a Zeta Bus"; `sector ZBUSS` muestra el que tiene. Siempre al inicio del mensaje.
+ */
+const SECTOR_RE = /^(?:(?:cambia|cambiar|cambiale|pon|ponle|poner|marca|marcar|marcale)\s+(?:el\s+)?|el\s+)?sector\s+\S.*$/;
 const TIPO_CLIENTE_RE = /^tipo(?:\s+de\s+cliente)?\s+\S.*\s(?:flota|revendedor|reventa|leasing|banco|taller|insumos|ocasional|clasificar)$|^tipo\s+de\s+cliente\s+\S.*$/;
 
 /**
@@ -259,6 +264,8 @@ const COMMANDS: CommandSpec[] = [
   { name: "decisor", re: DECISOR_RE },
   { name: "sondeo", re: SONDEO_RE, allowsSize: true },
   { name: "tipo_cliente", re: TIPO_CLIENTE_RE },
+  // corrida U: sector del cliente (rubro)
+  { name: "sector", re: SECTOR_RE },
   // corrida M: modelo del vehículo (una placa, la empresa, o todos los de una marca)
   { name: "modelo", re: MODELO_RE, noQty: true },
   { name: "modelo_grupo", re: MODELO_GRUPO_RE, noQty: true },
@@ -310,6 +317,7 @@ const RAW_HEAD: Record<PortalCommandName, RegExp> = {
   decisor: /^[¿¡\s]*(?:decisor|qui[eé]n\s+decide\s+en)(?![\p{L}\d])/iu,
   sondeo: /^[¿¡\s]*sondeo(?![\p{L}\d])/iu,
   tipo_cliente: /^[¿¡\s]*tipo(?:\s+de\s+cliente)?(?![\p{L}\d])/iu,
+  sector: /^[¿¡\s]*(?:(?:cambia|cambiar|c[aá]mbiale|pon|p[oó]nle|poner|marca|marcar|m[aá]rcale)\s+(?:el\s+)?|el\s+)?sector(?![\p{L}\d])/iu,
   modelo: /^[¿¡\s]*(?:el\s+)?modelos?(?![\p{L}\d])/iu,
   // la frase entera es el argumento (marca, empresa y modelo)
   modelo_grupo: /^/,

@@ -55,6 +55,7 @@ import { Flash } from "../_components/bits";
 import { DIRECCION_LEGEND } from "../_components/Direccion";
 import { saveAplicacion, togglePriority } from "./actions";
 import { tipoOpciones } from "@/lib/portal/match/tipo";
+import { sectorOpciones } from "@/lib/portal/sector/sector";
 import { CompanyGroupCard, CompanyMatchCard, PLAN_FORM, SalesOnlyCard } from "./cards";
 import { AutoSubmitSelect, PlanBar } from "./client";
 import "./match.css";
@@ -144,6 +145,14 @@ function Chips({ p, cortes, distritos }: { p: MatchParams; cortes: number[]; dis
       {/* corrida P: tipo de cliente (por defecto Flota y Sin clasificar) y avance del paso 1 */}
       <AutoSubmitSelect name="tc" value={p.filters.tipo ?? ""} label="Tipo de cliente" hidden={filterSelectHidden(p, "tipo")} options={tipoOpciones()} />
       <AutoSubmitSelect name="av" value={p.filters.avance ?? ""} label="Avance del paso 1" hidden={filterSelectHidden(p, "avance")} options={AVANCE_OPCIONES} />
+      {/* corrida U: sector del cliente (rubro), confirmado o sugerido */}
+      <AutoSubmitSelect
+        name="rubro"
+        value={p.filters.sectorNegocio ?? ""}
+        label="Sector"
+        hidden={filterSelectHidden(p, "sectorNegocio")}
+        options={[{ value: "", label: "Sector: todos" }, ...sectorOpciones().map((o) => ({ value: o.id, label: o.label }))]}
+      />
       {hasFilters(p.filters) && (
         <Link href={matchHref(p, { filters: {} })} className="mv-chip mv-chip-clear" scroll={false}>
           Quitar filtros

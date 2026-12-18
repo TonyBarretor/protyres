@@ -168,10 +168,26 @@ npm run portal:limpiar-stock -- --aplicar --filas-stock 23 --filas-basura 3 --pr
   `wa:simulate`, `portal:simulate --db`, `portal:cerrar-sesiones --usuario`, `portal:clear-demo`, `portal:seed-demo`,
   `portal:seed-users`, `portal:import-mtc`, `portal:import-ruc`, `portal:import-sunat`, `portal:import-suppliers`,
   `portal:import-ventas`, `portal:import-contactos`, `portal:recalc-match`, `portal:recalc-score`,
-  `portal:recalc-sector` y `portal:limpiar-stock --aplicar`. Leer y las vistas previas (`--dry-run`, `--dry`, sin
+  `portal:recalc-sector`, `portal:sector-sugerir` (sin `--dry-run`) y `portal:limpiar-stock --aplicar`. Leer y las vistas previas (`--dry-run`, `--dry`, sin
   `--aplicar`) no lo necesitan.
 - Para ensayar un comando sin tocar ninguna base: `--base-temporal <carpeta>` (cualquier comando) usa un store JSON en
   esa carpeta y no usa `DATABASE_URL`, aunque esté en `.env`. Nunca hace falta vaciar variables de entorno.
+
+### Sector del cliente (`portal:sector-sugerir`, corrida U)
+
+El **sector** de una empresa es su rubro (Cisterna / combustibles, Minería, Construcción, Avícola, Agroindustria, Carga
+general, Pasajeros, Courier y distribución, Residuos y servicios, Otro; lista en `config/portal.json` → `sector`). No es
+"Carga o pasajeros" (el sector del padrón MTC). El **sugerido** sale de reglas de la misma config (respuesta del sondeo >
+palabras de la razón social > clase de vehículo del padrón > padrón de pasajeros) y se ve como "sugerido" con su motivo
+hasta que alguien lo **confirma** en la ficha (un toque) o por el bot (`sector ZBUSS minería`, escrito o por voz). Sin
+evidencia queda "Sin clasificar". Filtro "Sector" en Prospectos y Match Venta; columna "Sector" en la exportación del
+centro de compra.
+
+```
+npm run portal:sector-sugerir -- --dry-run                         recuento por sector (no escribe)
+npm run portal:sector-sugerir -- --dry-run --base-temporal <dir>    ensayo sobre <dir>/portal-store.json
+npm run portal:sector-sugerir -- --produccion                       guarda el sugerido (tras db:migrate)
+```
 
 ### Clientes con ventas que no están en el portal (`portal:import-ruc --desde-ventas`)
 

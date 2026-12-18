@@ -401,3 +401,16 @@ reprogramar visita de transportes visita prueba al lunes
 @espera-texto ¿A qué hora
 10am
 @espera-texto 🔁 Reprogramé la visita
+# Corrida U — sector: confirmar el sector del cliente escrito, ver el que tiene y elegir de la lista, volver al sugerido y
+#     cambiarlo por voz (el sector dictado se compara aproximado)
+cancelar
+sector zbuss minería
+@espera-texto queda en el sector *Minería*
+sector zbuss
+@espera-texto sector *Minería*
+@btn Pasajeros
+@espera-texto queda en el sector *Pasajeros*
+sector zbuss sin clasificar
+@espera-texto sector sin confirmar
+@voz Cambia el sector de ZBUSS a construcción
+@espera-texto queda en el sector *Construcción*
