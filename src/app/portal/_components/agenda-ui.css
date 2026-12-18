@@ -124,43 +124,24 @@
 .pt-sheet-q { margin: 0.9rem 0 0.45rem; font-weight: 600; font-size: 0.9rem; }
 .pt-sheet-tipos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
 .pt-shell .pt-sheet-tipo {
-  min-height: 64px;
+  /* corrida U: la misma altura que los chips, campos y botones del formulario (48 px), ícono al lado */
+  min-height: 48px;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 0.15rem;
+  gap: 0.45rem;
   border: 2px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  font-size: 1rem;
+  font-size: 16px;
   font-weight: 600;
   cursor: pointer;
 }
-.pt-sheet-tipo span { font-size: 1.3rem; line-height: 1; }
+.pt-sheet-tipo span { font-size: 1.2rem; line-height: 1; }
 .pt-shell .pt-sheet-tipo[aria-pressed="true"] { border-color: var(--ink); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--ink); }
-.pt-sheet-opc { margin-top: 0.6rem; }
-.pt-sheet-opc > summary { cursor: pointer; font-size: 0.88rem; color: #1849a9; font-weight: 600; min-height: 36px; display: flex; align-items: center; }
-.pt-sheet-opc-body { display: grid; gap: 0.5rem; padding: 0.4rem 0 0.3rem; }
-.pt-sheet-fechas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
-.pt-shell .pt-sheet-fecha {
-  min-height: 52px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: #f4f5f7;
-  color: var(--muted);
-  font: inherit;
-  font-size: 1rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-/* con el tipo elegido, los días son el segundo toque: se ven como botón principal */
-.pt-shell .pt-sheet[data-listo] .pt-sheet-fecha { background: var(--accent); border-color: var(--accent); color: var(--ink); }
-.pt-shell .pt-sheet[data-listo] .pt-sheet-fecha[aria-expanded] { background: var(--surface); border-color: var(--ink); }
-.pt-sheet-elegir { display: flex; gap: 0.5rem; align-items: flex-end; margin-top: 0.6rem; flex-wrap: wrap; }
-.pt-sheet-elegir .pt-field { flex: 1 1 160px; }
 .pt-sheet-status { min-height: 1.3rem; margin: 0.6rem 0 0; font-size: 0.88rem; color: var(--danger); }
 .pt-check { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; font-size: 0.9rem; }
 .pt-check input { width: 22px; height: 22px; }
@@ -169,7 +150,6 @@
   .pt-sheet-wrap { align-items: center; }
   .pt-sheet { border-radius: 18px; padding: 1.2rem 1.4rem 1.4rem; }
   .pt-sheet-tipos { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .pt-sheet-fechas { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 
 /* ── aviso al pie ── */
@@ -282,9 +262,6 @@ a.pt-task-emp:hover { text-decoration: underline; }
 }
 .pt-shell .pt-chip-lg { font-weight: 600; }
 .pt-shell .pt-chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
-.pt-chips-wrap { display: grid; gap: 0.45rem; }
-.pt-chips-extra { align-items: flex-end; }
-.pt-chips-extra .pt-field { flex: 1 1 140px; max-width: 240px; }
 .pt-shell .pt-linkbtn { border: 0; background: none; padding: 0.35rem 0.25rem; min-height: 36px; color: #1849a9; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 
 /* Match Venta: la barra de "Planificar" (con el tipo para todas) queda sobre la barra inferior del teléfono */
@@ -331,3 +308,45 @@ a.pt-task-emp:hover { text-decoration: underline; }
   .pt-shell .pt-btn-sm,
   .pt-shell button.pt-btn-sm { min-height: 44px; }
 }
+
+/* Corrida U — el formulario único de agendar / reprogramar (AgendarCampos): Cuándo, Hora siempre a la vista, Nota y los
+   botones al final. Chips, campos y botones con la misma altura (48 px), radio (12 px) y letra (16 px: el iPhone no hace
+   zoom al enfocar). Antes los campos de fecha y hora no tenían estilo: el selector de hora quedaba diminuto. */
+.pt-agf { display: grid; gap: 0.5rem; margin-top: 0.8rem; min-width: 0; }
+.pt-agf-q { margin: 0.35rem 0 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.4rem; font-weight: 700; font-size: 0.95rem; color: var(--ink); }
+.pt-agf-nota { display: grid; gap: 0.4rem; }
+.pt-hora-lima { font-weight: 500; font-size: 0.82rem; color: var(--muted); }
+.pt-hora-local { font-weight: 600; color: #1849a9; }
+.pt-shell .pt-agf .pt-chip,
+.pt-shell .pt-agf .pt-agf-input,
+.pt-shell .pt-agf-acts .pt-btn {
+  min-height: 48px;
+  border-radius: 12px;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.2;
+}
+.pt-shell .pt-agf .pt-chip { padding: 0.4rem 0.9rem; }
+.pt-shell .pt-agf .pt-chip[disabled] { opacity: 0.4; cursor: not-allowed; }
+.pt-shell .pt-agf .pt-agf-input {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  height: 48px;
+  padding: 0 0.8rem;
+  border: 1px solid #c9ccd3;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 400;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.pt-agf-input::-webkit-date-and-time-value { text-align: left; }
+.pt-agf-acts { display: flex; gap: 0.5rem; margin-top: 0.8rem; }
+.pt-shell .pt-agf-acts .pt-btn { flex: 1 1 0; min-width: 0; padding: 0 1rem; }
+.pt-shell .pt-agf-acts .pt-btn-primary { flex: 2 1 0; }
+.pt-como .pt-agf { margin-top: 0; }
+/* la tarjeta: la hora en negrita junto al día; la nota va en la línea siguiente (pt-task-nota) */
+.pt-task-cuando { color: var(--ink); }
+.pt-task-cuando b { font-weight: 700; }

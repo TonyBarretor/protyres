@@ -13,11 +13,17 @@
  *  - Deslizar a la derecha completa y a la izquierda pospone a mañana (en pantallas táctiles), con los botones
  *    equivalentes siempre visibles.
  * El estado de "¿Cómo te fue?" es puro (agenda/hoja.ts: comoReducer, comoPayload).
+ * Corrida U: la hora en negrita junto al día (con la equivalencia si el teléfono está en otra zona) y la nota en la línea
+ * siguiente; "Otra fecha", "Reprogramar", "No fui → ¿Nueva fecha?" y "Cambiar" usan el mismo formulario que la hoja
+ * "Agendar" (AgendarCampos: Cuándo, Hora y, al mover, la Nota). Antes, con una fecha elegida que era mañana, el chip
+ * "Elegir fecha" pasaba a decir "Mañana" junto al atajo "Mañana": dos botones iguales.
  */
 import Link from "next/link";
 import { useEffect, useReducer, useRef, useState, useTransition, type PointerEvent as RPointerEvent } from "react";
-import { ATAJOS, comoInicial, comoPayload, comoReducer, diaCorto, type AgendaRespuesta, type ComoTeFue, type Cuando, type CuandoInput, type Opcion, type ResultadoUi } from "@/lib/portal/agenda/hoja";
+import { ATAJOS, comoInicial, comoPayload, comoReducer, cuandoHoraInicial, cuandoHoraPayload, cuandoHoraReducer, diaCorto, type AgendaRespuesta, type ComoTeFue, type CuandoHora, type CuandoHoraEvento, type CuandoInput, type Opcion, type ResultadoUi } from "@/lib/portal/agenda/hoja";
 import type { AvisoView } from "@/lib/portal/agenda/avisos";
+import { AgendarCampos } from "../_components/AgendarCampos";
+import { HoraLima } from "../_components/HoraLima";
 import { completarAction, noFuiAction, posponerAction, reprogramarAction, soltarAction } from "./actions";
 
 /** Lo que el servidor le pasa a la tarjeta (serializable). */
@@ -33,6 +39,8 @@ export interface TaskView {
   nota: string | null;
   /** "10:30" o null (sin hora). */
   hora: string | null;
+  /** Corrida U: el día (AAAA-MM-DD de Lima) de la hora, para la equivalencia en la zona del teléfono. */
+  fecha?: string | null;
   /** "Hoy", "Mañana", "lun 15 dic" */
   dia: string;
   estado: { clase: "atrasada" | "hoy" | "proxima" | "hecha" | "no"; texto: string };
@@ -81,47 +89,6 @@ function guardar(key: string | null) {
   }
 }
 
-/** Chips de fecha (atajos + elegir fecha) y hora opcional; `onPick` recibe el cuándo listo. */
-function FechaChips({ today, now, value, onPick, conHora = false, hora, onHora, sinFecha }: { today: string; now: Date; value: CuandoInput | null; onPick: (c: CuandoInput | null) => void; conHora?: boolean; hora?: string; onHora?: (h: string) => void; sinFecha?: string }) {
-  const [elegir, setElegir] = useState(false);
-  const sel = (c: Cuando) => value?.cuando === c;
-  return (
-    <div className="pt-chips-wrap">
-      <div className="pt-chips" role="group" aria-label="Cuándo">
-        {ATAJOS.filter((a) => a.id !== "hoy").map((a) => (
-          <button key={a.id} type="button" className="pt-chip" aria-pressed={sel(a.id)} onClick={() => onPick({ cuando: a.id, hora: hora || null })}>
-            {a.etiqueta}
-          </button>
-        ))}
-        <button type="button" className="pt-chip" aria-pressed={value?.cuando === "fecha"} onClick={() => setElegir(true)}>
-          {value?.cuando === "fecha" && value.fecha ? diaCorto(value.fecha, now) : "Elegir fecha"}
-        </button>
-        {sinFecha && (
-          <button type="button" className="pt-chip" aria-pressed={value === null} onClick={() => onPick(null)}>
-            {sinFecha}
-          </button>
-        )}
-      </div>
-      {(elegir || conHora) && (
-        <div className="pt-row pt-chips-extra">
-          {elegir && (
-            <label className="pt-field">
-              Fecha
-              <input type="date" min={today} value={value?.cuando === "fecha" ? (value.fecha ?? "") : ""} onChange={(e) => e.target.value && onPick({ cuando: "fecha", fecha: e.target.value, hora: hora || null })} />
-            </label>
-          )}
-          {conHora && onHora && (
-            <label className="pt-field">
-              Hora (opcional)
-              <input type="time" step={900} value={hora ?? ""} onChange={(e) => onHora(e.target.value)} />
-            </label>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function siguienteTexto(s: { tipo: string } & CuandoInput, now: Date): string {
   const t = TIPOS_SIGUIENTE.find((x) => x.id === s.tipo)?.etiqueta ?? s.tipo.replace(/_/g, " ");
   const d = s.cuando === "fecha" ? (s.fecha ? diaCorto(s.fecha, now) : "") : (ATAJOS.find((a) => a.id === s.cuando)?.etiqueta ?? "");
@@ -137,8 +104,39 @@ export function TaskCard({ t, como, motivosNoFui, today, nowIso, abierto = null 
   const [hecha, setHecha] = useState(false);
   const [pending, start] = useTransition();
   const [motivo, setMotivo] = useState<string | null>(null);
-  const [nueva, setNueva] = useState<CuandoInput | null>(null);
-  const [hora, setHora] = useState("");
+  // corrida U: el formulario único (Cuándo, Hora, Nota) de "Otra fecha", "Reprogramar", "No fui" y "Cambiar"
+  const [ch, setCh] = useState<CuandoHora>(() => cuandoHoraInicial(null, { ninguna: abierto === "nofui" }));
+  const [nota, setNota] = useState(t.nota ?? "");
+  const [chError, setChError] = useState<string | null>(null);
+  const onCh = (e: CuandoHoraEvento) => {
+    setChError(null);
+    setCh((x) => cuandoHoraReducer(x, e));
+  };
+  const abrir = (p: Panel) => {
+    setCh(cuandoHoraInicial(null, { ninguna: p === "nofui" }));
+    setNota(t.nota ?? "");
+    setChError(null);
+    setPanel(p);
+  };
+  // "¿Cómo te fue? → Cambiar": el mismo Cuándo y Hora, que mueve el siguiente paso propuesto
+  const onSiguiente = (e: CuandoHoraEvento) => {
+    const n = cuandoHoraReducer(ch, e);
+    setCh(n);
+    const p = cuandoHoraPayload(n);
+    if (p === null) dispatch({ type: "sinSiguiente" });
+    else if (!("error" in p)) dispatch({ type: "cuando", cuando: p.cuando, fecha: p.fecha ?? undefined, hora: p.hora ?? null });
+  };
+  /** Cuándo listo para mandar (con la nota si cambió) o el error a la vista. */
+  const nuevaFecha = (): (CuandoInput & { nota?: string }) | null | false => {
+    const p = cuandoHoraPayload(ch);
+    if (p && "error" in p) {
+      setChError(p.error);
+      return false;
+    }
+    if (!p) return null;
+    const n = nota.trim();
+    return n && n !== (t.nota ?? "").trim() ? { ...p, nota: n } : p;
+  };
   const [dx, setDx] = useState(0);
   const drag = useRef<{ x: number; y: number; id: number } | null>(null);
 
@@ -298,8 +296,14 @@ export function TaskCard({ t, como, motivosNoFui, today, nowIso, abierto = null 
           </div>
           <div className="pt-task-meta">
             <span className={`pt-estado pt-estado-${t.estado.clase}`}>{t.estado.texto}</span>
-            {/* el día solo si no lo dice ya el estado ("Hoy" · "Hoy") */}
-            {(t.dia !== t.estado.texto || t.hora) && <span>{[t.dia !== t.estado.texto ? t.dia : null, t.hora].filter(Boolean).join(" · ")}</span>}
+            {/* el día solo si no lo dice ya el estado ("Hoy" · "Hoy"); corrida U: la hora en negrita junto al día */}
+            {(t.dia !== t.estado.texto || t.hora) && (
+              <span className="pt-task-cuando">
+                {t.dia !== t.estado.texto ? t.dia : null}
+                {t.dia !== t.estado.texto && t.hora ? " " : null}
+                {t.hora && <HoraLima fecha={t.fecha} hora={t.hora} />}
+              </span>
+            )}
             {t.intento && <span className="pt-task-int">{t.intento}</span>}
             {t.resultado && <span>{t.resultado}</span>}
           </div>
@@ -368,7 +372,15 @@ export function TaskCard({ t, como, motivosNoFui, today, nowIso, abierto = null 
             <div className="pt-como-sig">
               <p>
                 Siguiente: <b>{c.siguiente ? siguienteTexto(c.siguiente, now) : "nada agendado"}</b>{" "}
-                <button type="button" className="pt-linkbtn" aria-expanded={cambiar} onClick={() => setCambiar((v) => !v)}>
+                <button
+                  type="button"
+                  className="pt-linkbtn"
+                  aria-expanded={cambiar}
+                  onClick={() => {
+                    if (!cambiar) setCh(cuandoHoraInicial(c.siguiente, { ninguna: !c.siguiente }));
+                    setCambiar((v) => !v);
+                  }}
+                >
                   {cambiar ? "Listo" : "Cambiar"}
                 </button>
               </p>
@@ -381,13 +393,7 @@ export function TaskCard({ t, como, motivosNoFui, today, nowIso, abierto = null 
                       </button>
                     ))}
                   </div>
-                  <FechaChips
-                    today={today}
-                    now={now}
-                    value={c.siguiente}
-                    onPick={(v) => (v ? dispatch({ type: "cuando", cuando: v.cuando, fecha: v.fecha ?? undefined }) : dispatch({ type: "sinSiguiente" }))}
-                    sinFecha="No agendar nada"
-                  />
+                  <AgendarCampos s={ch} onEvent={onSiguiente} now={now} sinFecha="No agendar nada" />
                 </>
               )}
             </div>
@@ -417,10 +423,10 @@ export function TaskCard({ t, como, motivosNoFui, today, nowIso, abierto = null 
             <button type="button" className="pt-chip pt-chip-lg" onClick={() => setPanel("como")}>
               Realizada
             </button>
-            <button type="button" className="pt-chip pt-chip-lg" onClick={() => setPanel("nofui")}>
+            <button type="button" className="pt-chip pt-chip-lg" onClick={() => abrir("nofui")}>
               No fui
             </button>
-            <button type="button" className="pt-chip pt-chip-lg" onClick={() => setPanel("reprogramar")}>
+            <button type="button" className="pt-chip pt-chip-lg" onClick={() => abrir("reprogramar")}>
               Reprogramar
             </button>
           </div>
@@ -438,9 +444,22 @@ export function TaskCard({ t, como, motivosNoFui, today, nowIso, abierto = null 
             ))}
           </div>
           <p className="pt-como-q">¿Nueva fecha?</p>
-          <FechaChips today={today} now={now} value={nueva} onPick={(v) => setNueva(v ? { ...v, hora: hora || null } : null)} conHora hora={hora} onHora={(h) => (setHora(h), nueva && setNueva({ ...nueva, hora: h || null }))} sinFecha="Sin nueva fecha" />
-          <div className="pt-task-acts">
-            <button type="button" className="pt-btn pt-btn-primary pt-task-main" disabled={!motivo || pending} onClick={() => motivo && run(() => noFuiAction({ key: t.key, motivo, nueva }))}>
+          <AgendarCampos s={ch} onEvent={onCh} now={now} sinFecha="Sin nueva fecha" disabled={pending} />
+          {chError && (
+            <p className="pt-small pt-task-err" role="alert">
+              {chError}
+            </p>
+          )}
+          <div className="pt-task-acts pt-agf-acts">
+            <button
+              type="button"
+              className="pt-btn pt-btn-primary pt-task-main"
+              disabled={!motivo || pending}
+              onClick={() => {
+                const n = nuevaFecha();
+                if (motivo && n !== false) run(() => noFuiAction({ key: t.key, motivo, nueva: n ? { cuando: n.cuando, fecha: n.fecha, hora: n.hora } : null }));
+              }}
+            >
               {pending ? "Guardando…" : "Guardar"}
             </button>
             <button type="button" className="pt-btn" onClick={() => setPanel("visita")}>
@@ -453,13 +472,21 @@ export function TaskCard({ t, como, motivosNoFui, today, nowIso, abierto = null 
       {!t.cerrada && (panel === "reprogramar" || panel === "fecha") && (
         <div className="pt-como" role="group" aria-label={panel === "reprogramar" ? "Reprogramar" : "Mover a otra fecha"}>
           <p className="pt-como-q">{panel === "reprogramar" ? "Nueva fecha de la visita" : "¿Para cuándo?"}</p>
-          <FechaChips today={today} now={now} value={nueva} onPick={(v) => setNueva(v ? { ...v, hora: hora || null } : null)} conHora hora={hora} onHora={(h) => (setHora(h), nueva && setNueva({ ...nueva, hora: h || null }))} />
-          <div className="pt-task-acts">
+          <AgendarCampos s={ch} onEvent={onCh} now={now} nota={{ value: nota, onChange: setNota }} disabled={pending} />
+          {chError && (
+            <p className="pt-small pt-task-err" role="alert">
+              {chError}
+            </p>
+          )}
+          <div className="pt-task-acts pt-agf-acts">
             <button
               type="button"
               className="pt-btn pt-btn-primary pt-task-main"
-              disabled={!nueva || pending}
-              onClick={() => nueva && run(() => (panel === "reprogramar" ? reprogramarAction({ key: t.key, ...nueva }) : posponerAction({ key: t.key, ...nueva })))}
+              disabled={pending}
+              onClick={() => {
+                const n = nuevaFecha();
+                if (n) run(() => (panel === "reprogramar" ? reprogramarAction({ key: t.key, ...n }) : posponerAction({ key: t.key, ...n })));
+              }}
             >
               {pending ? "Guardando…" : panel === "reprogramar" ? "Reprogramar" : "Mover"}
             </button>
@@ -478,7 +505,7 @@ export function TaskCard({ t, como, motivosNoFui, today, nowIso, abierto = null 
             </button>
           )}
           {t.tipo === "visita" && (
-            <button type="button" role="menuitem" className="pt-btn" onClick={() => setPanel("reprogramar")}>
+            <button type="button" role="menuitem" className="pt-btn" onClick={() => abrir("reprogramar")}>
               Reprogramar
             </button>
           )}
@@ -486,7 +513,7 @@ export function TaskCard({ t, como, motivosNoFui, today, nowIso, abierto = null 
             Próxima semana
           </button>
           {t.tipo !== "visita" && (
-            <button type="button" role="menuitem" className="pt-btn" onClick={() => setPanel("fecha")}>
+            <button type="button" role="menuitem" className="pt-btn" onClick={() => abrir("fecha")}>
               Otra fecha…
             </button>
           )}

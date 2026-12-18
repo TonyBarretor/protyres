@@ -76,8 +76,22 @@ const WORD_NUM: Record<string, number> = { un: 1, una: 1, dos: 2, tres: 3, cuatr
 /** "la próxima semana", "la semana que viene", "fin de mes" (parseVagueDay), para quitarlo del texto. */
 const VAGUE_RE = /(?:^|[\s,])(?:para\s+)?(?:(?:la\s+)?(?:pr[oó]xima|siguiente|otra)\s+semana|(?:la\s+)?semana\s+que\s+viene|(?:a\s+)?(?:fin|fines|finales)\s+de(?:l)?\s+mes)(?![\p{L}\d])/iu;
 
+/** Corrida U: "en 10 minutos", "dentro de 5 minutos", "en media hora", "en una hora", "en 2 horas" (hoy, con hora). */
+const IN_MINUTES_RE = /(?:^|[\s,])(?:para\s+)?(?:en|dentro\s+de)\s+(?:(media)\s+hora|(\d{1,3}|un|una|dos|tres|cinco|diez|quince|veinte|treinta|cuarenta)\s+(minutos?|min|horas?))(?![\p{L}\d])/iu;
+const WORD_MIN: Record<string, number> = { un: 1, una: 1, dos: 2, tres: 3, cinco: 5, diez: 10, quince: 15, veinte: 20, treinta: 30, cuarenta: 40 };
+
 /** Busca la fecha en `text`: "en N días", día/hora ("mañana a las 10", "el viernes", "15/12 9am") o un día aproximado. */
 export function findFecha(text: string, now: Date): { fecha: FechaAgenda; rest: string } | null {
+  const inMin = IN_MINUTES_RE.exec(text);
+  if (inMin) {
+    const raw = (inMin[2] ?? "").toLowerCase();
+    const n = inMin[1] ? 30 : /^\d+$/.test(raw) ? parseInt(raw, 10) : (WORD_MIN[raw] ?? 1);
+    const minutes = inMin[1] ? 30 : /^h/i.test(inMin[3]) ? n * 60 : n;
+    // al minuto (la Agenda guarda HH:mm): "en 10 minutos" a las 9:00:42 son las 9:10
+    const date = new Date(Math.floor(now.getTime() / 60_000) * 60_000 + minutes * 60_000);
+    const rest = tidy(`${text.slice(0, inMin.index)} ${text.slice(inMin.index + inMin[0].length)}`);
+    return { fecha: { date, allDay: false, text: inMin[0].trim() }, rest };
+  }
   const inDays = IN_DAYS_RE.exec(text);
   if (inDays) {
     const raw = inDays[1].toLowerCase();

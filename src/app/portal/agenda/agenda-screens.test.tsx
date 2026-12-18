@@ -145,10 +145,12 @@ describe("tarea libre en un toque", () => {
   });
 });
 
-describe("hoja Agendar: dos toques → server action", () => {
+// Corrida U: el día se elige en su chip y se envía con "Agendar" (antes el toque en el día enviaba): el evento "cuando"
+// va antes de hojaEnviar; lo que llega al servidor es lo mismo.
+describe("hoja Agendar: tipo, día y Agendar → server action", () => {
   it("tipo + Mañana desde Match: agenda la llamada (y asigna la empresa sin dueño)", async () => {
-    const s = hojaReducer(hojaInicial(), { type: "tipo", tipo: "llamar" });
-    const p = hojaEnviar(s, "manana", { companyId: ids["20100000005"], origen: "match", productCode: "P9001" });
+    const s = hojaReducer(hojaReducer(hojaInicial(), { type: "tipo", tipo: "llamar" }), { type: "cuando", cuando: "manana" });
+    const p = hojaEnviar(s, { companyId: ids["20100000005"], origen: "match", productCode: "P9001" });
     expect("error" in p).toBe(false);
     const r = await actions.agendarAction(p);
     expect(r).toMatchObject({ ok: true });
@@ -159,8 +161,8 @@ describe("hoja Agendar: dos toques → server action", () => {
   });
 
   it("agendar otra cosa a la misma empresa la reemplaza y lo dice", async () => {
-    const s = hojaReducer(hojaReducer(hojaInicial(), { type: "tipo", tipo: "whatsapp" }), { type: "hora", value: "16:30" });
-    const r = await actions.agendarAction(hojaEnviar(s, "en3", { companyId: ids["20100000005"], origen: "ficha" }));
+    const s = hojaReducer(hojaReducer(hojaReducer(hojaInicial(), { type: "tipo", tipo: "whatsapp" }), { type: "cuando", cuando: "en3" }), { type: "hora", value: "16:30" });
+    const r = await actions.agendarAction(hojaEnviar(s, { companyId: ids["20100000005"], origen: "ficha" }));
     expect(r.ok).toBe(true);
     expect(r.text).toContain("Reemplaza: Llamar");
     const pend = await store.listNextActions({ companyId: ids["20100000005"], estado: "pendiente" });
@@ -249,6 +251,30 @@ describe("visita: No fui con motivo y nueva fecha", () => {
 
   it("sin motivo no guarda", async () => {
     expect(await actions.noFuiAction({ key: "na:1", motivo: "" })).toMatchObject({ ok: false, text: "Elige qué pasó." });
+  });
+});
+
+describe("corrida U: Otra fecha / Reprogramar con hora y nota desde el formulario", () => {
+  it("posponer una llamada a mañana 15:00 con la nota editada: la misma tarea con otra fecha, hora y nota", async () => {
+    const [t] = await store.listNextActions({ companyId: ids["20100000001"], estado: "pendiente" });
+    const r = await actions.posponerAction({ key: `na:${t.id}`, cuando: "manana", hora: "15:00", nota: "Preguntar por el jefe de flota" });
+    expect(r).toMatchObject({ ok: true });
+    const moved = await store.getNextAction(t.id);
+    expect(moved).toMatchObject({ estado: "pendiente", conHora: true, nota: "Preguntar por el jefe de flota", tipo: "llamar" });
+    expect(moved!.dueAt.getTime()).toBe(atLimaHour(tomorrow(), "15:00")!.getTime());
+    // sin nota en el payload, la nota se conserva
+    expect(await actions.posponerAction({ key: `na:${t.id}`, cuando: "en3" })).toMatchObject({ ok: true });
+    expect((await store.getNextAction(t.id))?.nota).toBe("Preguntar por el jefe de flota");
+  });
+
+  it("reprogramar la visita con nota: la nueva visita (y su cita) llevan la nota", async () => {
+    const [v] = await store.listNextActions({ companyId: ids["20100000004"], estado: "pendiente" });
+    expect(v.tipo).toBe("visita");
+    const r = await actions.reprogramarAction({ key: `na:${v.id}`, cuando: "en3", hora: "11:00", nota: "Llevar catálogo" });
+    expect(r).toMatchObject({ ok: true });
+    const [nueva] = await store.listNextActions({ companyId: ids["20100000004"], estado: "pendiente" });
+    expect(nueva).toMatchObject({ tipo: "visita", nota: "Llevar catálogo" });
+    expect((await store.getAppointment(nueva.appointmentId!))?.notas).toBe("Llevar catálogo");
   });
 });
 

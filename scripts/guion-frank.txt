@@ -415,3 +415,58 @@ llamar a transportes etapa prueba mañana a las 10
 @btn Sí, agendar || sí
 estado transportes etapa prueba
 @espera-texto Etapa: *Agendada*
+
+# Corrida U — agendar: los cuatro canales (llamada, WhatsApp, correo y visita) se agendan a pocos minutos (dentro de la
+#     ventana del aviso previo: "en 10 minutos", "dentro de 5 minutos", "en media hora"), se reprograman (la misma empresa
+#     con otra fecha: "Reemplaza: …"; la visita con `reprogramar visita`) y se cierran con el reporte, igual que antes.
+#     Empresas de prueba propias (el reloj es el real: nada depende de la hora a la que corre el guion)
+cancelar
+@empresa-prueba 20999888037 TRANSPORTES AGENDAR LLAMADA S.A.C.
+@empresa-prueba 20999888045 TRANSPORTES AGENDAR MENSAJE S.A.C.
+@empresa-prueba 20999888053 TRANSPORTES AGENDAR CORREO S.A.C.
+@empresa-prueba 20999888061 TRANSPORTES AGENDAR VISITA S.A.C.
+asignarme 20999888037
+asignarme 20999888045
+asignarme 20999888053
+asignarme 20999888061
+llamar a transportes agendar llamada en 10 minutos
+@espera-texto ¿Lo agendo?
+@btn Sí, agendar
+@espera-texto 🗓️ Llamar a *TRANSPORTES AGENDAR LLAMADA
+llamar a transportes agendar llamada mañana a las 10
+@espera-texto Reemplaza: Llamar
+@btn Sí, agendar
+@espera-texto 🗓️ Llamar a *TRANSPORTES AGENDAR LLAMADA
+llamé a transportes agendar llamada, no contestó
+@btn Sí, guardar
+@espera-texto • Llamar: *No contestó*
+@btn No, por ahora || no
+whatsapp a transportes agendar mensaje dentro de 5 minutos
+@btn Sí, agendar
+@espera-texto 🗓️ WhatsApp a *TRANSPORTES AGENDAR MENSAJE
+escribirle por WhatsApp a transportes agendar mensaje el viernes
+@espera-texto Reemplaza: WhatsApp
+@btn Sí, agendar
+le escribí a transportes agendar mensaje por whatsapp, no responde
+@btn Sí, guardar
+@espera-texto • WhatsApp: *Sin respuesta*
+@btn No, por ahora || no
+correo a transportes agendar correo en media hora
+@btn Sí, agendar
+@espera-texto 🗓️ Correo a *TRANSPORTES AGENDAR CORREO
+correo a transportes agendar correo en 3 días
+@espera-texto Reemplaza: Correo
+@btn Sí, agendar
+le escribí un correo a transportes agendar correo, no responde
+@btn Sí, guardar
+@espera-texto • Correo: *Sin respuesta*
+@btn No, por ahora || no
+visitar a transportes agendar visita en 20 minutos
+@espera-texto 📅 Cita con *TRANSPORTES AGENDAR VISITA
+reprogramar visita de transportes agendar visita al lunes
+@espera-texto ¿A qué hora
+10am
+@espera-texto 🔁 Reprogramé la visita
+Visité transportes agendar visita, hablé con el jefe de flota, quedamos en volver la otra semana.
+@btn Sí, guardar
+@espera-texto • Visita: *Realizada*

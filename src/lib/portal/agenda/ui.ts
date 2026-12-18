@@ -45,7 +45,7 @@ const KEY = z.string().regex(/^[a-z_]{2,30}:[0-9:A-Za-z._-]{1,80}$/);
 const ID = z.string().regex(/^[a-z_]{1,40}$/);
 const SiguienteSchema = CuandoSchema.extend({ tipo: ID });
 const CompletarSchema = z.object({ key: KEY, resultado: ID.nullish(), motivo: ID.nullish(), sinInteres: z.boolean().optional(), nota: texto(300), siguiente: SiguienteSchema.nullish() });
-const PosponerSchema = CuandoSchema.extend({ key: KEY });
+const PosponerSchema = CuandoSchema.extend({ key: KEY, nota: texto(300) });
 const NoFuiSchema = z.object({ key: KEY, motivo: ID, nueva: CuandoSchema.nullish() });
 
 export function parseAgendar(raw: unknown): AgendarPayload | null {

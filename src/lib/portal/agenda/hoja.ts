@@ -3,9 +3,10 @@
  * "Agendar" como estado puro, los payloads que mandan las tarjetas y los tipos serializables de "¿Cómo te fue?".
  * Solo importa ui/time (puro). La validación del servidor y lo que lee config está en ui.ts.
  *
- * Hoja "Agendar": dos toques. El tipo (Llamar, WhatsApp, Correo, Visita) y un atajo de fecha (Hoy / Mañana / En 3 días /
- * Próxima semana) ya devuelven el payload de la server action (hojaEnviar); hora y nota son opcionales y no bloquean.
- * "Elegir fecha" abre el selector y el envío va con el botón "Agendar".
+ * Hoja "Agendar" (corrida U: un solo formulario en Agenda, ficha y Prospectos, también para reprogramar): el tipo
+ * (Llamar, WhatsApp, Correo, Visita), **Cuándo** (Hoy, Mañana, En 3 días, Próxima semana, Otra fecha), **Hora** siempre a
+ * la vista (En 1 hora, 9:00, 11:00, 15:00, 17:00, Sin hora, Otra hora; hora de Lima), **Nota** y el botón "Agendar" al
+ * final (hojaEnviar). Cuándo y Hora son un estado propio (CuandoHora) que reutilizan las tarjetas de la Agenda.
  */
 import { addDays, limaDateKey } from "../ui/time";
 
@@ -59,62 +60,182 @@ export interface AgendarDestino {
   tipo?: AgendarTipo | null;
 }
 
-export interface HojaState {
-  tipo: AgendarTipo | null;
+// ── Corrida U: Cuándo y Hora (el formulario único de agendar / reprogramar / nueva fecha) ──
+
+/** Cuándo: los atajos y "Otra fecha" (abre el calendario). Cada uno una sola vez: lo elegido se marca en su chip. */
+export const CUANDO_CHIPS: { id: Cuando; etiqueta: string }[] = [...ATAJOS, { id: "fecha", etiqueta: "Otra fecha" }];
+
+export type HoraChip = "en1h" | "09:00" | "11:00" | "15:00" | "17:00" | "sin" | "otra";
+/** Hora (de Lima): siempre a la vista, justo debajo de Cuándo. */
+export const HORA_CHIPS: { id: HoraChip; etiqueta: string }[] = [
+  { id: "en1h", etiqueta: "En 1 hora" },
+  { id: "09:00", etiqueta: "9:00" },
+  { id: "11:00", etiqueta: "11:00" },
+  { id: "15:00", etiqueta: "15:00" },
+  { id: "17:00", etiqueta: "17:00" },
+  { id: "sin", etiqueta: "Sin hora" },
+  { id: "otra", etiqueta: "Otra hora" },
+];
+const HORA_FIJA = new Set<string>(["09:00", "11:00", "15:00", "17:00"]);
+
+export interface CuandoHora {
+  cuando: Cuando | null;
+  /** AAAA-MM-DD, con cuando = "fecha". */
+  fecha: string;
+  /** HH:mm de Lima ("" = sin hora). */
   hora: string;
+  horaChip: HoraChip;
+  /** "Sin nueva fecha" / "No agendar nada" (solo donde se ofrece). */
+  ninguna: boolean;
+}
+
+export type CuandoHoraEvento =
+  | { type: "cuando"; cuando: Cuando }
+  | { type: "fecha"; value: string }
+  | { type: "horaChip"; chip: HoraChip; now: Date }
+  | { type: "hora"; value: string }
+  | { type: "ninguna" };
+
+const DIA_RE = /^\d{4}-\d{2}-\d{2}$/;
+const LIMA_MS = 5 * 3600_000;
+
+/** El día (AAAA-MM-DD de Lima) de un atajo, como atajoDay del servidor (fechas.ts). Próxima semana = el lunes siguiente. */
+export function atajoKey(a: Atajo, now: Date): string {
+  const today = limaDateKey(now);
+  if (a === "hoy") return today;
+  if (a === "manana") return limaDateKey(addDays(now, 1));
+  if (a === "en3") return limaDateKey(addDays(now, 3));
+  const dow = new Date(`${today}T12:00:00Z`).getUTCDay(); // 0 domingo
+  return limaDateKey(addDays(now, ((8 - dow) % 7) || 7));
+}
+
+export function cuandoHoraInicial(c: CuandoInput | null = null, o: { ninguna?: boolean } = {}): CuandoHora {
+  const hora = c?.hora?.trim().slice(0, 5) ?? "";
+  return {
+    cuando: c?.cuando ?? null,
+    fecha: c?.cuando === "fecha" ? (c.fecha ?? "") : "",
+    hora,
+    horaChip: !hora ? "sin" : HORA_FIJA.has(hora) ? (hora as HoraChip) : "otra",
+    ninguna: !c && !!o.ninguna,
+  };
+}
+
+/** "HH:mm" de Lima dentro de 60 minutos, redondeado hacia arriba a 5 minutos, y su día. */
+function enUnaHora(now: Date): { dia: string; hora: string } {
+  const t = Math.ceil((now.getTime() + 60 * 60_000) / 300_000) * 300_000;
+  return { dia: limaDateKey(new Date(t)), hora: new Date(t - LIMA_MS).toISOString().slice(11, 16) };
+}
+
+export function cuandoHoraReducer(s: CuandoHora, e: CuandoHoraEvento): CuandoHora {
+  switch (e.type) {
+    case "cuando":
+      // "En 1 hora" era para hoy: en otro día se conserva la hora, como "Otra hora"
+      return { ...s, cuando: e.cuando, ninguna: false, horaChip: s.horaChip === "en1h" ? "otra" : s.horaChip };
+    case "fecha":
+      return { ...s, cuando: "fecha", fecha: e.value.slice(0, 10), ninguna: false };
+    case "horaChip": {
+      if (e.chip === "sin") return { ...s, hora: "", horaChip: "sin" };
+      if (e.chip === "otra") return { ...s, horaChip: "otra" };
+      if (e.chip === "en1h") {
+        const h = enUnaHora(e.now);
+        return { ...s, ninguna: false, cuando: h.dia === limaDateKey(e.now) ? "hoy" : "manana", fecha: "", hora: h.hora, horaChip: "en1h" };
+      }
+      return { ...s, hora: e.chip, horaChip: e.chip };
+    }
+    case "hora":
+      return { ...s, hora: e.value.slice(0, 5), horaChip: "otra" };
+    case "ninguna":
+      return { ...s, ninguna: true };
+  }
+}
+
+/** El día elegido (AAAA-MM-DD de Lima) o null. */
+export function diaElegido(s: CuandoHora, now: Date): string | null {
+  if (s.ninguna || !s.cuando) return null;
+  if (s.cuando === "fecha") return DIA_RE.test(s.fecha) ? s.fecha : null;
+  return atajoKey(s.cuando, now);
+}
+
+/** El chip de Cuándo que se ve marcado: una fecha del calendario que coincide con un atajo marca ese atajo. */
+export function cuandoMarcado(s: CuandoHora, now: Date): Cuando | null {
+  if (s.ninguna || !s.cuando) return null;
+  if (s.cuando !== "fecha") return s.cuando;
+  if (!DIA_RE.test(s.fecha)) return "fecha";
+  return ATAJOS.find((a) => atajoKey(a.id, now) === s.fecha)?.id ?? "fecha";
+}
+
+/** El texto del chip "Otra fecha": el día elegido solo si no es el de un atajo (así no hay dos "Mañana"). */
+export function etiquetaOtraFecha(s: CuandoHora, now: Date): string {
+  return cuandoMarcado(s, now) === "fecha" && DIA_RE.test(s.fecha) ? diaCorto(s.fecha, now) : "Otra fecha";
+}
+
+/** Una hora fija que hoy ya pasó (no se puede elegir). */
+export function horaChipPasada(chip: HoraChip, s: CuandoHora, now: Date): boolean {
+  if (!HORA_FIJA.has(chip)) return false;
+  if (diaElegido(s, now) !== limaDateKey(now)) return false;
+  return new Date(now.getTime() - LIMA_MS).toISOString().slice(11, 16) >= chip;
+}
+
+/** Lo que va a la server action: el cuándo (con su hora), null con "Sin nueva fecha", o el error que se muestra. */
+export function cuandoHoraPayload(s: CuandoHora): CuandoInput | null | { error: string } {
+  if (s.ninguna) return null;
+  if (!s.cuando) return { error: "Elige cuándo." };
+  if (s.cuando === "fecha" && !DIA_RE.test(s.fecha)) return { error: "Elige la fecha." };
+  if (s.horaChip === "otra" && !/^\d{2}:\d{2}$/.test(s.hora)) return { error: "Elige la hora o toca «Sin hora»." };
+  const c: CuandoInput = { cuando: s.cuando };
+  if (s.cuando === "fecha") c.fecha = s.fecha;
+  if (s.hora) c.hora = s.hora;
+  return c;
+}
+
+export interface HojaState extends CuandoHora {
+  tipo: AgendarTipo | null;
   nota: string;
   lugar: string;
   conTecnico: boolean;
-  /** Tocó "Elegir fecha": se ve el selector de fecha y el botón Agendar. */
-  eligiendo: boolean;
-  fecha: string;
 }
 
 export type HojaEvento =
+  | CuandoHoraEvento
   | { type: "tipo"; tipo: AgendarTipo }
-  | { type: "hora"; value: string }
   | { type: "nota"; value: string }
   | { type: "lugar"; value: string }
   | { type: "tecnico"; value: boolean }
-  | { type: "elegir" }
-  | { type: "fecha"; value: string }
   | { type: "reset"; tipo: AgendarTipo | null };
 
 export function hojaInicial(tipo: AgendarTipo | null = null): HojaState {
-  return { tipo, hora: "", nota: "", lugar: "", conTecnico: false, eligiendo: false, fecha: "" };
+  return { ...cuandoHoraInicial(), tipo, nota: "", lugar: "", conTecnico: false };
 }
 
 export function hojaReducer(s: HojaState, e: HojaEvento): HojaState {
   switch (e.type) {
     case "tipo":
       return { ...s, tipo: e.tipo };
-    case "hora":
-      return { ...s, hora: e.value.slice(0, 5) };
     case "nota":
       return { ...s, nota: e.value.slice(0, 300) };
     case "lugar":
       return { ...s, lugar: e.value.slice(0, 200) };
     case "tecnico":
       return { ...s, conTecnico: e.value };
-    case "elegir":
-      return { ...s, eligiendo: true };
-    case "fecha":
-      return { ...s, fecha: e.value.slice(0, 10) };
     case "reset":
       return hojaInicial(e.tipo);
+    default:
+      return { ...s, ...cuandoHoraReducer(s, e) };
   }
 }
 
 /**
- * El envío de la hoja: con el tipo elegido, tocar un atajo de fecha (o "Agendar" con la fecha elegida) devuelve el
- * payload de la server action. Sin tipo o sin fecha: { error }.
+ * El envío de la hoja (botón "Agendar", al final): con el tipo, el cuándo y la hora elegidos devuelve el payload de la
+ * server action. Sin tipo, sin cuándo o con "Otra hora" vacía: { error }.
  */
-export function hojaEnviar(s: HojaState, cuando: Cuando, base: Pick<AgendarDestino, "companyId" | "origen" | "productCode">): AgendarPayload | { error: string } {
+export function hojaEnviar(s: HojaState, base: Pick<AgendarDestino, "companyId" | "origen" | "productCode">): AgendarPayload | { error: string } {
   if (!s.tipo) return { error: "Elige primero qué vas a hacer: Llamar, WhatsApp, Correo o Visita." };
-  if (cuando === "fecha" && !/^\d{4}-\d{2}-\d{2}$/.test(s.fecha)) return { error: "Elige la fecha." };
-  const p: AgendarPayload = { companyId: base.companyId, tipo: s.tipo, cuando, origen: base.origen };
-  if (cuando === "fecha") p.fecha = s.fecha;
-  if (s.hora.trim()) p.hora = s.hora.trim();
+  const c = cuandoHoraPayload(s);
+  if (!c) return { error: "Elige cuándo." };
+  if ("error" in c) return c;
+  const p: AgendarPayload = { companyId: base.companyId, tipo: s.tipo, cuando: c.cuando, origen: base.origen };
+  if (c.fecha) p.fecha = c.fecha;
+  if (c.hora) p.hora = c.hora;
   if (s.nota.trim()) p.nota = s.nota.trim();
   if (base.productCode) p.productCode = base.productCode;
   if (s.tipo === "visita") {
@@ -181,7 +302,7 @@ export type ComoEvento =
   | { type: "opcion"; r: ResultadoUi; id: string }
   | { type: "motivo"; id: string }
   | { type: "tipo"; tipo: string }
-  | { type: "cuando"; cuando: Cuando; fecha?: string }
+  | { type: "cuando"; cuando: Cuando; fecha?: string; hora?: string | null }
   | { type: "sinSiguiente" };
 
 /** Un toque en un resultado deja ya elegido el siguiente paso propuesto (si es "elegir", el primero de la lista). */
@@ -206,8 +327,11 @@ export function comoReducer(s: ComoState, e: ComoEvento): ComoState {
       return { ...s, motivo: e.id };
     case "tipo":
       return { ...s, sinInteres: false, siguiente: { ...(s.siguiente ?? { cuando: "manana" as Cuando }), tipo: e.tipo } };
-    case "cuando":
-      return { ...s, siguiente: s.siguiente ? { tipo: s.siguiente.tipo, cuando: e.cuando, fecha: e.cuando === "fecha" ? (e.fecha ?? null) : null } : null };
+    case "cuando": {
+      // corrida U: con la hora del formulario; tras "No agendar nada", elegir un día vuelve a agendar (llamar por defecto)
+      const sg = { tipo: s.siguiente?.tipo ?? "llamar", cuando: e.cuando, fecha: e.cuando === "fecha" ? (e.fecha ?? null) : null };
+      return { ...s, siguiente: e.hora ? { ...sg, hora: e.hora } : sg };
+    }
     case "sinSiguiente":
       return { ...s, siguiente: null, opcion: null };
   }
@@ -234,6 +358,8 @@ export interface CompletarPayload {
 
 export interface PosponerPayload extends CuandoInput {
   key: string;
+  /** Corrida U: la nota editada en el formulario (solo si cambió). */
+  nota?: string | null;
 }
 
 export interface NoFuiPayload {

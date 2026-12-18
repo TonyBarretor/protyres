@@ -23,6 +23,7 @@ export function toView(t: AgendaTask, cfg: ProximaAccionConfig, now: Date, ayuda
     href: t.href,
     nota: t.nota,
     hora: t.conHora ? formatLimaTime(t.dueAt) : null,
+    fecha: limaDateKey(t.dueAt),
     dia: cerrada && t.doneAt ? diaCorto(limaDateKey(t.doneAt), now) : diaCorto(limaDateKey(t.dueAt), now),
     estado: estadoTarea(t, now),
     intento: cerrada ? null : intentoCorto(t.intento),

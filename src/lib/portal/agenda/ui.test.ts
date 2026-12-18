@@ -13,29 +13,33 @@ const cfg = defaultProximaAccionConfig();
 // miércoles 11/11/2026, 10:00 de Lima
 const NOW = new Date("2026-11-11T15:00:00Z");
 
-describe("hoja Agendar: dos toques", () => {
+// Corrida U: el toque en el día ya no envía (la hora y la nota quedaban escondidas): el día se elige en su chip y se envía
+// con el botón "Agendar" al final del formulario. Por eso estas pruebas eligen el día con un evento antes de hojaEnviar.
+describe("hoja Agendar: tipo, día y Agendar", () => {
   it("tipo + atajo de fecha ya dan el payload de la server action (sin hora ni nota)", () => {
     let s: HojaState = hojaInicial();
     s = hojaReducer(s, { type: "tipo", tipo: "llamar" });
-    const p = hojaEnviar(s, "manana", { companyId: 7, origen: "match", productCode: null });
+    s = hojaReducer(s, { type: "cuando", cuando: "manana" });
+    const p = hojaEnviar(s, { companyId: 7, origen: "match", productCode: null });
     expect(p).toEqual({ companyId: 7, tipo: "llamar", cuando: "manana", origen: "match" });
     expect(parseAgendar(p)).toEqual(p);
   });
 
   it("sin tipo no envía: lo pide", () => {
-    expect(hojaEnviar(hojaInicial(), "hoy", { companyId: 7, origen: "ficha" })).toEqual({ error: expect.stringContaining("Elige primero") });
+    expect(hojaEnviar(hojaReducer(hojaInicial(), { type: "cuando", cuando: "hoy" }), { companyId: 7, origen: "ficha" })).toEqual({ error: expect.stringContaining("Elige primero") });
   });
 
   it("hora, nota y (en visita) lugar y técnico van si se escribieron; el producto de Match también", () => {
     let s = hojaInicial("visita");
     for (const e of [
+      { type: "cuando", cuando: "en3" },
       { type: "hora", value: "10:30" },
       { type: "nota", value: "  llevar catálogo " },
       { type: "lugar", value: "Base Ate" },
       { type: "tecnico", value: true },
     ] as const)
       s = hojaReducer(s, e);
-    expect(hojaEnviar(s, "en3", { companyId: 3, origen: "match", productCode: "P9001" })).toEqual({
+    expect(hojaEnviar(s, { companyId: 3, origen: "match", productCode: "P9001" })).toEqual({
       companyId: 3,
       tipo: "visita",
       cuando: "en3",
@@ -48,11 +52,11 @@ describe("hoja Agendar: dos toques", () => {
     });
   });
 
-  it("Elegir fecha: pide la fecha y la manda", () => {
-    let s = hojaReducer(hojaInicial("correo"), { type: "elegir" });
-    expect(hojaEnviar(s, "fecha", { companyId: 1, origen: "pipeline" })).toEqual({ error: "Elige la fecha." });
+  it("Otra fecha: pide la fecha y la manda", () => {
+    let s = hojaReducer(hojaInicial("correo"), { type: "cuando", cuando: "fecha" });
+    expect(hojaEnviar(s, { companyId: 1, origen: "pipeline" })).toEqual({ error: "Elige la fecha." });
     s = hojaReducer(s, { type: "fecha", value: "2026-11-20" });
-    expect(hojaEnviar(s, "fecha", { companyId: 1, origen: "pipeline" })).toEqual({ companyId: 1, tipo: "correo", cuando: "fecha", fecha: "2026-11-20", origen: "pipeline" });
+    expect(hojaEnviar(s, { companyId: 1, origen: "pipeline" })).toEqual({ companyId: 1, tipo: "correo", cuando: "fecha", fecha: "2026-11-20", origen: "pipeline" });
   });
 
   it("el servidor rechaza lo que no cuadra", () => {
