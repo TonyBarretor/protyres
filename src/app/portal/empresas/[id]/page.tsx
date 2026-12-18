@@ -52,6 +52,8 @@ import { loadCentroFicha } from "./centro-data";
 import { AvanceTag, LugaresBlock, TipoClienteBlock } from "./CentroBlock";
 import { EtapaTag } from "../../_components/EtapaTag";
 import { etapaDeEmpresa } from "@/lib/portal/companies/etapa";
+import { SectorBlock } from "./SectorBlock";
+import { sectorDe, sectorOpciones } from "@/lib/portal/sector/sector";
 import { PersonasBlock } from "./PersonasBlock";
 import type { PersonaDatos } from "./Fusionar";
 import { PAPELES_COMPRA } from "@/lib/portal/store/types";
@@ -185,6 +187,8 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
               {centro.centro && <AvanceTag avance={centro.centro.avance} />}
             </div>
             <TipoClienteBlock companyId={company.id} tipo={centro.tipo} canEdit={centro.canTipo} />
+            {/* corrida U: sector del cliente (rubro), mismo permiso que el tipo de cliente */}
+            <SectorBlock companyId={company.id} sector={sectorDe(company)} opciones={sectorOpciones()} canEdit={centro.canTipo} />
           </div>
           <div className="pt-row">
             <TempChip t={company.temperatura} />

@@ -174,6 +174,18 @@ describe("exportación a Excel", () => {
     expect(sondeos.find((s) => s["Razón social"] === "LLANTAS DEL NORTE PRUEBA E.I.R.L.")).toMatchObject({ Cuestionario: "Sondeo de revendedor", "Tipo de cliente": "Revendedor" });
   });
 
+  it("corrida U: la columna Sector (confirmado, sugerido con «(sugerido)» o Sin clasificar)", async () => {
+    await fx.store.setSectoresSugeridos([{ companyId: fx.ids.F1, sector: "mineria", motivo: "prueba" }]);
+    await fx.store.setSectorConfirmado(fx.ids.M1, "construccion", fx.mia.id);
+    const x = await read(await buildCentroWorkbook(fx.store, { filtro: parseTipoFiltro({}, "todos") }));
+    const lugares = x.rows("Lugares");
+    expect(lugares.find((l) => l["Razón social"] === "TRANSPORTES UNO PRUEBA S.A.C.")).toMatchObject({ Sector: "Minería (sugerido)" });
+    expect(lugares.find((l) => l["Razón social"] === "EMPRESA LIBRE PRUEBA S.A.C.")).toMatchObject({ Sector: "Sin clasificar" });
+    expect(x.rows("Sondeos").find((r) => r["Razón social"] === "CARGA UNO MIA S.A.C.")).toMatchObject({ Sector: "Construcción" });
+    await fx.store.setSectoresSugeridos([{ companyId: fx.ids.F1, sector: null, motivo: null }]);
+    await fx.store.setSectorConfirmado(fx.ids.M1, null, fx.mia.id);
+  });
+
   it("respeta el vendedor y el tipo", async () => {
     const x = await read(await buildCentroWorkbook(fx.store, { filtro: parseTipoFiltro({ tipo: "defecto" }, "todos", ["flota", "sin_clasificar"]), vendedorId: fx.mia.id }));
     expect(new Set(x.rows("Lugares").map((l) => l.Vendedor))).toEqual(new Set(["Mia Prueba"]));

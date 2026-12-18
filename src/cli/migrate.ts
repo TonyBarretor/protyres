@@ -975,6 +975,13 @@ export const STATEMENTS = [
   )`,
   `create unique index if not exists push_subscriptions_endpoint_idx on push_subscriptions (endpoint)`,
   `create index if not exists push_subscriptions_user_idx on push_subscriptions (user_id)`,
+  // corrida U (4): sector del cliente (rubro). La columna `sector` ya existe (carga / pasajeros / mixto del padrón): esta es
+  // otra cosa. Sugerido (con su motivo) por `npm run portal:sector-sugerir`; confirmado por alguien en la ficha o el bot.
+  `alter table companies add column if not exists sector_sugerido text`,
+  `alter table companies add column if not exists sector_sugerido_motivo text`,
+  `alter table companies add column if not exists sector_confirmado text`,
+  `alter table companies add column if not exists sector_confirmado_by integer`,
+  `alter table companies add column if not exists sector_confirmado_at timestamptz`,
 ];
 
 /** Desde aquí empiezan las sentencias del portal: antes de ejecutarlas se pasa la guardia (migrate-guard.ts). */

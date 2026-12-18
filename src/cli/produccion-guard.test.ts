@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { PriceRow } from "../lib/ingest/types";
+import { JsonPortalStore } from "../lib/portal/store";
 import { JsonStore } from "../lib/store/json-store";
 
 const FAKE_PROD = "postgresql://postgres.x:clave@db-no-existe.supabase.co:6543/postgres";
@@ -55,6 +56,7 @@ const WRITERS: [string, string[]][] = [
   ["portal-recalc-match.ts", []],
   ["portal-recalc-score.ts", []],
   ["portal-recalc-sector.ts", []],
+  ["portal-sector-sugerir.ts", []],
   ["portal-seed-demo.ts", []],
   ["portal-seed-users.ts", []],
   ["portal-simulate.ts", ["--db", "--script", "scripts/guion-frank.txt"]],
@@ -105,5 +107,30 @@ describe("--base-temporal", () => {
       ["n1", 5],
       ["o1", 0],
     ]);
+  }, 120_000);
+
+  it("corrida U: portal:sector-sugerir ensaya en modo prueba sobre una copia y escribe en ella sin --dry-run", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "protyres-sector-"));
+    const file = path.join(dir, "portal-store.json");
+    const s = new JsonPortalStore(file);
+    await s.upsertCompanies([
+      { ruc: "20999200001", razonSocial: "MINERA PRUEBA GUARDIA S.A.C.", sector: "carga", unidades: 5 },
+      { ruc: "20999200002", razonSocial: "INVERSIONES PRUEBA GUARDIA S.A.C.", sector: "carga", unidades: 2 },
+    ]);
+    await s.flush();
+    const before = fs.readFileSync(file, "utf8");
+    const pre = await run("portal-sector-sugerir.ts", ["--dry-run", "--base-temporal", dir]);
+    expect(pre.code, pre.out).toBe(0);
+    expect(pre.out).toContain(`Base temporal: ${dir}`);
+    expect(pre.out).toContain("modo prueba: no se escribió nada");
+    expect(pre.out).toMatch(/Minería\s+1\s+\(50 %\)/);
+    expect(pre.out).toMatch(/Sin clasificar\s+1\s+\(50 %\)/);
+    expect(pre.out).not.toContain("No escribo en producción");
+    expect(fs.readFileSync(file, "utf8")).toBe(before);
+    const app = await run("portal-sector-sugerir.ts", ["--base-temporal", dir]);
+    expect(app.code, app.out).toBe(0);
+    expect(app.out).toContain("Guardadas (cambiaron): 1");
+    const after = new JsonPortalStore(file);
+    expect((await after.getCompanyByRuc("20999200001"))?.sectorSugerido).toBe("mineria");
   }, 120_000);
 });

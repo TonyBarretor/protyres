@@ -1,0 +1,4 @@
+/* Corrida U (4) — sector del cliente en la ficha: botones de un toque (44 px), en varias líneas a 390 px. */
+.ps-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
+.ps-sector .ps-btn { min-height: 44px; padding: 0.35rem 0.8rem; font-size: 0.95rem; white-space: normal; text-align: left; max-width: 100%; }
+.ps-summary { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.2rem; text-decoration: underline; }

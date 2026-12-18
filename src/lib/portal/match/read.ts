@@ -34,6 +34,7 @@ import { loadTipoContext, parseTipoFiltro, pasaTipo, tipoDe, type TipoContext } 
 import type { MatchProduct, SondeoPregunta, TipoCliente } from "../store/types";
 import { avisoCotizarTexto, faltanClavePorEmpresa } from "../sondeo/service";
 import { filtrarSummaries, matchSummaries } from "./summaries-cache";
+import { esSectorFiltro, sectorIdDe } from "../sector/sector";
 
 export type MatchViewer = Pick<PortalUser, "id" | "rol">;
 
@@ -58,6 +59,8 @@ export interface MatchFilters {
   tipo?: TipoCliente | "todos";
   /** Corrida P: avance del paso 1. */
   avance?: Avance;
+  /** Corrida U: sector del cliente (id de config o "sin_clasificar"; confirmado, si no el sugerido). ?rubro= */
+  sectorNegocio?: string;
 }
 
 /**
@@ -226,6 +229,8 @@ export function applyFilters<T extends MatchResultSummary>(rows: T[], f: MatchFi
       if (f.departamento && u.departamento && !sameDepartamento(u.departamento, f.departamento)) return false;
     }
     if (f.tamano !== undefined && sizeBucketOf(r.unidades, cfg.cortesFlota) !== f.tamano) return false;
+    // corrida U: sector del cliente (las filas sin empresa, solo ventas, quedan como sin clasificar)
+    if (f.sectorNegocio && sectorIdDe(r) !== f.sectorNegocio) return false;
     return true;
   });
 }
@@ -552,6 +557,8 @@ export function parseMatchFilters(params: URLSearchParams | Record<string, strin
   if (tc) f.tipo = tc;
   const av = parseAvance(get("av"));
   if (av) f.avance = av;
+  const rubro = get("rubro");
+  if (rubro && esSectorFiltro(rubro)) f.sectorNegocio = rubro;
   return f;
 }
 
@@ -563,5 +570,6 @@ export function matchFiltersQuery(f: MatchFilters): string {
   if (f.tamano !== undefined) p.set("tam", String(f.tamano));
   if (f.tipo) p.set("tc", f.tipo);
   if (f.avance) p.set("av", f.avance);
+  if (f.sectorNegocio) p.set("rubro", f.sectorNegocio);
   return p.toString();
 }

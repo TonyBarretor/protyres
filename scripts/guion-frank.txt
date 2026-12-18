@@ -470,3 +470,16 @@ reprogramar visita de transportes agendar visita al lunes
 Visité transportes agendar visita, hablé con el jefe de flota, quedamos en volver la otra semana.
 @btn Sí, guardar
 @espera-texto • Visita: *Realizada*
+# Corrida U — sector: confirmar el sector del cliente escrito, ver el que tiene y elegir de la lista, volver al sugerido y
+#     cambiarlo por voz (el sector dictado se compara aproximado)
+cancelar
+sector zbuss minería
+@espera-texto queda en el sector *Minería*
+sector zbuss
+@espera-texto sector *Minería*
+@btn Pasajeros
+@espera-texto queda en el sector *Pasajeros*
+sector zbuss sin clasificar
+@espera-texto sector sin confirmar
+@voz Cambia el sector de ZBUSS a construcción
+@espera-texto queda en el sector *Construcción*
