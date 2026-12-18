@@ -32,7 +32,7 @@ import {
 } from "./shared";
 import type { SaleClientDoc, SaleDetail, SaleDocType, SaleLineType, SalesClientRow, SalesClientSort, SalesListClientRow, SalesListFilter, SalesListSummary, SalesQuery, SalesUpload, SalesUploadInput, ServiceType } from "./types";
 import type { DataLoad, DataLoadCanal, DataLoadInput, PortalDataCounts } from "./types";
-import type { CalendarFeed, PushSubscriptionInput, PushSubscriptionRow, ReminderCanal, ReminderEstado, ReminderLinkUse, ReminderSend, ReminderSendFilter, ReminderSendInput } from "./types";
+import type { CalendarFeed, PushSubscriptionInput, PushSubscriptionRow, ReminderCanal, ReminderEstado, ReminderLinkUse, ReminderSend, ReminderSendFilter, ReminderSendInput, ReminderSendPatch } from "./types";
 import type { DistritoCount, PortalRuc, SunatAlertMatch, SunatBrief, SunatLocal, SunatLocalInput, SunatPiezasRecord, SunatRecord, SunatRecordInput } from "./types";
 import { distritoCounts } from "./shared";
 import { JUEGOS_SONDEO, NEXT_ACTION_PASOS, PAPELES_COMPRA } from "./types";
@@ -233,6 +233,10 @@ const toReminderSend = (r: postgres.Row): ReminderSend => ({
   programadoPara: date(r.programado_para),
   error: str(r.error),
   createdAt: date(r.created_at)!,
+  providerStatus: str(r.provider_status),
+  motivo: str(r.motivo),
+  mostradoAt: date(r.mostrado_at),
+  abiertoAt: date(r.abierto_at),
 });
 const toLinkUse = (r: postgres.Row): ReminderLinkUse => ({ jti: String(r.jti), userId: Number(r.user_id), taskKey: String(r.task_key), accion: String(r.accion), resultado: str(r.resultado), usedAt: date(r.used_at)! });
 const toFeed = (r: postgres.Row): CalendarFeed => ({ userId: Number(r.user_id), tokenHash: String(r.token_hash), createdAt: date(r.created_at)! });
@@ -2729,21 +2733,38 @@ export class PgPortalStore implements PortalStore {
 
   async claimReminderSend(input: ReminderSendInput): Promise<ReminderSend | null> {
     const [r] = await this.sql`
-      insert into reminder_sends (user_id, tipo, canal, dedupe_key, dia, task_keys, action_id, asunto, estado, provider_id, programado_para, error, created_at)
+      insert into reminder_sends (user_id, tipo, canal, dedupe_key, dia, task_keys, action_id, asunto, estado, provider_id, programado_para, error, motivo, created_at)
       values (${input.userId}, ${input.tipo}, ${input.canal}, ${input.dedupeKey}, ${input.dia}, ${input.taskKeys ?? []}::text[], ${input.actionId ?? null}, ${input.asunto ?? null},
-        ${input.estado}, ${input.providerId ?? null}, ${input.programadoPara ?? null}, ${input.error ?? null}, ${input.at ?? new Date()})
+        ${input.estado}, ${input.providerId ?? null}, ${input.programadoPara ?? null}, ${input.error ?? null}, ${input.motivo ?? null}, ${input.at ?? new Date()})
       on conflict (dedupe_key) do nothing
       returning *`;
     return r ? toReminderSend(r) : null;
   }
 
-  async updateReminderSend(id: number, patch: { estado?: ReminderEstado; providerId?: string | null; error?: string | null; programadoPara?: Date | null }): Promise<ReminderSend | null> {
+  async updateReminderSend(id: number, patch: ReminderSendPatch): Promise<ReminderSend | null> {
     const [r] = await this.sql`
       update reminder_sends set
         estado = coalesce(${patch.estado ?? null}, estado),
         provider_id = case when ${patch.providerId !== undefined} then ${patch.providerId ?? null} else provider_id end,
         error = case when ${patch.error !== undefined} then ${patch.error ?? null} else error end,
-        programado_para = case when ${patch.programadoPara !== undefined} then ${patch.programadoPara ?? null}::timestamptz else programado_para end
+        programado_para = case when ${patch.programadoPara !== undefined} then ${patch.programadoPara ?? null}::timestamptz else programado_para end,
+        provider_status = case when ${patch.providerStatus !== undefined} then ${patch.providerStatus ?? null} else provider_status end,
+        motivo = case when ${patch.motivo !== undefined} then ${patch.motivo ?? null} else motivo end
+      where id = ${id}
+      returning *`;
+    return r ? toReminderSend(r) : null;
+  }
+
+  async getReminderSend(id: number): Promise<ReminderSend | null> {
+    const [r] = await this.sql`select * from reminder_sends where id = ${id}`;
+    return r ? toReminderSend(r) : null;
+  }
+
+  async markReminderSendEvento(id: number, evento: "mostrado" | "abierto", at: Date): Promise<ReminderSend | null> {
+    const [r] = await this.sql`
+      update reminder_sends set
+        mostrado_at = coalesce(mostrado_at, ${at}),
+        abierto_at = case when ${evento === "abierto"} then coalesce(abierto_at, ${at}) else abierto_at end
       where id = ${id}
       returning *`;
     return r ? toReminderSend(r) : null;

@@ -123,7 +123,10 @@ import type { ValueInvite, ValueInviteInput, ValueResponseFilter, ValueResponseI
 import type { ValueThemesEntry, ValueThemesInput } from "./types";
 import { resolveCreditSave } from "../credit/changes";
 import type { CompanyCredit, CreditHistoryEntry, CreditPdf, CreditSaveInput } from "./types";
-import type { CalendarFeed, PushSubscriptionInput, PushSubscriptionRow, ReminderLinkUse, ReminderSend, ReminderSendFilter, ReminderSendInput, ReminderEstado } from "./types";
+import type { CalendarFeed, PushSubscriptionInput, PushSubscriptionRow, ReminderLinkUse, ReminderSend, ReminderSendFilter, ReminderSendInput, ReminderSendPatch } from "./types";
+
+/** Corrida U: filas guardadas antes de las columnas de diagnóstico (store JSON viejo). */
+const withReminderDefaults = (r: ReminderSend): ReminderSend => ({ ...r, providerStatus: r.providerStatus ?? null, motivo: r.motivo ?? null, mostradoAt: r.mostradoAt ?? null, abiertoAt: r.abiertoAt ?? null });
 import type { DistritoCount, PortalRuc, SunatBrief, SunatLocal, SunatLocalInput, SunatRecord, SunatRecordInput } from "./types";
 import { byCodeNullsLast, distritoCounts, inDistrito, sunatAlertRank, sunatBrief } from "./shared";
 import { JUEGOS_SONDEO, PAPELES_COMPRA } from "./types";
@@ -275,7 +278,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   portalSettings: ["updatedAt"],
   vehicleModels: ["createdAt", "updatedAt"],
   modeloMedidas: ["createdAt", "updatedAt"],
-  reminderSends: ["programadoPara", "createdAt"],
+  reminderSends: ["programadoPara", "createdAt", "mostradoAt", "abiertoAt"],
   reminderLinkUses: ["usedAt"],
   calendarFeeds: ["createdAt"],
   pushSubscriptions: ["createdAt", "lastOkAt"],
@@ -2398,13 +2401,17 @@ export class JsonPortalStore implements PortalStore {
       programadoPara: input.programadoPara ?? null,
       error: input.error ?? null,
       createdAt: input.at ?? new Date(),
+      providerStatus: null,
+      motivo: input.motivo ?? null,
+      mostradoAt: null,
+      abiertoAt: null,
     };
     this.reminderSends.set(id, r);
     this.changed();
     return { ...r, taskKeys: [...r.taskKeys] };
   }
 
-  async updateReminderSend(id: number, patch: { estado?: ReminderEstado; providerId?: string | null; error?: string | null; programadoPara?: Date | null }): Promise<ReminderSend | null> {
+  async updateReminderSend(id: number, patch: ReminderSendPatch): Promise<ReminderSend | null> {
     const r = this.reminderSends.get(id);
     if (!r) return null;
     const next: ReminderSend = { ...r, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) };
@@ -2413,9 +2420,27 @@ export class JsonPortalStore implements PortalStore {
     return { ...next, taskKeys: [...next.taskKeys] };
   }
 
+  async getReminderSend(id: number): Promise<ReminderSend | null> {
+    const r = this.reminderSends.get(id);
+    return r ? { ...withReminderDefaults(r), taskKeys: [...r.taskKeys] } : null;
+  }
+
+  async markReminderSendEvento(id: number, evento: "mostrado" | "abierto", at: Date): Promise<ReminderSend | null> {
+    const r = this.reminderSends.get(id);
+    if (!r) return null;
+    const next: ReminderSend = { ...withReminderDefaults(r) };
+    if (!next.mostradoAt) next.mostradoAt = at;
+    if (evento === "abierto" && !next.abiertoAt) next.abiertoAt = at;
+    if (next.mostradoAt !== r.mostradoAt || next.abiertoAt !== r.abiertoAt) {
+      this.reminderSends.set(id, next);
+      this.changed();
+    }
+    return { ...next, taskKeys: [...next.taskKeys] };
+  }
+
   async getReminderSendByKey(dedupeKey: string): Promise<ReminderSend | null> {
     const r = [...this.reminderSends.values()].find((x) => x.dedupeKey === dedupeKey);
-    return r ? { ...r, taskKeys: [...r.taskKeys] } : null;
+    return r ? { ...withReminderDefaults(r), taskKeys: [...r.taskKeys] } : null;
   }
 
   async listReminderSends(f: ReminderSendFilter = {}): Promise<ReminderSend[]> {
@@ -2435,7 +2460,7 @@ export class JsonPortalStore implements PortalStore {
           (!f.hasta || r.createdAt.getTime() < f.hasta.getTime()),
       )
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id - a.id)
-      .map((r) => ({ ...r, taskKeys: [...r.taskKeys] }));
+      .map((r) => ({ ...withReminderDefaults(r), taskKeys: [...r.taskKeys] }));
     return f.limit !== undefined ? rows.slice(0, f.limit) : rows;
   }
 

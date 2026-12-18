@@ -1611,6 +1611,27 @@ export interface ReminderSend {
   programadoPara: Date | null;
   error: string | null;
   createdAt: Date;
+  /** Corrida U (opcionales: las filas y fixtures de antes no los traen). Respuesta del servicio de push por dispositivo ("201", "201 · 410"), para el diagnóstico. */
+  providerStatus?: string | null;
+  /**
+   * Corrida U: por qué no salió (estado "omitido": fuera_de_horario, tope, sin_canal, tipo_apagado, dia_sin_avisos,
+   * apagado) o qué pasó con su respaldo (sin_correo, respaldo_correo, respaldo_innecesario, no_visible, reprogramada).
+   */
+  motivo?: string | null;
+  /** Corrida U: el service worker confirmó que mostró la notificación (/api/avisos/mostrado). */
+  mostradoAt?: Date | null;
+  /** Corrida U: el usuario tocó la notificación. */
+  abiertoAt?: Date | null;
+}
+
+/** Corrida U: lo que patchea updateReminderSend. */
+export interface ReminderSendPatch {
+  estado?: ReminderEstado;
+  providerId?: string | null;
+  error?: string | null;
+  programadoPara?: Date | null;
+  providerStatus?: string | null;
+  motivo?: string | null;
 }
 
 export interface ReminderSendInput {
@@ -1626,6 +1647,7 @@ export interface ReminderSendInput {
   providerId?: string | null;
   programadoPara?: Date | null;
   error?: string | null;
+  motivo?: string | null;
   at?: Date;
 }
 
@@ -1695,8 +1717,15 @@ export interface ReminderRepo {
    * la vez no envían dos veces). Atómico (Postgres: insert … on conflict do nothing).
    */
   claimReminderSend(input: ReminderSendInput): Promise<ReminderSend | null>;
-  updateReminderSend(id: number, patch: { estado?: ReminderEstado; providerId?: string | null; error?: string | null; programadoPara?: Date | null }): Promise<ReminderSend | null>;
+  updateReminderSend(id: number, patch: ReminderSendPatch): Promise<ReminderSend | null>;
   getReminderSendByKey(dedupeKey: string): Promise<ReminderSend | null>;
+  /** Corrida U. */
+  getReminderSend(id: number): Promise<ReminderSend | null>;
+  /**
+   * Corrida U: confirmación del teléfono. Anota la primera vez (idempotente: no cambia una fecha ya anotada); "abierto"
+   * también anota "mostrado" si faltaba. null si no existe.
+   */
+  markReminderSendEvento(id: number, evento: "mostrado" | "abierto", at: Date): Promise<ReminderSend | null>;
   /** Más recientes primero. */
   listReminderSends(filter?: ReminderSendFilter): Promise<ReminderSend[]>;
   /** Primer uso de un enlace: { first: true }; si ya se usó: { first: false, use } con lo que se registró entonces. */

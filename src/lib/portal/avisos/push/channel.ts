@@ -13,6 +13,12 @@
  * error queda en last_error del dispositivo; un envío bueno, en last_ok_at.
  *
  * En pruebas y en el simulador configurePushSender() reemplaza el envío: nunca sale un push real.
+ *
+ * Corrida U: solo una respuesta 2xx del servicio de push cuenta como enviada (aunque el envío no lance); el código de
+ * cada dispositivo vuelve en `status` ("201", "201 · 410") y queda en reminder_sends.provider_status. Sin `Topic`: un
+ * Topic igual hace que el servicio de push reemplace un aviso aún no entregado por otro (y la etiqueta, por tarea, hacía
+ * que en el teléfono uno nuevo reemplazara al anterior sin sonar); cada aviso va por su cuenta. 2xx solo dice que el
+ * servicio lo aceptó: que el teléfono lo mostró lo confirma el service worker (avisos/mostrado.ts).
  */
 import type { PortalStore, PortalUser, PushSubscriptionRow } from "../../store/types";
 import type { PushChannel, PushPayload } from "../notify";
@@ -83,15 +89,17 @@ export const PUSH_TTL_SEC = 30 * 60;
 
 /** Lo que viaja al service worker (public/sw.js lee estos campos). Solo texto corto: sin costos ni datos sensibles. */
 export function pushBody(p: PushPayload): string {
-  return JSON.stringify({ title: p.title, body: p.body, url: p.url, ...(p.tag ? { tag: p.tag } : {}), ...(p.actions?.length ? { actions: p.actions.slice(0, 2) } : {}) });
+  return JSON.stringify({
+    title: p.title,
+    body: p.body,
+    url: p.url,
+    ...(p.tag ? { tag: p.tag } : {}),
+    ...(p.actions?.length ? { actions: p.actions.slice(0, 2) } : {}),
+    ...(p.ack ? { ack: p.ack } : {}),
+  });
 }
 
-/** Topic de Web Push (≤ 32 caracteres base64url): un aviso nuevo del mismo asunto reemplaza al pendiente. */
-function topicOf(tag: string | undefined): string | undefined {
-  if (!tag) return undefined;
-  const t = tag.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 32);
-  return t || undefined;
-}
+const ok2xx = (code: number) => code >= 200 && code < 300;
 
 const statusOf = (err: unknown): number | null => {
   const c = (err as { statusCode?: unknown })?.statusCode;
@@ -103,6 +111,8 @@ export interface PushSendReport {
   removed: number;
   failed: number;
   error?: string;
+  /** Corrida U: código del servicio de push por dispositivo, en el orden de los dispositivos ("201 · 410"). */
+  status?: string;
 }
 
 /** Envía a todos los dispositivos del usuario. 404/410: borra la suscripción. Nunca lanza. */
@@ -115,15 +125,18 @@ export async function sendPushToUser(store: PortalStore, user: Pick<PortalUser, 
   const body = pushBody(payload);
   const out: PushSendReport = { delivered: 0, removed: 0, failed: 0 };
   const errors: string[] = [];
+  const codes: (number | null)[] = subs.map(() => null);
   await Promise.all(
-    subs.map(async (s) => {
+    subs.map(async (s, i) => {
       try {
-        const r = await send(s, body, { keys: status.keys, ttl: PUSH_TTL_SEC, urgency: "high", topic: topicOf(payload.tag) });
-        if (r.statusCode === 404 || r.statusCode === 410) throw Object.assign(new Error(`HTTP ${r.statusCode}`), { statusCode: r.statusCode });
+        const r = await send(s, body, { keys: status.keys, ttl: PUSH_TTL_SEC, urgency: "high" });
+        codes[i] = r.statusCode;
+        if (!ok2xx(r.statusCode)) throw Object.assign(new Error(`HTTP ${r.statusCode}`), { statusCode: r.statusCode });
         out.delivered++;
         await store.markPushSubscription(s.endpoint, { lastOkAt: now, lastError: null }).catch(() => undefined);
       } catch (err) {
         const code = statusOf(err);
+        codes[i] = code;
         if (code === 404 || code === 410) {
           out.removed++;
           await store.deletePushSubscription(s.endpoint).catch(() => undefined);
@@ -138,6 +151,7 @@ export async function sendPushToUser(store: PortalStore, user: Pick<PortalUser, 
     }),
   );
   if (errors.length && !out.delivered) out.error = errors.join("; ");
+  out.status = codes.map((c) => (c === null ? "sin respuesta" : String(c))).join(" · ");
   return out;
 }
 
@@ -146,6 +160,6 @@ export const webPushChannel: PushChannel = {
   available: (env) => pushStatus(env).ready,
   send: async (store, user, payload, env) => {
     const r = await sendPushToUser(store, user, payload, env);
-    return { delivered: r.delivered, ...(r.error ? { error: r.error } : {}) };
+    return { delivered: r.delivered, ...(r.error ? { error: r.error } : {}), ...(r.status ? { status: r.status } : {}) };
   },
 };

@@ -975,6 +975,12 @@ export const STATEMENTS = [
   )`,
   `create unique index if not exists push_subscriptions_endpoint_idx on push_subscriptions (endpoint)`,
   `create index if not exists push_subscriptions_user_idx on push_subscriptions (user_id)`,
+  // Corrida U (avisos): diagnóstico de cada aviso. Respuesta del servicio de push por dispositivo, por qué no salió (o
+  // qué pasó con su respaldo por correo) y la confirmación del teléfono (mostrado / abierto, desde public/sw.js).
+  `alter table reminder_sends add column if not exists provider_status text`,
+  `alter table reminder_sends add column if not exists motivo text`,
+  `alter table reminder_sends add column if not exists mostrado_at timestamptz`,
+  `alter table reminder_sends add column if not exists abierto_at timestamptz`,
 ];
 
 /** Desde aquí empiezan las sentencias del portal: antes de ejecutarlas se pasa la guardia (migrate-guard.ts). */

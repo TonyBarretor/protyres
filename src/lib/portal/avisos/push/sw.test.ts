@@ -3,6 +3,8 @@
  * navegaciones a pantallas del portal (nunca /portal/login, /encuesta/**, /p/**, /api/**, /r/**, ni POST), nunca guarda
  * pantallas en la caché (solo la página sin conexión), muestra la notificación con sus botones y al tocarla abre el
  * portal en la tarea.
+ * Corrida U: confirmación de entrega (mostrado / abierto) a /api/avisos/mostrado DESPUÉS de mostrar la notificación y
+ * dentro del mismo waitUntil; un fallo de red al confirmar no impide mostrarla; un push sin contenido igual se muestra.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -21,6 +23,9 @@ function load() {
   const shown: { title: string; opts: Record<string, unknown> }[] = [];
   const opened: string[] = [];
   const navigated: string[] = [];
+  const fetches: { url: string; body: unknown; keepalive?: boolean; at: number }[] = [];
+  let seq = 0;
+  let notis: { tag: string }[] | null = [];
   let windows: { url: string; focus: () => Promise<unknown>; navigate: (u: string) => Promise<unknown> }[] = [];
   const cache = {
     add: async (r: { url: string } | string) => void added.push(typeof r === "string" ? r : r.url),
@@ -30,7 +35,13 @@ function load() {
     location: { origin: ORIGIN },
     addEventListener: (t: string, h: Handler) => (handlers[t] = h),
     skipWaiting: async () => undefined,
-    registration: { showNotification: async (title: string, opts: Record<string, unknown>) => void shown.push({ title, opts }) },
+    registration: {
+      showNotification: async (title: string, opts: Record<string, unknown>) => {
+        shown.push({ title, opts: { ...opts, _at: ++seq } });
+        if (notis) notis.push({ tag: String(opts.tag ?? "") });
+      },
+      getNotifications: async (f?: { tag?: string }) => (notis ?? []).filter((n) => !f?.tag || n.tag === f.tag),
+    },
     clients: {
       claim: async () => undefined,
       matchAll: async () => windows,
@@ -55,7 +66,8 @@ function load() {
     Request: FakeRequest,
     Response: FakeResponse,
     caches: { open: async () => cache, keys: async () => ["protyres-offline-v1", "protyres-viejo"], delete: async () => true, match: async (u: string) => ({ offline: u }) },
-    fetch: async () => {
+    fetch: async (url: string | { url: string }, init?: { body?: string; keepalive?: boolean }) => {
+      fetches.push({ url: typeof url === "string" ? url : url.url, body: init?.body ? JSON.parse(init.body) : null, keepalive: init?.keepalive, at: ++seq });
       throw new Error("sin red");
     },
   });
@@ -67,6 +79,9 @@ function load() {
     shown,
     opened,
     navigated,
+    fetches,
+    /** El teléfono "no deja a la vista" la notificación (getNotifications no la devuelve). */
+    ocultar: () => (notis = null),
     setWindows: (urls: string[]) => (windows = urls.map((url) => ({ url, focus: async () => null, navigate: async (u: string) => void navigated.push(u) }))),
   };
 }
@@ -130,5 +145,53 @@ describe("public/sw.js", () => {
     sw.setWindows([`${ORIGIN}/portal/match`]);
     await click("/portal/agenda?tarea=na%3A7");
     expect(sw.navigated).toEqual([`${ORIGIN}/portal/agenda?tarea=na%3A7`]);
+  });
+
+  it("corrida U: tras mostrar la notificación confirma al servidor (firmado), en el mismo waitUntil", async () => {
+    const sw = load();
+    const data = { title: "Llamar a ZBUSS", body: "Hoy a las 15:35 (hora de Lima), en 10 min.", url: "/portal/agenda?tarea=na%3A5", tag: "hora:na:5:x", ack: "12.firma" };
+    await waited((w) => sw.handlers.push({ data: { json: () => data, text: () => JSON.stringify(data) }, waitUntil: w }));
+    expect(sw.shown).toHaveLength(1);
+    expect(sw.fetches).toHaveLength(1);
+    expect(sw.fetches[0]).toMatchObject({ url: `${ORIGIN}/api/avisos/mostrado`, body: { t: "12.firma", ev: "mostrado", visible: true }, keepalive: true });
+    expect(sw.fetches[0].at).toBeGreaterThan(sw.shown[0].opts._at as number); // primero se muestra, después se confirma
+    expect(sw.shown[0].opts.data).toEqual({ url: data.url, ack: "12.firma" });
+  });
+
+  it("corrida U: si el teléfono no la deja a la vista, lo dice (visible: false)", async () => {
+    const sw = load();
+    sw.ocultar();
+    const data = { title: "x", body: "y", url: "/portal/agenda", tag: "t1", ack: "3.f" };
+    await waited((w) => sw.handlers.push({ data: { json: () => data }, waitUntil: w }));
+    expect(sw.fetches[0].body).toMatchObject({ ev: "mostrado", visible: false });
+  });
+
+  it("corrida U: al tocarla confirma 'abierto'; sin ack no confirma nada", async () => {
+    const sw = load();
+    await waited((w) => sw.handlers.notificationclick({ action: "", notification: { data: { url: "/portal/agenda", ack: "9.f" }, close: () => undefined }, waitUntil: w }));
+    expect(sw.fetches.map((f) => f.body)).toEqual([{ t: "9.f", ev: "abierto" }]);
+    await waited((w) => sw.handlers.notificationclick({ action: "", notification: { data: { url: "/portal/agenda" }, close: () => undefined }, waitUntil: w }));
+    expect(sw.fetches).toHaveLength(1);
+  });
+
+  it("corrida U: push sin contenido o con JSON roto igual muestra una notificación (iOS lo exige)", async () => {
+    const sw = load();
+    await waited((w) => sw.handlers.push({ data: null, waitUntil: w }));
+    await waited((w) =>
+      sw.handlers.push({
+        data: {
+          json: () => {
+            throw new Error("roto");
+          },
+          text: () => "texto suelto",
+        },
+        waitUntil: w,
+      }),
+    );
+    expect(sw.shown.map((x) => [x.title, x.opts.body])).toEqual([
+      ["360 Tyres", "Tienes un aviso en tu Agenda."],
+      ["360 Tyres", "texto suelto"],
+    ]);
+    expect(sw.fetches).toHaveLength(0);
   });
 });

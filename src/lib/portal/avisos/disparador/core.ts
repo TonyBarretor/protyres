@@ -16,6 +16,10 @@
  * Tolera disparos irregulares (cada 5 min, cada 15 o solo al usar): la ventana se mira contra `now` y cada aviso tiene
  * su dedupeKey (reminder_sends), así dos corridas seguidas o a la vez avisan una sola vez.
  *
+ * Corrida U: una tarea agendada cuando ya era la hora (marca `tarde:` de avisoAlAgendar) recibe su "¿Cómo te fue?" en
+ * el siguiente ciclo, sea del tipo que sea; lo que no sale queda anotado con su motivo ("Últimos avisos"); y cada ciclo
+ * manda el respaldo por correo de los avisos del teléfono sin confirmar a los 3 minutos (respaldo.ts).
+ *
  * Reloj inyectado (`now`) en todo: las pruebas lo fijan.
  */
 import { loadAgenda } from "../../agenda/load";
@@ -25,7 +29,8 @@ import { limaDateKey } from "../../ui/time";
 import type { AvisoTipo } from "../config";
 import { notifyUser, type AvisoDatos, type NotifyResult } from "../notify";
 import { avisosGenerales, dentroDeHorario, esDiaSinAvisos, limaMinutes, prefsDe } from "../prefs";
-import { cubiertoPorProgramado, minutosAntesDe, reconciliarProgramados } from "./programados";
+import { claveTarde, cubiertoPorProgramado, minutosAntesDe, reconciliarProgramados } from "./programados";
+import { respaldoSinMostrar } from "./respaldo";
 import { avisoComoTeFue, avisoEncuesta, avisoTareaConHora, avisoVencidas } from "./textos";
 
 type Env = Record<string, string | undefined>;
@@ -69,6 +74,7 @@ export interface DisparadorResumen {
   avisos: AvisoHecho[];
   omitidos: Record<string, number>;
   programados?: { revisadas: number; cambios: Record<string, number> };
+  respaldo?: { revisados: number; correos: number; sinCorreo: number };
   errores: string[];
 }
 
@@ -104,6 +110,8 @@ export async function correrDisparador(store: PortalStore, deps: DisparadorDeps 
   // correos programados de respaldo: cualquier hora (programar para mañana a las 8 se hace hoy)
   if (!deps.dryRun) out.programados = await reconciliarProgramados(store, { now, env, log, generales: gen }).catch((err: unknown) => (out.errores.push(`programados: ${(err as Error).message}`), undefined));
   if (!dentroDeHorario(gen, now)) return { ...out, fueraDeHorario: true };
+  // corrida U: avisos del teléfono sin confirmar a los 3 minutos → correo de respaldo (o "sin correo de respaldo")
+  if (!deps.dryRun) out.respaldo = await respaldoSinMostrar(store, { now, env, log, generales: gen }).catch((err: unknown) => (out.errores.push(`respaldo: ${(err as Error).message}`), undefined));
 
   const users = (await store.listUsers()).filter((u) => u.activo && ROLES.has(u.rol) && (!deps.userIds || deps.userIds.includes(u.id)));
   for (const u of users) {
@@ -134,7 +142,7 @@ async function avisarUsuario(store: PortalStore, user: PortalUser, ctx: Ctx): Pr
   let n = 0;
   const avisar = async (tipo: AvisoTipo, datos: AvisoDatos): Promise<NotifyResult | null> => {
     if (n >= MAX_POR_CORRIDA) return null;
-    const r = await notifyUser(store, user, tipo, datos, { now, env, log: ctx.log, dryRun: ctx.dryRun, generales: gen, prefs });
+    const r = await notifyUser(store, user, tipo, datos, { now, env, log: ctx.log, dryRun: ctx.dryRun, generales: gen, prefs, registrar: true });
     if (r.ok) {
       n++;
       out.avisos.push({ userId: user.id, tipo, dedupeKey: datos.dedupeKey, canales: r.canales });
@@ -162,8 +170,11 @@ async function avisarUsuario(store: PortalStore, user: PortalUser, ctx: Ctx): Pr
         await avisar("tarea_con_hora", avisoTareaConHora(base, { userId: user.id, minutos, now, env, horas: gen.enlaceHoras, dedupeKey: `hora:${t.key}:${iso}` }));
         continue;
       }
-      const despues = COMO_TE_FUE_MIN[t.tipo];
-      if (p.comoTeFue && despues !== undefined && t0 >= due + despues * 60_000 && limaDateKey(now) === limaDateKey(t.dueAt)) {
+      // corrida U: agendada cuando ya era la hora → "¿Cómo te fue?" ya, para cualquier tipo
+      const mismoDia = limaDateKey(now) === limaDateKey(t.dueAt);
+      const tarde = p.comoTeFue && mismoDia && t0 >= due && t.actionId !== null && !!(await store.getReminderSendByKey(claveTarde(t.actionId, t.dueAt)));
+      const despues = tarde ? 0 : COMO_TE_FUE_MIN[t.tipo];
+      if (p.comoTeFue && despues !== undefined && t0 >= due + despues * 60_000 && mismoDia) {
         await avisar("como_te_fue", avisoComoTeFue(base, { userId: user.id, now, env, horas: gen.enlaceHoras, dedupeKey: `ctf:${t.key}:${iso}` }));
       }
     }

@@ -2,8 +2,15 @@
  * Corrida S, parte 4 — textos de los avisos del disparador (notificación del teléfono y correo corto de respaldo).
  * Se ven en la pantalla bloqueada: solo qué hacer, con quién y a qué hora. Nunca costos, márgenes, precios ni notas de
  * encuesta.
+ *
+ * Corrida U: toda hora absoluta dice "(hora de Lima)" (hay quien usa el teléfono en otra zona), el tiempo que falta es el
+ * real ("En 4 minutos", "En 1 minuto") y cada aviso lleva su propia etiqueta (`tag` = su dedupeKey): uno nuevo de la
+ * misma tarea (reprogramada) no reemplaza en el teléfono al anterior sin sonar.
  */
+import { tipoLabel } from "../../agenda/config";
 import { portalBaseUrl } from "../../auth/tokens";
+import { loadPortalConfig } from "../../config";
+import type { NextAction, PortalStore } from "../../store/types";
 import { formatLimaTime } from "../../ui/time";
 import { accionesDe, ACCION_LABEL, enlaceTarea, type AccionEnlace } from "../enlaces";
 import type { AvisoDatos, PushPayload } from "../notify";
@@ -80,11 +87,13 @@ function correoCorto(titulo: string, linea: string, extraHtml: string, extraText
   };
 }
 
+/** "15:35 (hora de Lima)". */
+export const horaLima = (d: Date) => `${formatLimaTime(d)} (hora de Lima)`;
+
 /** "En 10 minutos: llamar a Prisma" (antes de la hora). */
 export function avisoTareaConHora(t: TareaAviso, o: { userId: number; minutos: number; now: Date; env: Env; horas: number; dedupeKey: string }): AvisoDatos {
-  const hora = formatLimaTime(t.dueAt);
-  const titulo = `En ${o.minutos} minutos: ${queHacer(t)}`;
-  const push: PushPayload = { title: cap(queHacer(t)), body: `Hoy a las ${hora} (en ${o.minutos} min).`, url: urlTarea(t.key), tag: `tarea-${t.key}`, actions: accionesPush(t.tipo, false) };
+  const titulo = `En ${o.minutos === 1 ? "1 minuto" : `${o.minutos} minutos`}: ${queHacer(t)}`;
+  const push: PushPayload = { title: cap(queHacer(t)), body: `Hoy a las ${horaLima(t.dueAt)}, en ${o.minutos} min.`, url: urlTarea(t.key), tag: o.dedupeKey, actions: accionesPush(t.tipo, false) };
   // el correo no dice la hora: si se reprograma, Resend solo mueve el envío (PATCH) y el texto sigue siendo cierto
   const c = correoCorto(titulo, "Toca para abrirla en tu Agenda o regístrala con un toque cuando termines.", botones(t, o.userId, o.now, o.env, o.horas), `${portalBaseUrl(o.env)}${urlTarea(t.key)}`);
   return { dedupeKey: o.dedupeKey, taskKeys: [t.key], actionId: t.actionId, push, correo: c };
@@ -93,8 +102,8 @@ export function avisoTareaConHora(t: TareaAviso, o: { userId: number; minutos: n
 /** "¿Fuiste a visitar a Prisma?" (pasada la hora, sin registrar). */
 export function avisoComoTeFue(t: TareaAviso, o: { userId: number; now: Date; env: Env; horas: number; dedupeKey: string }): AvisoDatos {
   const q = preguntaComoTeFue(t);
-  const push: PushPayload = { title: q, body: `Era a las ${formatLimaTime(t.dueAt)}. Regístralo con un toque.`, url: urlTarea(t.key), tag: `tarea-${t.key}`, actions: accionesPush(t.tipo, true) };
-  const c = correoCorto(q, `Era hoy a las ${formatLimaTime(t.dueAt)} y aún no lo registras.`, botones(t, o.userId, o.now, o.env, o.horas), `${portalBaseUrl(o.env)}${urlTarea(t.key)}`);
+  const push: PushPayload = { title: q, body: `Era a las ${horaLima(t.dueAt)}. Regístralo con un toque.`, url: urlTarea(t.key), tag: o.dedupeKey, actions: accionesPush(t.tipo, true) };
+  const c = correoCorto(q, `Era hoy a las ${horaLima(t.dueAt)} y aún no lo registras.`, botones(t, o.userId, o.now, o.env, o.horas), `${portalBaseUrl(o.env)}${urlTarea(t.key)}`);
   return { dedupeKey: o.dedupeKey, taskKeys: [t.key], actionId: t.actionId, push, correo: c };
 }
 
@@ -108,7 +117,7 @@ export function avisoVencidas(ts: (TareaAviso & { diasAtraso: number })[], o: { 
   const url = "/portal/agenda?tab=atrasadas";
   const full = `${portalBaseUrl(o.env)}${url}`;
   const c = correoCorto(titulo, body, `<p><a href="${esc(full)}" style="display:inline-block;padding:10px 14px;border-radius:8px;background:#16181c;color:#fff;text-decoration:none;font-weight:600">Ver atrasadas</a></p>`, full);
-  return { dedupeKey: o.dedupeKey, taskKeys: ts.map((t) => t.key), push: { title: titulo, body, url, tag: "vencidas" }, correo: c };
+  return { dedupeKey: o.dedupeKey, taskKeys: ts.map((t) => t.key), push: { title: titulo, body, url, tag: o.dedupeKey }, correo: c };
 }
 
 /** "Prisma respondió la encuesta" (sin la nota: se ve en la pantalla bloqueada). */
@@ -118,5 +127,11 @@ export function avisoEncuesta(i: { empresa: string; companyId: number | null }, 
   const url = i.companyId !== null ? `/portal/empresas/${i.companyId}` : "/portal/agenda";
   const full = `${portalBaseUrl(o.env)}${url}`;
   const c = correoCorto(titulo, "Mira su respuesta en el portal.", `<p><a href="${esc(full)}" style="display:inline-block;padding:10px 14px;border-radius:8px;background:#16181c;color:#fff;text-decoration:none;font-weight:600">Ver respuesta</a></p>`, full);
-  return { dedupeKey: o.dedupeKey, taskKeys: [], push: { title: titulo, body: "Toca para ver su respuesta.", url, tag: "encuesta" }, correo: c };
+  return { dedupeKey: o.dedupeKey, taskKeys: [], push: { title: titulo, body: "Toca para ver su respuesta.", url, tag: o.dedupeKey }, correo: c };
+}
+
+/** Corrida U: la tarea de la Agenda (lo mínimo para avisar) a partir de su fila. */
+export async function tareaDeAccion(store: PortalStore, a: NextAction): Promise<TareaAviso> {
+  const company = a.companyId !== null ? await store.getCompany(a.companyId).catch(() => null) : null;
+  return { key: `na:${a.id}`, actionId: a.id, tipo: a.tipo, titulo: tipoLabel(loadPortalConfig().proximaAccion, a.tipo), razonSocial: company?.razonSocial ?? null, nota: a.nota, dueAt: a.dueAt, conHora: a.conHora };
 }

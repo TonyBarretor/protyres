@@ -14,16 +14,26 @@
  * disparador la repasa (`reconciliarProgramados`) por si algún camino no avisó. En las pruebas está apagada salvo que la
  * prueba la encienda (configureProgramados), y nunca sale un correo real (configureAvisosMailer).
  *
+ * Corrida U — `avisoAlAgendar` (el mismo gancho, con el teléfono o sin él): al crear, reprogramar o posponer una tarea
+ * con hora,
+ *   - si ya pasó el momento del aviso previo pero no la hora: el aviso sale YA con el tiempo real ("En 4 minutos"), con la
+ *     misma dedupeKey que usa el disparador (no se repite);
+ *   - si la hora ya pasó: queda una marca (`tarde:`) y el disparador manda "¿Cómo te fue?" en el siguiente ciclo, sea del
+ *     tipo que sea;
+ *   - si el aviso previo no va a poder salir (domingo, fuera de horario, tipo apagado, sin teléfono ni correo) queda
+ *     anotado con el motivo para "Últimos avisos";
+ *   - lo anotado para la hora anterior de la tarea (o si se cerró) queda sin efecto ("cancelado").
+ * Nunca queda una tarea con hora sin ningún aviso.
+ *
  * Sin importar el núcleo de la Agenda (lo importa él).
  */
-import { tipoLabel } from "../../agenda/config";
-import { loadPortalConfig } from "../../config";
 import type { NextAction, PortalStore, ReminderSend } from "../../store/types";
 import type { AvisosConfig } from "../config";
 import { avisosEmailStatus, cancelAvisoEmail, rescheduleAvisoEmail } from "../email";
 import { canalPush, notifyUser } from "../notify";
 import { avisosGenerales, dentroDeHorario, esDiaSinAvisos, prefsDe } from "../prefs";
-import { avisoTareaConHora } from "./textos";
+import { limaDateKey } from "../../ui/time";
+import { avisoTareaConHora, tareaDeAccion } from "./textos";
 
 type Env = Record<string, string | undefined>;
 
@@ -134,14 +144,9 @@ export async function sincronizarProgramado(store: PortalStore, actionId: number
   }
 
   if (!avisosEmailStatus(env).ready) return { resultado: "omitido", detalle: "correo no configurado" };
-  const company = a!.companyId !== null ? await store.getCompany(a!.companyId).catch(() => null) : null;
-  const cfg = loadPortalConfig().proximaAccion;
   const todos = await store.listReminderSends({ actionId, tipo: "tarea_con_hora", canal: "correo" });
   const key = `prog:na:${actionId}:${want.sendAt.toISOString()}:${todos.length}`;
-  const datos = avisoTareaConHora(
-    { key: `na:${actionId}`, actionId, tipo: a!.tipo, titulo: tipoLabel(cfg, a!.tipo), razonSocial: company?.razonSocial ?? null, nota: a!.nota, dueAt: a!.dueAt, conHora: true },
-    { userId: a!.userId!, minutos: want.minutos, now, env, horas: gen.enlaceHoras, dedupeKey: key },
-  );
+  const datos = avisoTareaConHora({ ...(await tareaDeAccion(store, a!)), conHora: true }, { userId: a!.userId!, minutos: want.minutos, now, env, horas: gen.enlaceHoras, dedupeKey: key });
   const prefs = await prefsDe(store, a!.userId!, gen);
   // el día y el horario ya se miraron para la hora del envío (no para ahora)
   const r = await notifyUser(store, a!.userId!, "tarea_con_hora", { ...datos, push: null, correo: { ...datos.correo!, scheduledAt: want.sendAt }, ignorarHorario: true }, { now, env, log, generales: gen, prefs: { ...prefs, diasSinAvisos: [] } });
@@ -149,22 +154,102 @@ export async function sincronizarProgramado(store: PortalStore, actionId: number
   return { resultado: "omitido", detalle: r.omitido };
 }
 
+// ── corrida U: el aviso previo al agendar (dentro de la ventana, ya pasada o que no va a poder salir) ──
+
+/** dedupeKey del aviso previo (la misma del disparador: core.ts) y de la marca "se agendó cuando ya era la hora". */
+export const claveHora = (actionId: number, dueAt: Date) => `hora:na:${actionId}:${dueAt.toISOString()}`;
+export const claveTarde = (actionId: number, dueAt: Date) => `tarde:na:${actionId}:${dueAt.toISOString()}`;
+
+export type AlAgendarResultado = "inmediato" | "tarde" | "anotado" | "futuro" | "nada";
+
+/** Deja sin efecto lo anotado (omitido) para otra hora de la tarea, o todo si ya no está pendiente con hora. */
+async function anularAnteriores(store: PortalStore, a: NextAction | null, actionId: number): Promise<void> {
+  const vigente = a && a.estado === "pendiente" && a.conHora ? a.dueAt.toISOString() : null;
+  const rows = await store.listReminderSends({ actionId, estado: "omitido" });
+  for (const r of rows) {
+    if (vigente && r.dedupeKey.includes(vigente)) continue;
+    await store.updateReminderSend(r.id, { estado: "cancelado", motivo: a && a.estado === "pendiente" ? "reprogramada" : "cerrada" });
+  }
+}
+
+/** Por qué el aviso previo de esta tarea no va a poder salir (o null si va a salir por algún canal). */
+async function bloqueoPrevio(store: PortalStore, a: NextAction, sendAt: Date, env: Env, gen: AvisosConfig): Promise<string | null> {
+  const prefs = await prefsDe(store, a.userId!, gen);
+  const due = a.dueAt;
+  if (esDiaSinAvisos(prefs, sendAt) && esDiaSinAvisos(prefs, new Date(due.getTime() - 60_000))) return "dia_sin_avisos";
+  if (!dentroDeHorario(gen, sendAt) && !dentroDeHorario(gen, new Date(due.getTime() - 60_000))) return "fuera_de_horario";
+  if (!prefs.push.tareaConHora) return "tipo_apagado";
+  const user = await store.getUser(a.userId!);
+  const push = await canalPush();
+  const conTelefono = !!push && push.available(env) && (await store.listPushSubscriptions({ userId: a.userId! })).length > 0;
+  if (!conTelefono && !(user?.email ?? "").trim()) return "sin_canal";
+  return null;
+}
+
+export async function avisoAlAgendar(store: PortalStore, actionId: number, deps: ProgDeps = {}): Promise<{ resultado: AlAgendarResultado; detalle?: string }> {
+  const now = deps.now ?? new Date();
+  const env = deps.env ?? (process.env as Env);
+  const log = deps.log ?? ((m: string) => console.warn(m));
+  const gen = deps.generales ?? (await avisosGenerales(store));
+  const a = await store.getNextAction(actionId);
+  await anularAnteriores(store, a, actionId);
+  if (!a || a.estado !== "pendiente" || !a.conHora || a.userId === null || !gen.activo) return { resultado: "nada" };
+  const due = a.dueAt.getTime();
+  const t0 = now.getTime();
+  const minutos = minutosAntesDe(gen, a.tipo);
+  const sendAt = new Date(due - minutos * 60_000);
+  const base = { userId: a.userId, tipo: "tarea_con_hora", dia: limaDateKey(now), taskKeys: [`na:${a.id}`], actionId: a.id, at: now };
+
+  if (t0 >= due) {
+    // la hora ya pasó: el disparador pregunta "¿Cómo te fue?" en su siguiente ciclo
+    await store.claimReminderSend({ ...base, canal: "push", dedupeKey: claveTarde(a.id, a.dueAt), asunto: null, estado: "omitido", motivo: "agendada_tarde", programadoPara: a.dueAt });
+    return { resultado: "tarde" };
+  }
+  const tarea = await tareaDeAccion(store, a);
+  if (t0 >= sendAt.getTime()) {
+    const r = await notifyUser(
+      store,
+      a.userId,
+      "tarea_con_hora",
+      avisoTareaConHora(tarea, { userId: a.userId, minutos: Math.max(1, Math.round((due - t0) / 60_000)), now, env, horas: gen.enlaceHoras, dedupeKey: claveHora(a.id, a.dueAt) }),
+      { now, env, log, generales: gen, registrar: true },
+    );
+    return r.ok ? { resultado: "inmediato" } : { resultado: "anotado", detalle: r.omitido };
+  }
+  const motivo = await bloqueoPrevio(store, a, sendAt, env, gen);
+  if (!motivo) return { resultado: "futuro" };
+  await store.claimReminderSend({
+    ...base,
+    canal: "push",
+    dedupeKey: `${claveHora(a.id, a.dueAt)}:omitido`,
+    asunto: avisoTareaConHora(tarea, { userId: a.userId, minutos, now, env, horas: gen.enlaceHoras, dedupeKey: "" }).push!.title,
+    estado: "omitido",
+    motivo,
+    programadoPara: sendAt,
+  });
+  return { resultado: "anotado", detalle: motivo };
+}
+
 const enCurso = new Set<Promise<unknown>>();
 
 /**
  * Gancho del núcleo de la Agenda: una o más tareas se crearon, movieron o cerraron. No espera ni lanza (los errores van
- * al log). En una petición de Next, `after()` mantiene viva la función hasta que termine.
+ * al log). En una petición de Next, `after()` mantiene viva la función hasta que termine. `deps.now`: el reloj de quien
+ * agenda (las pruebas lo fijan).
  */
 export function alCambiarTareas(store: PortalStore, ids: (number | null | undefined)[], deps: ProgDeps = {}): void {
   if (!programadosActivos()) return;
   const env = deps.env ?? (process.env as Env);
-  // sin correo configurado no hay nada que programar ni cancelar (el simulador borra RESEND_API_KEY)
-  if (!avisosEmailStatus(env).ready) return;
   const uniq = [...new Set(ids.filter((x): x is number => typeof x === "number"))];
   if (!uniq.length) return;
+  // sin correo configurado no hay nada que programar ni cancelar en Resend (el simulador borra RESEND_API_KEY)
+  const correo = avisosEmailStatus(env).ready;
   const log = deps.log ?? ((m: string) => console.warn(m));
   const p = (async () => {
-    for (const id of uniq) await sincronizarProgramado(store, id, { ...deps, env, log }).catch((err: unknown) => log(`avisos: correo programado de la tarea ${id}: ${(err as Error).message}`));
+    for (const id of uniq) {
+      await avisoAlAgendar(store, id, { ...deps, env, log }).catch((err: unknown) => log(`avisos: aviso al agendar la tarea ${id}: ${(err as Error).message}`));
+      if (correo) await sincronizarProgramado(store, id, { ...deps, env, log }).catch((err: unknown) => log(`avisos: correo programado de la tarea ${id}: ${(err as Error).message}`));
+    }
   })();
   enCurso.add(p);
   void p.finally(() => enCurso.delete(p));
