@@ -72,8 +72,25 @@ export interface Company {
   tipoCliente?: TipoCliente | null;
   tipoClienteBy?: number | null;
   tipoClienteAt?: Date | null;
+  /**
+   * Corrida U: sector del cliente (rubro: minería, construcción…; ids de config/portal.json → sector.lista). No es `sector`
+   * (carga / pasajeros / mixto del padrón). El sugerido lo calcula `npm run portal:sector-sugerir` con su motivo; el
+   * confirmado lo pone alguien (ficha o bot) y manda. Ver sector/sector.ts sectorDe. Opcionales en objetos armados a mano.
+   */
+  sectorSugerido?: string | null;
+  sectorSugeridoMotivo?: string | null;
+  sectorConfirmado?: string | null;
+  sectorConfirmadoBy?: number | null;
+  sectorConfirmadoAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+/** Corrida U: sugerencia de sector de una empresa (sector null: sin evidencia, "Sin clasificar"). */
+export interface SectorSugeridoInput {
+  companyId: number;
+  sector: string | null;
+  motivo: string | null;
 }
 
 /** Corrida P: tipo de cliente (sin_clasificar = nadie lo confirmó y no hay sugerencia). */
@@ -204,6 +221,8 @@ export interface CompanySearch {
   avance?: AvancePaso1[];
   /** Corrida P: tipo de cliente (el confirmado, o el sugerido con estas reglas; ver centro/tipo-cliente.ts tipoSugerido). */
   tipoCliente?: TipoClienteFiltro;
+  /** Corrida U: sector del cliente efectivo (confirmado, si no el sugerido; "sin_clasificar" = ninguno de los dos). */
+  sectorNegocio?: string[];
 }
 
 /** Corrida P: avance del paso 1 (centro/avance.ts AVANCES). */
@@ -295,6 +314,10 @@ export interface CompanyRepo {
   setOwner(companyId: number, userId: number | null, opts?: { onlyIfOwner: number | null }): Promise<Company | null>;
   /** Corrida P: confirma el tipo de cliente (null: vuelve a "sin confirmar"). */
   setTipoCliente(companyId: number, tipo: TipoCliente | null, userId: number | null, at?: Date): Promise<Company | null>;
+  /** Corrida U: confirma el sector del cliente (null: vuelve a "sin confirmar", se muestra el sugerido). */
+  setSectorConfirmado(companyId: number, sector: string | null, userId: number | null, at?: Date): Promise<Company | null>;
+  /** Corrida U: guarda el sector sugerido de esas empresas (`portal:sector-sugerir`); solo escribe las que cambian. Devuelve cuántas cambiaron. */
+  setSectoresSugeridos(rows: SectorSugeridoInput[]): Promise<number>;
   searchCompanies(opts?: CompanySearch): Promise<CompanySearchResult>;
   /** Marcas de vehículo con conteo, de más a menos vehículos. */
   listMarcas(): Promise<MarcaCount[]>;
@@ -1064,6 +1087,8 @@ export type OpportunityPatch = Partial<Pick<Opportunity, "ownerUserId" | "montoE
 export interface OpportunityFilter {
   ownerId?: number;
   companyId?: number;
+  /** Corrida U: las de varias empresas en una consulta (vacío: ninguna). */
+  companyIds?: number[];
   etapas?: StageId[];
   /** true = solo abiertas (sin closed_at); false = solo cerradas. */
   open?: boolean;
@@ -1611,6 +1636,27 @@ export interface ReminderSend {
   programadoPara: Date | null;
   error: string | null;
   createdAt: Date;
+  /** Corrida U (opcionales: las filas y fixtures de antes no los traen). Respuesta del servicio de push por dispositivo ("201", "201 · 410"), para el diagnóstico. */
+  providerStatus?: string | null;
+  /**
+   * Corrida U: por qué no salió (estado "omitido": fuera_de_horario, tope, sin_canal, tipo_apagado, dia_sin_avisos,
+   * apagado) o qué pasó con su respaldo (sin_correo, respaldo_correo, respaldo_innecesario, no_visible, reprogramada).
+   */
+  motivo?: string | null;
+  /** Corrida U: el service worker confirmó que mostró la notificación (/api/avisos/mostrado). */
+  mostradoAt?: Date | null;
+  /** Corrida U: el usuario tocó la notificación. */
+  abiertoAt?: Date | null;
+}
+
+/** Corrida U: lo que patchea updateReminderSend. */
+export interface ReminderSendPatch {
+  estado?: ReminderEstado;
+  providerId?: string | null;
+  error?: string | null;
+  programadoPara?: Date | null;
+  providerStatus?: string | null;
+  motivo?: string | null;
 }
 
 export interface ReminderSendInput {
@@ -1626,6 +1672,7 @@ export interface ReminderSendInput {
   providerId?: string | null;
   programadoPara?: Date | null;
   error?: string | null;
+  motivo?: string | null;
   at?: Date;
 }
 
@@ -1695,8 +1742,15 @@ export interface ReminderRepo {
    * la vez no envían dos veces). Atómico (Postgres: insert … on conflict do nothing).
    */
   claimReminderSend(input: ReminderSendInput): Promise<ReminderSend | null>;
-  updateReminderSend(id: number, patch: { estado?: ReminderEstado; providerId?: string | null; error?: string | null; programadoPara?: Date | null }): Promise<ReminderSend | null>;
+  updateReminderSend(id: number, patch: ReminderSendPatch): Promise<ReminderSend | null>;
   getReminderSendByKey(dedupeKey: string): Promise<ReminderSend | null>;
+  /** Corrida U. */
+  getReminderSend(id: number): Promise<ReminderSend | null>;
+  /**
+   * Corrida U: confirmación del teléfono. Anota la primera vez (idempotente: no cambia una fecha ya anotada); "abierto"
+   * también anota "mostrado" si faltaba. null si no existe.
+   */
+  markReminderSendEvento(id: number, evento: "mostrado" | "abierto", at: Date): Promise<ReminderSend | null>;
   /** Más recientes primero. */
   listReminderSends(filter?: ReminderSendFilter): Promise<ReminderSend[]>;
   /** Primer uso de un enlace: { first: true }; si ya se usó: { first: false, use } con lo que se registró entonces. */
@@ -2152,6 +2206,9 @@ export interface MatchCompanyInput {
   clases: Record<string, number>;
   /** Corrida P: tipo de cliente confirmado (null: sin confirmar; también en una base sin esa columna). */
   tipoCliente?: TipoCliente | null;
+  /** Corrida U: sector del cliente guardado (null en una base sin la migración). */
+  sectorSugerido?: string | null;
+  sectorConfirmado?: string | null;
 }
 
 /**
@@ -2263,6 +2320,10 @@ export interface MatchCompanyLive {
   centroLat?: number | null;
   centroLng?: number | null;
   tipoCliente?: TipoCliente | null;
+  /** Corrida U: sector del cliente (sugerido con su motivo y confirmado; ver sector/sector.ts sectorDe). */
+  sectorSugerido?: string | null;
+  sectorSugeridoMotivo?: string | null;
+  sectorConfirmado?: string | null;
   /**
    * Corrida L: lo de SUNAT del RUC de la fila (también las de "solo ventas", sin empresa); null si no se importó.
    * departamento / provincia / distrito de arriba son los de la empresa (MTC); la ubicación efectiva la arma read.ts.

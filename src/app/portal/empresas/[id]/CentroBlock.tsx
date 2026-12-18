@@ -1,12 +1,12 @@
 /**
- * Corrida P — paso 1 en la ficha: etiqueta de avance (Sin ubicar → Oficina visitada → Centro de compra ubicado → Decisor
- * identificado), tipo de cliente con un toque (el sugerido dice "sugerido" y su motivo) y los lugares de la empresa (el
+ * Corrida P — paso 1 en la ficha: etiqueta de avance (corrida U: "Centro de compra: por ubicar" → "… oficina visitada" →
+ * "… ubicado" → "… decisor identificado", en color neutro), tipo de cliente con un toque (el sugerido dice "sugerido" y su motivo) y los lugares de la empresa (el
  * centro principal primero), con "Cómo llegar" al punto exacto si hay coordenadas. Se agrega un lugar desde SUNAT
  * (domicilio fiscal o local anexo), escribiendo la dirección o con "Estoy aquí". Reemplaza a "Agregar / Editar dirección de
  * operación": esa dirección ya es un lugar (origen "operacion") y se edita aquí.
  */
 import type { AvanceInfo } from "@/lib/portal/centro/avance";
-import { LUGAR_LABEL } from "@/lib/portal/centro/avance";
+import { avanceOpcion, LUGAR_LABEL } from "@/lib/portal/centro/avance";
 import { TIPO_CLIENTE_LABEL, type TipoClienteInfo } from "@/lib/portal/centro/tipo-cliente";
 import { TIPOS_CLIENTE, TIPOS_LUGAR, type CompanyPlace } from "@/lib/portal/store/types";
 import { lugarDireccion, lugarMapa, lugarTitulo, ORIGEN_LUGAR } from "@/lib/portal/ui/centro";
@@ -20,10 +20,11 @@ import { lugaresRepetidos } from "@/lib/portal/centro/duplicados";
 import { EstoyAqui } from "./EstoyAqui";
 import "./centro.css";
 
-export function AvanceTag({ avance }: { avance: AvanceInfo }) {
+/** "Centro de compra: ubicado"; `sinNombre` ("Ubicado") donde "Centro de compra" ya está escrito al lado (el bloque). */
+export function AvanceTag({ avance, sinNombre = false }: { avance: AvanceInfo; sinNombre?: boolean }) {
   return (
-    <span className={`pc-avance pc-avance-${avance.avance}`} title="Avance del paso 1: dónde está el centro de compra y quién decide">
-      {avance.label}
+    <span className={`pc-avance pc-avance-${avance.avance}`} title="Centro de compra: dónde están las unidades y las llantas, y quién decide la compra">
+      {sinNombre ? avanceOpcion(avance.avance) : avance.label}
     </span>
   );
 }
@@ -211,7 +212,7 @@ export function LugaresBlock({ data, companyId }: { data: CentroFicha; companyId
         <h2 id="lugares-title" style={{ margin: 0 }}>
           Centro de compra y lugares
         </h2>
-        <AvanceTag avance={c.avance} />
+        <AvanceTag avance={c.avance} sinNombre />
       </div>
       {c.avance.faltan.length > 0 && (
         <p className="pt-small pt-muted" style={{ marginTop: 0 }}>

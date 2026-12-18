@@ -155,7 +155,8 @@ describe("tipo de cliente y avance en Match Venta", () => {
     await w.store.addPlace({ companyId: mixta, tipo: "oficina", direccion: "Av. Argentina 200", origen: "fiscal" }).then((p) => w.store.markPlaceVisited(p.id, NOW));
     const centro = await matchesForProduct(w.store, w.frank, "T0433", { avance: "centro_ubicado" }, { cfg: cfg(), sunat: SUNAT });
     expect(centro.empresas.map((c) => c.companyId)).toEqual([buses]);
-    expect(centro.empresas[0].avance).toMatchObject({ avance: "centro_ubicado", label: "Centro de compra ubicado" });
+    // corrida U: el comportamiento pedido cambia la etiqueta: el centro de compra va con su nombre delante y en color neutro
+    expect(centro.empresas[0].avance).toMatchObject({ avance: "centro_ubicado", label: "Centro de compra: ubicado" });
     const ofi = await matchesByCompany(w.store, w.frank, { avance: "oficina_visitada" }, { cfg: cfg(), sunat: SUNAT });
     expect(ofi.map((g) => g.companyId)).toEqual([mixta]);
     const sin = await matchesForProduct(w.store, w.frank, "T0433", { avance: "sin_ubicar" }, { cfg: cfg(), sunat: SUNAT });

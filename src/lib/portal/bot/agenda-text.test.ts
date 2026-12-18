@@ -89,6 +89,22 @@ describe("parseFechaAgenda", () => {
     expect(fechaPasada({ date: new Date("2026-11-10T05:00:00Z"), allDay: true }, NOW)).toBe(true);
     expect(fechaPasada({ date: new Date("2026-11-11T05:00:00Z"), allDay: true }, NOW)).toBe(false);
   });
+
+  // Corrida U (agendar): agendar a pocos minutos (dentro de la ventana del aviso previo), escrito o dictado
+  it("en N minutos / en media hora / en una hora: hoy, con hora (al minuto)", () => {
+    const at = (s: string) => parseAgendar(s, NOW);
+    expect(at("llamar a Ancro en 10 minutos")).toMatchObject({ tipo: "llamar", resto: "Ancro", fecha: { allDay: false } });
+    expect(iso(at("llamar a Ancro en 10 minutos")?.fecha?.date)).toBe("2026-11-11T14:10:00.000Z");
+    expect(iso(at("whatsapp a Civa dentro de 5 minutos")?.fecha?.date)).toBe("2026-11-11T14:05:00.000Z");
+    expect(iso(at("correo a Prisma en media hora")?.fecha?.date)).toBe("2026-11-11T14:30:00.000Z");
+    expect(iso(at("llamar a Ancro en una hora")?.fecha?.date)).toBe("2026-11-11T15:00:00.000Z");
+    expect(iso(at("llamar a Ancro en 2 horas")?.fecha?.date)).toBe("2026-11-11T16:00:00.000Z");
+    expect(iso(parseFechaAgenda("en 15 minutos", NOW)?.date)).toBe("2026-11-11T14:15:00.000Z");
+    // dictado: "en diez minutos" (normalizeSpoken lo deja en cifras o queda en palabras: ambos sirven)
+    expect(iso(at(normalizeSpoken("llamar a Ancro en diez minutos"))?.fecha?.date)).toBe("2026-11-11T14:10:00.000Z");
+    // con segundos del reloj: al minuto (la hora queda HH:mm)
+    expect(iso(parseAgendar("llamar a Ancro en 10 minutos", new Date("2026-11-11T14:00:42Z"))?.fecha?.date)).toBe("2026-11-11T14:10:00.000Z");
+  });
 });
 
 describe("resultado de un reporte", () => {

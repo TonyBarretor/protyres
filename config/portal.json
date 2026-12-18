@@ -285,6 +285,47 @@
     "motivosPerdida": [{ "id": "precio", "etiqueta": "Precio" }, { "id": "ya_tiene_proveedor", "etiqueta": "Ya tiene proveedor" }, { "id": "marca", "etiqueta": "Marca" }, { "id": "credito", "etiqueta": "Crédito" }, { "id": "no_usa_medida", "etiqueta": "No usa esa medida" }, { "id": "otro", "etiqueta": "Otro" }],
     "motivosNoFui": [{ "id": "cliente_cancelo", "etiqueta": "El cliente canceló" }, { "id": "no_me_recibieron", "etiqueta": "No me recibieron" }, { "id": "no_llegue", "etiqueta": "No llegué" }, { "id": "otro", "etiqueta": "Otro" }]
   },
+  "sector": {
+    "_comment": "Corrida U — sector del cliente (rubro). No es el sector carga/pasajeros/mixto del padrón. lista: id (se guarda; no lo cambies), label (se ve) y alias (bot y voz). El sugerido sale de `npm run portal:sector-sugerir`, con estas reglas en orden: sondeo (respuesta vigente de esa clave) > razonSocial (una palabra de la razón social EMPIEZA con una de la lista; de 3 letras o menos, palabra entera; con espacio, frase) > clases (% de la flota del padrón cuya clase o carrocería contiene un patrón, desde minPct) > padron (sector del padrón -> sector). Sin evidencia: Sin clasificar. Ver src/lib/portal/sector/config.ts.",
+    "lista": [
+      { "id": "cisterna", "label": "Cisterna / combustibles", "alias": ["cisterna", "combustibles", "combustible", "cisternas"] },
+      { "id": "mineria", "label": "Minería", "alias": ["mina", "minera", "minero"] },
+      { "id": "construccion", "label": "Construcción", "alias": ["obra", "obras", "constructora"] },
+      { "id": "avicola", "label": "Avícola", "alias": ["pollos", "granja"] },
+      { "id": "agroindustria", "label": "Agroindustria", "alias": ["agro", "agricola", "agroindustrial"] },
+      { "id": "carga_general", "label": "Carga general", "alias": ["carga"] },
+      { "id": "pasajeros", "label": "Pasajeros", "alias": ["buses", "transporte de pasajeros"] },
+      { "id": "courier", "label": "Courier y distribución", "alias": ["courier", "distribucion", "reparto"] },
+      { "id": "residuos", "label": "Residuos y servicios", "alias": ["residuos", "basura", "limpieza", "servicios"] },
+      { "id": "otro", "label": "Otro", "alias": [] }
+    ],
+    "reglas": {
+      "sondeo": [
+        { "clave": "servicio", "opcion": "Pasajeros", "sector": "pasajeros" },
+        { "clave": "servicio", "opcion": "Carga", "sector": "carga_general" },
+        { "clave": "servicio", "opcion": "Construcción", "sector": "construccion" },
+        { "clave": "servicio", "opcion": "Mina", "sector": "mineria" }
+      ],
+      "razonSocial": [
+        { "sector": "cisterna", "palabras": ["cisterna", "combustible", "petrol", "petroper", "hidrocarburo", "grifo", "gas", "glp"] },
+        { "sector": "mineria", "palabras": ["miner", "mining", "minas"] },
+        { "sector": "construccion", "palabras": ["construc", "concret", "agregados", "edifica", "obras civiles"] },
+        { "sector": "avicola", "palabras": ["avicol", "avicult", "pollo"] },
+        { "sector": "agroindustria", "palabras": ["agro", "agric", "azucar"] },
+        { "sector": "residuos", "palabras": ["residuo", "ambiental", "reciclaj", "saneamiento", "limpieza publica"] },
+        { "sector": "courier", "palabras": ["courier", "encomienda", "distribu", "delivery", "reparto"] },
+        { "sector": "pasajeros", "palabras": ["turismo", "tours", "pasajero", "expreso", "transporte de personal", "bus", "buses"] },
+        { "sector": "carga_general", "palabras": ["carga", "cargo", "freight"] }
+      ],
+      "clases": [
+        { "sector": "pasajeros", "patrones": ["omnibus", "microbus", "minibus"], "minPct": 50, "minUnidades": 1 },
+        { "sector": "cisterna", "patrones": ["cisterna", "tanque"], "minPct": 30, "minUnidades": 1 },
+        { "sector": "construccion", "patrones": ["volquete", "mezclador", "hormigon"], "minPct": 30, "minUnidades": 1 },
+        { "sector": "residuos", "patrones": ["compactador", "recolector"], "minPct": 30, "minUnidades": 1 }
+      ],
+      "padron": { "pasajeros": "pasajeros" }
+    }
+  },
   "cartera": {
     "_comment": "Corrida U — Reparto de cartera (/portal/reparto) y alerta de clientes sin contacto (src/lib/portal/cartera/config.ts). capacidadPorDefecto: tope de empresas asignadas por vendedor si el supervisor no fijó otro (senior: 50, solo referencia). maxPorReparto: empresas por propuesta. maxPorOperacion: marcadas por operación en Prospectos y Match Venta. horasDeshacer: plazo para deshacer un reparto sin actividad. sinContacto: 7 días desde la asignación sin contacto, 30 sin actividad para las ya contactadas y 60 para sugerir liberarla (nunca se libera sola). excluirSunat: no se proponen empresas con estos estados o condiciones de SUNAT.",
     "capacidadPorDefecto": 20,

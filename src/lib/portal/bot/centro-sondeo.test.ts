@@ -171,7 +171,8 @@ describe("comandos del centro de compra", () => {
     await portal.addPlace({ companyId: ids[ZETA], tipo: "oficina", direccion: "Av. Uno 123", distrito: "San Isidro", origen: "escrito" });
     await portal.addContact({ companyId: ids[ZETA], nombre: "Carlos Rojas", cargo: "Jefe de mantenimiento", telefono: "987654321", papeles: ["usa"] });
     const centro = await say("centro zeta bus");
-    expect(centro).toContain("🏭 *TRANSPORTES ZETA BUS* — Centro de compra ubicado");
+    // corrida U: el comportamiento pedido cambia la etiqueta: el centro de compra va con su nombre delante y en color neutro
+    expect(centro).toContain("🏭 *TRANSPORTES ZETA BUS* — Centro de compra: ubicado");
     // el principal primero, con su Cómo llegar
     expect(centro.indexOf("⭐ Patio")).toBeLessThan(centro.indexOf("Oficina — Av. Uno 123"));
     expect(centro).toContain("*Carlos Rojas* — Jefe de mantenimiento · Usa las llantas · 987654321");

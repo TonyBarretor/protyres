@@ -4,10 +4,13 @@
  *
  * Parámetros: q, dep, sector, flota (rango), marca (repetible), nivel (A|B|C, repetible o con comas), tipo
  * (cliente|prospecto), orden (por defecto "atractivo", corrida G), p (página). Corrida L: dist (distrito, código INEI de 6
- * dígitos), solo si hay departamento y el distrito es de ese departamento (Lima y Callao cuentan como uno).
+ * dígitos), solo si hay departamento y el distrito es de ese departamento (Lima y Callao cuentan como uno). Corrida U:
+ * rubro (sector del cliente: un id de config/portal.json → sector.lista, o sin_clasificar); `sector` sigue siendo carga /
+ * pasajeros / mixto del padrón. Lee la lista de sectores de la config (sin Next ni store).
  */
 import { TIPOS_CLIENTE, type AvancePaso1, type CompanyOrder, type CompanySearch, type Nivel, type Sector, type TipoCliente } from "../store/types";
 import { lookupUbigeo, sameDepartamento } from "../sunat/ubigeo";
+import { esSectorFiltro } from "../sector/sector";
 
 export type SearchParamsLike = Record<string, string | string[] | undefined>;
 
@@ -70,6 +73,8 @@ export interface ProspectFilters {
   avance?: AvancePaso1;
   /** Corrida P: tipo de cliente, confirmado o sugerido (?tc=); sin valor, todos (Prospectos no filtra por defecto). */
   tipoCliente?: TipoCliente;
+  /** Corrida U: sector del cliente (rubro; ?rubro=<id de config> o sin_clasificar), confirmado o sugerido. */
+  sectorNegocio?: string;
 }
 
 const AVANCES_URL: AvancePaso1[] = ["sin_ubicar", "oficina_visitada", "centro_ubicado", "decisor_identificado"];
@@ -119,7 +124,9 @@ export function parseProspectFilters(sp: SearchParamsLike): ProspectFilters {
   const distrito = distritoDe(departamento, one(sp.dist));
   const av = one(sp.av);
   const tc = one(sp.tc);
+  const rubro = one(sp.rubro);
   return {
+    ...(esSectorFiltro(rubro) ? { sectorNegocio: rubro } : {}),
     ...(AVANCES_URL.includes(av as AvancePaso1) ? { avance: av as AvancePaso1 } : {}),
     ...((TIPOS_CLIENTE as readonly string[]).includes(tc) ? { tipoCliente: tc as TipoCliente } : {}),
     q: one(sp.q).slice(0, 100),
@@ -152,6 +159,7 @@ export function toCompanySearch(f: ProspectFilters, now?: Date): CompanySearch {
   if (f.tipo) s.esCliente = f.tipo === "cliente";
   // corrida P: el tipo de cliente lo agrega loadProspectos (necesita las reglas de config)
   if (f.avance) s.avance = [f.avance];
+  if (f.sectorNegocio) s.sectorNegocio = [f.sectorNegocio];
   if (now) s.now = now;
   return s;
 }
@@ -173,6 +181,7 @@ export function filtersQuery(f: ProspectFilters, patch: Partial<ProspectFilters>
   if (g.tipo) p.set("tipo", g.tipo);
   if (g.avance) p.set("av", g.avance);
   if (g.tipoCliente) p.set("tc", g.tipoCliente);
+  if (g.sectorNegocio) p.set("rubro", g.sectorNegocio);
   if (g.orden !== DEFAULT_ORDER) p.set("orden", g.orden);
   if (g.page > 1) p.set("p", String(g.page));
   const s = p.toString();
@@ -185,7 +194,7 @@ export function isShortcutActive(f: ProspectFilters, marcas: string[]): boolean 
 }
 
 export function hasActiveFilters(f: ProspectFilters): boolean {
-  return !!(f.q || f.departamento || f.distrito || f.sector || f.flota || f.marcas.length || f.nivel.length || f.tipo || f.avance || f.tipoCliente);
+  return !!(f.q || f.departamento || f.distrito || f.sector || f.flota || f.marcas.length || f.nivel.length || f.tipo || f.avance || f.tipoCliente || f.sectorNegocio);
 }
 
 export function pageCount(total: number, pageSize = PAGE_SIZE): number {

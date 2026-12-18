@@ -121,10 +121,11 @@ beforeAll(async () => {
 });
 
 describe("paso 1: lugares y centro de compra", () => {
-  it("sin lugares: Sin ubicar, el domicilio fiscal y el local anexo de SUNAT listos para agregar; no hay «dirección de operación»", async () => {
+  it("sin lugares: Centro de compra por ubicar, el domicilio fiscal y el local anexo de SUNAT listos para agregar; no hay «dirección de operación»", async () => {
     user = frank;
     const { t } = await ficha(A);
-    expect(t).toContain("Centro de compra y lugares Sin ubicar");
+    // corrida U: el comportamiento pedido cambia la etiqueta: en el bloque, el estado sin repetir "Centro de compra"; arriba, con su nombre
+    expect(t).toContain("Centro de compra y lugares Por ubicar");
     expect(t).toContain("Domicilio fiscal: Av. Fiscal 100, Ate, Lima");
     expect(t).toContain("Local anexo: Antigua Panamericana Sur Km 38, Lurín, Lima");
     expect(t).not.toContain("dirección de operación");
@@ -165,7 +166,8 @@ describe("paso 1: lugares y centro de compra", () => {
   it("centro principal primero, con su etiqueta; Cómo llegar va al punto exacto; la línea de dirección usa el centro", async () => {
     user = frank;
     const { html, t } = await ficha(A);
-    expect(t).toContain("Centro de compra y lugares Centro de compra ubicado");
+    // corrida U: el comportamiento pedido cambia la etiqueta: en el bloque, el estado sin repetir "Centro de compra"; arriba, con su nombre
+    expect(t).toContain("Centro de compra y lugares Ubicado");
     expect(t.indexOf("Patio · Base Lurín Centro de compra principal")).toBeGreaterThan(-1);
     expect(t.indexOf("Patio · Base Lurín")).toBeLessThan(t.indexOf("Oficina Av. Fiscal 100"));
     expect(html).toContain('href="https://www.google.com/maps/search/?api=1&amp;query=-12.2745,-76.8712"');
@@ -201,7 +203,8 @@ describe("paso 1: personas, papeles, decisor y avance", () => {
     await act(guardarPersonaAction, { companyId: A, nombre: "Carlos Llantero", cargo: "Jefe de mantenimiento", telefono: "987654321", lugarId: patio.id, papel: ["usa", "influye"] });
     await act(guardarPersonaAction, { companyId: A, nombre: "Lucía Logística", cargo: "Logística", telefono: "912345678", papel: ["compra", "paga"] });
     let { t } = await ficha(A);
-    expect(t).toContain("Centro de compra y lugares Centro de compra ubicado");
+    // corrida U: el comportamiento pedido cambia la etiqueta: en el bloque, el estado sin repetir "Centro de compra"; arriba, con su nombre
+    expect(t).toContain("Centro de compra y lugares Ubicado");
     expect(t).toContain("Carlos Llantero · Jefe de mantenimiento Influye Usa las llantas En: Patio · Base Lurín");
     expect(t).toContain("Lucía Logística · Logística Compra Paga");
     expect(t).toContain("Falta saber quién decide");
@@ -214,7 +217,8 @@ describe("paso 1: personas, papeles, decisor y avance", () => {
     expect(t).toContain("Carlos Llantero · Jefe de mantenimiento Decisor principal Decide Influye Usa las llantas");
     expect(t).toContain("Llamar a Carlos WhatsApp (decisor principal)");
     expect(r.html).toContain('href="https://wa.me/51987654321"');
-    expect(t).toContain("RUC 20700000001 · Carga · LIMA Decisor identificado");
+    // corrida U: el comportamiento pedido cambia la etiqueta: en el bloque, el estado sin repetir "Centro de compra"; arriba, con su nombre
+    expect(t).toContain("RUC 20700000001 · Carga · LIMA Centro de compra: decisor identificado");
   });
 });
 

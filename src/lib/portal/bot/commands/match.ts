@@ -18,6 +18,7 @@
  * Deja un paso pendiente (`match`) con el producto, lo ya mostrado y la empresa elegida; otro texto que no es respuesta
  * sigue su camino (un reporte es reporte). Las respuestas por voz se transcriben una vez (fetchVoice).
  */
+import { etapaDeEmpresa } from "../../companies/etapa";
 import { getStore } from "../../../store";
 import type { PriceStore } from "../../../store/types";
 import { fold } from "../../../tyre/brands";
@@ -307,7 +308,9 @@ async function offerActions(ctx: PortalContext, step: MatchStep, s: ShownCompany
   if (step.offset < step.total) buttons.push({ id: "más", title: "Más empresas" });
   const pct = s.pct !== null ? `${s.pct}% estimado · ` : "";
   const owner = mine ? "Tuya" : company.ownerUserId === null ? "Sin dueño" : s.estado;
-  const body = `*${company.razonSocial}* · RUC ${company.ruc}\n${pct}${owner} · para *${step.etiqueta}*\n¿Qué hago?`;
+  // corrida U: la etapa (la misma etiqueta que el portal); sin dueño ya lo dice "Sin dueño"
+  const etapa = company.ownerUserId !== null ? await etapaDeEmpresa(ctx.store, company, { now: ctx.now }).catch(() => null) : null;
+  const body = `*${company.razonSocial}* · RUC ${company.ruc}\n${pct}${owner}${etapa ? ` · ${etapa.label}` : ""} · para *${step.etiqueta}*\n¿Qué hago?`;
   const fallback = `${body}\nResponde ${buttons.map((b) => `*${b.id}*`).join(", ")}.`;
   await replyButtons(ctx, body, buttons.map((b) => ({ id: b.id, title: clip(b.title, BUTTON_TITLE_MAX) })), { fallback });
 }

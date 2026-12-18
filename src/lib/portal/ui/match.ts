@@ -145,17 +145,17 @@ export function departamentoSelectHidden(p: MatchParams): Record<string, string>
 }
 
 /** Corrida P: campos ocultos de un selector (tipo de cliente o avance): los filtros de la vista sin ese filtro ni la tanda. */
-export function filterSelectHidden(p: MatchParams, key: "tipo" | "avance"): Record<string, string> {
+export function filterSelectHidden(p: MatchParams, key: "tipo" | "avance" | "sectorNegocio"): Record<string, string> {
   const href = matchHref(p, { filters: { ...p.filters, [key]: undefined } });
   return Object.fromEntries([...new URLSearchParams(href.split("?")[1] ?? "")].filter(([k]) => k !== "n"));
 }
 
-/** Corrida P: opciones del selector de avance del paso 1 (la primera: todos). */
+/** Corrida P: opciones del selector de avance del paso 1 (la primera: todos). Corrida U: con el nombre "Centro de compra". */
 export const AVANCE_OPCIONES: { value: string; label: string }[] = [
-  { value: "", label: "Avance: todos" },
-  { value: "sin_ubicar", label: "Sin ubicar" },
+  { value: "", label: "Centro de compra: todos" },
+  { value: "sin_ubicar", label: "Por ubicar" },
   { value: "oficina_visitada", label: "Oficina visitada" },
-  { value: "centro_ubicado", label: "Centro de compra ubicado" },
+  { value: "centro_ubicado", label: "Ubicado" },
   { value: "decisor_identificado", label: "Decisor identificado" },
 ];
 

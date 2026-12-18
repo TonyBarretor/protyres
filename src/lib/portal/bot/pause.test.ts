@@ -416,9 +416,11 @@ describe("línea de avance: presente al completar un paso, ausente en consultas 
     const opp = (await portal.getOpenOpportunity(ids[RUC_ZETA]))!;
     await portal.updateOpportunity(opp.id, { proximaAccion: "Visita", proximaAccionAt: new Date("2026-12-15T15:00:00Z") });
     const estado = lastBody(await say("estado zeta bus y dime qué sigue"));
-    expect(estado.split("\n").slice(0, 9)).toEqual([
+    expect(estado.split("\n").slice(0, 10)).toEqual([
       "📋 *Estado con TRANSPORTES ZETA BUS*",
       "No usé: «y dime qué sigue».",
+      // corrida U: el comportamiento pedido cambia: `estado` dice arriba la etapa y el centro de compra (por eso 10 líneas)
+      "Etapa: *Agendada* · Centro de compra: por ubicar",
       "✅ 1. Asignada — hecho",
       "⏭️ 2. Contacto — omitido",
       "✅ 3. Cita — hecho",
@@ -428,6 +430,16 @@ describe("línea de avance: presente al completar un paso, ausente en consultas 
       "⬜ 7. Pedido a Patricia — pendiente",
     ]);
     expect(estado).toContain("Próxima acción: *Visita* — ");
+  });
+
+  // corrida U: la misma etapa que el portal en `empresa` y en `sin paso` (cada empresa con la suya)
+  it("Corrida U: `empresa` dice la etapa; `sin paso` lista cada empresa con su etapa", async () => {
+    const ficha = lastBody(await say("empresa zeta bus"));
+    expect(ficha).toContain("Etapa: *Agendada*");
+    await portal.upsertCompanies([{ ruc: "20999000098", razonSocial: "EXPRESO SIGMA S.A.C.", sector: "carga", departamento: "LIMA", unidades: 10, llantasPiso: 60 }]);
+    await say("asignarme expreso sigma");
+    const sinPaso = lastBody(await say("sin paso"));
+    expect(sinPaso).toContain("• EXPRESO SIGMA — Asignada · sin agendar");
   });
 });
 

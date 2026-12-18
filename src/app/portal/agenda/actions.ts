@@ -111,7 +111,7 @@ export async function posponerAction(raw: unknown): Promise<AgendaRespuesta> {
   const store = await getPortalStore();
   const ref = await taskRef(store, user, p.key, now);
   if (!ref) return fail("Esa tarea ya no está en tu Agenda.");
-  const r = await posponer(store, { ...ref, user, dueAt: when.dueAt, conHora: when.conHora, now, canal: "portal", calendar: calendar(store, user, now) });
+  const r = await posponer(store, { ...ref, user, dueAt: when.dueAt, conHora: when.conHora, nota: p.nota ?? null, now, canal: "portal", calendar: calendar(store, user, now) });
   await after(store);
   return { ok: r.ok, text: plain(r.text) };
 }
@@ -127,7 +127,7 @@ export async function reprogramarAction(raw: unknown): Promise<AgendaRespuesta> 
   const store = await getPortalStore();
   const ref = await taskRef(store, user, p.key, now);
   if (!ref) return fail("Esa visita ya no está en tu Agenda.");
-  const r = await reprogramarVisita(store, { ...ref, user, dueAt: when.dueAt, conHora: when.conHora, now, canal: "portal", calendar: calendar(store, user, now) });
+  const r = await reprogramarVisita(store, { ...ref, user, dueAt: when.dueAt, conHora: when.conHora, nota: p.nota ?? null, now, canal: "portal", calendar: calendar(store, user, now) });
   await after(store);
   return { ok: r.ok, text: plain(r.text) };
 }

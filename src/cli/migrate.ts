@@ -975,6 +975,19 @@ export const STATEMENTS = [
   )`,
   `create unique index if not exists push_subscriptions_endpoint_idx on push_subscriptions (endpoint)`,
   `create index if not exists push_subscriptions_user_idx on push_subscriptions (user_id)`,
+  // corrida U (4): sector del cliente (rubro). La columna `sector` ya existe (carga / pasajeros / mixto del padrón): esta es
+  // otra cosa. Sugerido (con su motivo) por `npm run portal:sector-sugerir`; confirmado por alguien en la ficha o el bot.
+  `alter table companies add column if not exists sector_sugerido text`,
+  `alter table companies add column if not exists sector_sugerido_motivo text`,
+  `alter table companies add column if not exists sector_confirmado text`,
+  `alter table companies add column if not exists sector_confirmado_by integer`,
+  `alter table companies add column if not exists sector_confirmado_at timestamptz`,
+  // Corrida U (avisos): diagnóstico de cada aviso. Respuesta del servicio de push por dispositivo, por qué no salió (o
+  // qué pasó con su respaldo por correo) y la confirmación del teléfono (mostrado / abierto, desde public/sw.js).
+  `alter table reminder_sends add column if not exists provider_status text`,
+  `alter table reminder_sends add column if not exists motivo text`,
+  `alter table reminder_sends add column if not exists mostrado_at timestamptz`,
+  `alter table reminder_sends add column if not exists abierto_at timestamptz`,
   // Corrida U: repartos de cartera confirmados (propuesta aprobada o "Asignar a…" en bloque): a quién, qué empresas y quién;
   // se pueden deshacer enteros dentro del plazo (cartera.horasDeshacer) si sus empresas no tuvieron actividad.
   `create table if not exists cartera_repartos (

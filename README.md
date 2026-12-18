@@ -168,10 +168,26 @@ npm run portal:limpiar-stock -- --aplicar --filas-stock 23 --filas-basura 3 --pr
   `wa:simulate`, `portal:simulate --db`, `portal:cerrar-sesiones --usuario`, `portal:clear-demo`, `portal:seed-demo`,
   `portal:seed-users`, `portal:import-mtc`, `portal:import-ruc`, `portal:import-sunat`, `portal:import-suppliers`,
   `portal:import-ventas`, `portal:import-contactos`, `portal:recalc-match`, `portal:recalc-score`,
-  `portal:recalc-sector` y `portal:limpiar-stock --aplicar`. Leer y las vistas previas (`--dry-run`, `--dry`, sin
+  `portal:recalc-sector`, `portal:sector-sugerir` (sin `--dry-run`) y `portal:limpiar-stock --aplicar`. Leer y las vistas previas (`--dry-run`, `--dry`, sin
   `--aplicar`) no lo necesitan.
 - Para ensayar un comando sin tocar ninguna base: `--base-temporal <carpeta>` (cualquier comando) usa un store JSON en
   esa carpeta y no usa `DATABASE_URL`, aunque esté en `.env`. Nunca hace falta vaciar variables de entorno.
+
+### Sector del cliente (`portal:sector-sugerir`, corrida U)
+
+El **sector** de una empresa es su rubro (Cisterna / combustibles, Minería, Construcción, Avícola, Agroindustria, Carga
+general, Pasajeros, Courier y distribución, Residuos y servicios, Otro; lista en `config/portal.json` → `sector`). No es
+"Carga o pasajeros" (el sector del padrón MTC). El **sugerido** sale de reglas de la misma config (respuesta del sondeo >
+palabras de la razón social > clase de vehículo del padrón > padrón de pasajeros) y se ve como "sugerido" con su motivo
+hasta que alguien lo **confirma** en la ficha (un toque) o por el bot (`sector ZBUSS minería`, escrito o por voz). Sin
+evidencia queda "Sin clasificar". Filtro "Sector" en Prospectos y Match Venta; columna "Sector" en la exportación del
+centro de compra.
+
+```
+npm run portal:sector-sugerir -- --dry-run                         recuento por sector (no escribe)
+npm run portal:sector-sugerir -- --dry-run --base-temporal <dir>    ensayo sobre <dir>/portal-store.json
+npm run portal:sector-sugerir -- --produccion                       guarda el sugerido (tras db:migrate)
+```
 
 ### Clientes con ventas que no están en el portal (`portal:import-ruc --desde-ventas`)
 
@@ -366,6 +382,29 @@ Variables (ver `.env.example`):
 
 Subir ventas (supervisor/admin): .xlsx de hasta 4 MB (Vercel corta los cuerpos de más de 4,5 MB); el mismo archivo no se
 carga dos veces. `.vercelignore` evita que `vercel deploy` suba el padrón y los datos de clientes de `data/`.
+
+### Glosario: etapa y centro de compra (corrida U)
+
+Cada empresa lleva dos etiquetas con nombre propio, en Prospectos, Match Venta, la ficha, el Pipeline y el bot (`estado`,
+`empresa`, `match`, `sin paso`). Se derivan de lo registrado (`src/lib/portal/companies/etapa.ts`, `centro/avance.ts`):
+no se guardan ni cambian ningún dato.
+
+**Etapa** (la principal, junto al nombre): dónde está la empresa en el proceso.
+
+| etapa | color | cuándo |
+|---|---|---|
+| Sin asignar | gris | no tiene dueño |
+| Asignada · sin agendar | ámbar | tiene dueño y ninguna llamada, WhatsApp, correo ni visita pendiente ni hecha |
+| Agendada | azul | tiene una acción pendiente (llamada, WhatsApp, correo, visita o tarea) o una cita programada |
+| Contactada | azul | ya se le llamó, escribió o visitó (aunque tenga otra acción pendiente) |
+| Visita realizada · Cotización enviada · Negociación | verde | lo registrado (visita, cotización) o la etapa de la oportunidad abierta, la más alta |
+| Cerrado ganado | verde | una orden de compra o la oportunidad más reciente ganada |
+| Cerrado perdido | gris | la oportunidad más reciente se cerró como perdida |
+
+**Centro de compra** (secundaria, color neutro, siempre con su nombre delante): *Centro de compra: por ubicar* →
+*oficina visitada* → *ubicado* → *decisor identificado*. "Por ubicar" no quiere decir que falte la dirección: falta saber
+dónde están las unidades y las llantas (la dirección fiscal muchas veces es solo la oficina). El filtro se llama "Centro de
+compra" en Prospectos y Match Venta (`?av=`, los ids `sin_ubicar`… no cambian).
 
 ### Pedido para Patricia, proveedores y contador de stock (corrida H)
 

@@ -50,6 +50,10 @@ import { direccionConCentro, esActividadDelCentro } from "@/lib/portal/ui/centro
 import { ownStockSource } from "@/lib/store/own-stock";
 import { loadCentroFicha } from "./centro-data";
 import { AvanceTag, LugaresBlock, TipoClienteBlock } from "./CentroBlock";
+import { EtapaTag } from "../../_components/EtapaTag";
+import { etapaDeEmpresa } from "@/lib/portal/companies/etapa";
+import { SectorBlock } from "./SectorBlock";
+import { sectorDe, sectorOpciones } from "@/lib/portal/sector/sector";
 import { PersonasBlock } from "./PersonasBlock";
 import type { PersonaDatos } from "./Fusionar";
 import { PAPELES_COMPRA } from "@/lib/portal/store/types";
@@ -145,7 +149,9 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
     })),
     { prices: ownStockSource() },
   );
-  const [[fleet, manualFleet, recentActivities, opp, users, part, sunat, sunatLocales, fleetModels, modelSugs], history, centro] = await Promise.all([base, historyP, centroP]);
+  // corrida U: la etapa de la empresa (Sin asignar, Asignada · sin agendar, Agendada…) junto al nombre
+  const etapaP = etapaDeEmpresa(store, company).catch(() => null);
+  const [[fleet, manualFleet, recentActivities, opp, users, part, sunat, sunatLocales, fleetModels, modelSugs], history, centro, etapa] = await Promise.all([base, historyP, centroP, etapaP]);
   const locales = sunatLocales.length ? localesUi(sunatLocales, company.departamento, { todos: todosLocales }) : null;
   const activities = recentActivities.filter((a) => centro.visible || !esActividadDelCentro(a)).slice(0, 30);
   const brands = groupByBrand(fleet);
@@ -175,11 +181,14 @@ export default async function EmpresaPage({ params, searchParams }: Props) {
         <div className="pt-page-head" style={{ marginTop: "0.2rem", marginBottom: 0 }}>
           <div>
             <h1>{company.razonSocial}</h1>
+            <EtapaTag etapa={etapa} />
             <div className="pt-muted pt-small pt-mono">
               RUC {company.ruc} · {sectorLabel(company.sector)} · {company.departamento ?? "—"} {company.esCliente && <span className="pt-tag pt-tag-client">cliente</span>} {manual && <ManualTag />}{" "}
               {centro.centro && <AvanceTag avance={centro.centro.avance} />}
             </div>
             <TipoClienteBlock companyId={company.id} tipo={centro.tipo} canEdit={centro.canTipo} />
+            {/* corrida U: sector del cliente (rubro), mismo permiso que el tipo de cliente */}
+            <SectorBlock companyId={company.id} sector={sectorDe(company)} opciones={sectorOpciones()} canEdit={centro.canTipo} />
           </div>
           <div className="pt-row">
             <TempChip t={company.temperatura} />

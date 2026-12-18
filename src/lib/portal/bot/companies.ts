@@ -2,6 +2,7 @@
  * Empresas en el bot: búsqueda (RUC exacto primero, luego razón social sin tildes ni S.A.C.), desambiguación con lista
  * numerada (paso pendiente choose_company) y la ficha que se responde por WhatsApp.
  */
+import { etapaDeEmpresa } from "../companies/etapa";
 import { loadPortalConfig } from "../config";
 import { fichaDireccionLines } from "./commands/direccion";
 import { portalBaseUrl } from "../auth/tokens";
@@ -418,6 +419,11 @@ export async function formatFicha(store: PortalStore, company: Company, opts: Fi
   const fuente = company.origen === "manual" ? "_(cargado a mano: no viene del MTC)_" : "_(dato MTC)_";
   lines.push(`Unidades: *${fmtInt(company.unidades)}* · Llantas en piso: *${fmtInt(company.llantasPiso)}* ${fuente}`);
   lines.push(`Dueño: ${owner ? owner.nombre : "sin asignar"}`);
+  // corrida U: la etapa (la misma etiqueta que el portal); sin dueño ya lo dice la línea de arriba
+  if (company.ownerUserId !== null) {
+    const etapa = await etapaDeEmpresa(store, company, { now: opts.now }).catch(() => null);
+    if (etapa) lines.push(`Etapa: *${etapa.label}*`);
+  }
   // corrida L: dirección (la de operación manda; si no, el domicilio fiscal de SUNAT) y el aviso de SUNAT
   lines.push(...fichaDireccionLines(company, sunatBrief(await store.getSunat(company.ruc)), loadPortalConfig().sunat));
   if (opts.full) {

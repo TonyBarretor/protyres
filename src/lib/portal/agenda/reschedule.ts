@@ -73,8 +73,8 @@ async function guard(store: PortalStore, b: Base, now: Date): Promise<{ ok: true
 }
 
 /** La nueva cita (copia de la anterior a otra hora) y su visita de Match Venta si la tenía. */
-async function moveAppointment(store: PortalStore, old: Appointment, startsAt: Date): Promise<Appointment> {
-  const nueva = await store.addAppointment({ companyId: old.companyId, opportunityId: old.opportunityId, userId: old.userId, startsAt, lugar: old.lugar, conTecnico: old.conTecnico, notas: old.notas, estado: "programada" });
+async function moveAppointment(store: PortalStore, old: Appointment, startsAt: Date, notas?: string | null): Promise<Appointment> {
+  const nueva = await store.addAppointment({ companyId: old.companyId, opportunityId: old.opportunityId, userId: old.userId, startsAt, lugar: old.lugar, conTecnico: old.conTecnico, notas: notas ?? old.notas, estado: "programada" });
   const [mv] = await store.listMatchVisits({ appointmentIds: [old.id] });
   if (mv) await store.addMatchVisit({ appointmentId: nueva.id, companyId: mv.companyId, userId: mv.userId, productCode: mv.productCode, motivo: mv.motivo });
   return nueva;
@@ -95,13 +95,13 @@ async function calendarLines(b: Base, store: PortalStore, change: Omit<CalendarC
  * Cierra la tarea `old` con `estado` y crea la nueva pendiente en `dueAt` (misma empresa, tipo, nota, contacto, origen).
  * La nueva hereda el intento (no es un intento nuevo: es el mismo contacto en otra fecha).
  */
-async function replaceWith(store: PortalStore, old: NextAction, patch: Partial<NextAction>, dueAt: Date, conHora: boolean, appointmentId: number | null, user: AgendaUser, now: Date): Promise<{ closed: NextAction; created: NextAction }> {
+async function replaceWith(store: PortalStore, old: NextAction, patch: Partial<NextAction>, dueAt: Date, conHora: boolean, appointmentId: number | null, user: AgendaUser, now: Date, nota?: string | null): Promise<{ closed: NextAction; created: NextAction }> {
   const closed = (await store.updateNextAction(old.id, { ...patch, doneAt: now, doneBy: user.id }, { onlyIfEstado: "pendiente" })) ?? old;
   const { action } = await store.createNextAction(
-    { companyId: old.companyId, opportunityId: old.opportunityId, contactId: old.contactId, userId: old.userId, tipo: old.tipo, esPaso: old.esPaso, dueAt, conHora, nota: old.nota, origen: old.origen, origenRef: old.origenRef, appointmentId, intento: old.intento, createdBy: user.id, at: now },
+    { companyId: old.companyId, opportunityId: old.opportunityId, contactId: old.contactId, userId: old.userId, tipo: old.tipo, esPaso: old.esPaso, dueAt, conHora, nota: nota ?? old.nota, origen: old.origen, origenRef: old.origenRef, appointmentId, intento: old.intento, createdBy: user.id, at: now },
     { replacePending: true },
   );
-  alCambiarTareas(store, [closed.id, action?.id]); // corrida S: correo programado (cancela el de la vieja, programa el de la nueva)
+  alCambiarTareas(store, [closed.id, action?.id], { now }); // corrida S (U: aviso previo con el reloj de quien reprograma): correo programado (cancela el de la vieja, programa el de la nueva)
   return { closed, created: action! };
 }
 
@@ -129,7 +129,7 @@ export async function noFui(store: PortalStore, input: Base & { motivo: string |
     await setMirror(store, created);
   } else {
     closed = (await store.updateNextAction(action.id, { estado: "no_realizada", resultado: "no_fui", motivo, doneAt: now, doneBy: input.user.id }, { onlyIfEstado: "pendiente" })) ?? action;
-    alCambiarTareas(store, [closed.id]);
+    alCambiarTareas(store, [closed.id], { now });
   }
   const activity =
     action.companyId !== null
@@ -149,8 +149,8 @@ export async function noFui(store: PortalStore, input: Base & { motivo: string |
   return { ok: true, anterior: closed, action: created, appointment: nueva, previousAppointment: old, activity, calendarLines: cal, text };
 }
 
-/** "Reprogramar" la visita: solo la nueva fecha y hora. */
-export async function reprogramarVisita(store: PortalStore, input: Base & { dueAt: Date; conHora?: boolean }): Promise<RescheduleResult> {
+/** "Reprogramar" la visita: la nueva fecha y hora (corrida U: y, si se cambió en el formulario, la nota). */
+export async function reprogramarVisita(store: PortalStore, input: Base & { dueAt: Date; conHora?: boolean; nota?: string | null }): Promise<RescheduleResult> {
   const now = input.now ?? new Date();
   const g = await guard(store, input, now);
   if (!g.ok) return g;
@@ -161,9 +161,9 @@ export async function reprogramarVisita(store: PortalStore, input: Base & { dueA
   let nueva: Appointment | null = null;
   if (old) {
     await store.updateAppointment(old.id, { estado: "reprogramada" });
-    nueva = await moveAppointment(store, old, input.dueAt);
+    nueva = await moveAppointment(store, old, input.dueAt, input.nota?.trim() || null);
   }
-  const { closed, created } = await replaceWith(store, action, { estado: "reprogramada", resultado: "reprogramada" }, input.dueAt, nueva ? true : (input.conHora ?? false), nueva?.id ?? null, input.user, now);
+  const { closed, created } = await replaceWith(store, action, { estado: "reprogramada", resultado: "reprogramada" }, input.dueAt, nueva ? true : (input.conHora ?? false), nueva?.id ?? null, input.user, now, input.nota?.trim() || null);
   await setMirror(store, created);
   const activity =
     action.companyId !== null
@@ -187,15 +187,16 @@ export async function reprogramarVisita(store: PortalStore, input: Base & { dueA
  * Posponer cualquier tarea (mañana / próxima semana / otra fecha): la misma tarea con otra fecha (sin historial nuevo:
  * no se hizo nada todavía). Una visita con cita se reprograma (la cita es historial).
  */
-export async function posponer(store: PortalStore, input: Base & { dueAt: Date; conHora?: boolean }): Promise<RescheduleResult> {
+export async function posponer(store: PortalStore, input: Base & { dueAt: Date; conHora?: boolean; nota?: string | null }): Promise<RescheduleResult> {
   const now = input.now ?? new Date();
   const g = await guard(store, input, now);
   if (!g.ok) return g;
   const action = g.action;
   if (action.tipo === "visita" && action.appointmentId) return reprogramarVisita(store, { ...input, actionId: action.id, appointmentId: undefined, derived: undefined });
   if (Number.isNaN(input.dueAt.getTime())) return { ok: false, reason: "fecha_invalida", text: "Fecha no válida." };
-  const moved = (await store.updateNextAction(action.id, { dueAt: input.dueAt, conHora: input.conHora ?? false }, { onlyIfEstado: "pendiente" })) ?? action;
-  alCambiarTareas(store, [moved.id]); // corrida S: mueve (PATCH) o cancela su correo programado
+  const nota = input.nota?.trim() || null; // corrida U: la nota editada en el formulario de "Otra fecha"
+  const moved = (await store.updateNextAction(action.id, { dueAt: input.dueAt, conHora: input.conHora ?? false, ...(nota ? { nota } : {}) }, { onlyIfEstado: "pendiente" })) ?? action;
+  alCambiarTareas(store, [moved.id], { now }); // corrida S (U: rearma el aviso previo y el posterior): mueve (PATCH) o cancela su correo programado
   await setMirror(store, moved);
   // corrida S: mueve (mismo UID, SEQUENCE mayor) o cancela la invitación por correo de una llamada o tarea con hora
   if (moved.tipo !== "visita") await calendarioTrasCambio(store, [moved.userId], now);

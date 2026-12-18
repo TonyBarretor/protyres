@@ -283,6 +283,12 @@ body:has(.pt-shell) {
 .pt-tag-demo { background: var(--accent); color: var(--ink); }
 .pt-tag-client { background: #ecfdf3; color: var(--ok); }
 .pt-tag-prospect { background: #f4f5f7; color: var(--muted); }
+/* Corrida U: etapa de la empresa (la etiqueta principal; nunca rojo) */
+.pt-etapa { display: inline-block; font-size: 0.72rem; font-weight: 700; padding: 0.08rem 0.45rem; border-radius: 6px; border: 1px solid transparent; white-space: nowrap; vertical-align: middle; }
+.pt-etapa-gris { background: #f0f1f4; color: #4a505a; border-color: var(--line); }
+.pt-etapa-ambar { background: var(--warm-bg); color: var(--warm); border-color: #f5df9a; }
+.pt-etapa-azul { background: var(--cold-bg); color: var(--cold); border-color: #c4d7fb; }
+.pt-etapa-verde { background: #ecfdf3; color: var(--ok); border-color: #abefc6; }
 
 /* ── Prospectos ── */
 .pt-page-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }

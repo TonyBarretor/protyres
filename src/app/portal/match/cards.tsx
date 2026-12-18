@@ -17,6 +17,7 @@ import { assignMatch } from "./actions";
 import { CopyButton } from "./client";
 import { AgendarBoton } from "../_components/Agendar";
 import { CentroTags } from "./tags";
+import { EtapaTag } from "../_components/EtapaTag";
 
 type Viewer = Pick<PortalUser, "id" | "rol" | "activo" | "nombre">;
 type ProductRef = Pick<MatchProductCard, "code" | "nombre" | "medida" | "disponible" | "etiqueta">;
@@ -32,6 +33,12 @@ export function EstadoTag({ estado, owner }: { estado: string; owner?: string | 
       {owner ? ` · de ${owner}` : ""}
     </span>
   );
+}
+
+/** Corrida U: la etapa de la empresa junto a su estado ("Sin dueño" ya dice "Sin asignar": no se repite). */
+function CardEtapa({ c }: { c: Pick<MatchCard, "etapa" | "estado"> }) {
+  if (!c.etapa || (c.etapa.id === "sin_asignar" && c.estado === "Sin dueño")) return null;
+  return <EtapaTag etapa={c.etapa} />;
 }
 
 /**
@@ -276,6 +283,7 @@ export function CompanyMatchCard({
       {anchor && <span id={anchor} className="mv-anchor" />}
       <div className="mv-card-top">
         <EstadoTag estado={c.estado} owner={c.estado === "Prospecto" ? owner : null} />
+        <CardEtapa c={c} />
         {c.excluida && <span className="pt-tag pt-tag-mtc">{c.excluida === "estado" ? "Estado" : "Leasing"}</span>}
         <SunatAvisoTag aviso={c.sunatAviso} />
         <CentroTags avance={c.avance} tipo={c.tipoInfo} />
@@ -344,6 +352,7 @@ export function CompanyGroupCard({
       {anchor && <span id={anchor} className="mv-anchor" />}
       <div className="mv-card-top">
         <EstadoTag estado={c.estado} owner={c.estado === "Prospecto" ? owner : null} />
+        <CardEtapa c={c} />
         {c.excluida && <span className="pt-tag pt-tag-mtc">{c.excluida === "estado" ? "Estado" : "Leasing"}</span>}
         <SunatAvisoTag aviso={c.sunatAviso} />
         <CentroTags avance={c.avance} tipo={c.tipoInfo} />

@@ -33,7 +33,7 @@ import {
 import type { SaleClientDoc, SaleDetail, SaleDocType, SaleLineType, SalesClientRow, SalesClientSort, SalesListClientRow, SalesListFilter, SalesListSummary, SalesQuery, SalesUpload, SalesUploadInput, ServiceType } from "./types";
 import type { DataLoad, DataLoadCanal, DataLoadInput, PortalDataCounts } from "./types";
 import type { CarteraReparto, CarteraRepartoInput } from "./types";
-import type { CalendarFeed, PushSubscriptionInput, PushSubscriptionRow, ReminderCanal, ReminderEstado, ReminderLinkUse, ReminderSend, ReminderSendFilter, ReminderSendInput } from "./types";
+import type { CalendarFeed, PushSubscriptionInput, PushSubscriptionRow, ReminderCanal, ReminderEstado, ReminderLinkUse, ReminderSend, ReminderSendFilter, ReminderSendInput, ReminderSendPatch } from "./types";
 import type { DistritoCount, PortalRuc, SunatAlertMatch, SunatBrief, SunatLocal, SunatLocalInput, SunatPiezasRecord, SunatRecord, SunatRecordInput } from "./types";
 import { distritoCounts } from "./shared";
 import { JUEGOS_SONDEO, NEXT_ACTION_PASOS, PAPELES_COMPRA } from "./types";
@@ -44,7 +44,7 @@ import { fold } from "../../tyre/brands";
 import type { FleetModelVehicle, ModelStatsData, ModelSuggestion, ModeloMedida, ModeloMedidaInput, ModeloOrigen, VehicleModel, VehicleModelInput } from "./types";
 import { canonicalTyre, cleanModelo, marcaKey as vMarcaKey, modeloKey as vModeloKey, placaKey as vPlacaKey } from "../vehiculo/keys";
 import { altList, modelSuggestionList } from "../vehiculo/store-helpers";
-import type { TipoClienteReglas } from "./types";
+import type { SectorSugeridoInput, TipoClienteReglas } from "./types";
 import type { BestCompaniesQuery, BestCompany, Nivel, RankingValidation, RankingValidationInput, ScoreDetail, ScoreInput, ScoreInputQuery, ScoreRun, ScoreRunInput, ScoreUpdate, ValidationAnswer } from "./types";
 import type {
   MatchCompanyInput,
@@ -234,6 +234,10 @@ const toReminderSend = (r: postgres.Row): ReminderSend => ({
   programadoPara: date(r.programado_para),
   error: str(r.error),
   createdAt: date(r.created_at)!,
+  providerStatus: str(r.provider_status),
+  motivo: str(r.motivo),
+  mostradoAt: date(r.mostrado_at),
+  abiertoAt: date(r.abierto_at),
 });
 const toReparto = (r: postgres.Row): CarteraReparto => ({
   id: Number(r.id),
@@ -316,6 +320,11 @@ function toCompany(r: Row): Company {
     tipoCliente: (r.tipo_cliente as TipoCliente | null) ?? null,
     tipoClienteBy: num(r.tipo_cliente_by),
     tipoClienteAt: date(r.tipo_cliente_at),
+    sectorSugerido: str(r.sector_sugerido),
+    sectorSugeridoMotivo: str(r.sector_sugerido_motivo),
+    sectorConfirmado: str(r.sector_confirmado),
+    sectorConfirmadoBy: num(r.sector_confirmado_by),
+    sectorConfirmadoAt: date(r.sector_confirmado_at),
     createdAt: date(r.created_at)!,
     updatedAt: date(r.updated_at)!,
   };
@@ -1239,6 +1248,28 @@ export class PgPortalStore implements PortalStore {
     return r ? toCompany(r) : null;
   }
 
+  async setSectorConfirmado(companyId: number, sector: string | null, userId: number | null, at: Date = new Date()): Promise<Company | null> {
+    const [r] = await this.sql`
+      update companies set sector_confirmado = ${sector}, sector_confirmado_by = ${sector ? userId : null}, sector_confirmado_at = ${sector ? at : null}, updated_at = now()
+      where id = ${companyId} returning *`;
+    return r ? toCompany(r) : null;
+  }
+
+  /** Por lotes con unnest; solo las que cambian (is distinct from). Toca updated_at para que matchVersion vea el cambio. */
+  async setSectoresSugeridos(rows: SectorSugeridoInput[]): Promise<number> {
+    const sql = this.sql;
+    let n = 0;
+    for (let i = 0; i < rows.length; i += SCORE_BATCH) {
+      const b = rows.slice(i, i + SCORE_BATCH);
+      const r = await sql`
+        update companies c set sector_sugerido = nullif(u.s, ''), sector_sugerido_motivo = nullif(u.m, ''), updated_at = now()
+        from unnest(${sql.array(b.map((x) => x.companyId))}::int[], ${sql.array(b.map((x) => x.sector ?? ""))}::text[], ${sql.array(b.map((x) => x.motivo ?? ""))}::text[]) as u(id, s, m)
+        where c.id = u.id and (c.sector_sugerido is distinct from nullif(u.s, '') or c.sector_sugerido_motivo is distinct from nullif(u.m, ''))`;
+      n += r.count;
+    }
+    return n;
+  }
+
   async searchCompanies(opts: CompanySearch = {}): Promise<CompanySearchResult> {
     const sql = this.sql;
     const since = opts.since !== undefined ? toIsoDate(opts.since) : defaultSince(opts.now);
@@ -1272,6 +1303,8 @@ export class PgPortalStore implements PortalStore {
     if (opts.avance?.length) conds.push(sql`${avanceSql(sql)} in ${sql(opts.avance)}`);
     const tipo = opts.tipoCliente;
     if (tipo) conds.push(sql`${tipoClienteSql(sql, tipo.reglas)} in ${sql(tipo.tipos.length ? tipo.tipos : [""])}`);
+    // corrida U: sector del cliente efectivo (misma regla que el store JSON y sector/sector.ts sectorIdDe)
+    if (opts.sectorNegocio?.length) conds.push(sql`coalesce(c.sector_confirmado, c.sector_sugerido, 'sin_clasificar') in ${sql(opts.sectorNegocio)}`);
     const tvJoin = tipo ? sql`left join ${tipoVentasSql(sql)} tv on tv.ruc = c.ruc` : sql``;
     // atractivo: sin puntaje al final (-1 < 0..100)
     const orderCol = opts.orderBy === "atractivo" ? sql`coalesce(c.score, -1)` : opts.orderBy === "llantas" ? sql`c.llantas_piso` : opts.orderBy === "participacion" ? sql`coalesce(p.cantidad, 0)` : sql`c.unidades`;
@@ -2478,7 +2511,9 @@ export class PgPortalStore implements PortalStore {
     const sql = this.sql;
     const conds: Fragment[] = [];
     if (filter.ownerId !== undefined) conds.push(sql`owner_user_id = ${filter.ownerId}`);
+    if (filter.companyIds && !filter.companyIds.length) return [];
     if (filter.companyId !== undefined) conds.push(sql`company_id = ${filter.companyId}`);
+    if (filter.companyIds) conds.push(sql`company_id = any(${sql.array(filter.companyIds)}::int[])`);
     if (filter.etapas?.length) conds.push(sql`etapa in ${sql(filter.etapas)}`);
     if (filter.open === true) conds.push(sql`closed_at is null`);
     if (filter.open === false) conds.push(sql`closed_at is not null`);
@@ -2741,21 +2776,38 @@ export class PgPortalStore implements PortalStore {
 
   async claimReminderSend(input: ReminderSendInput): Promise<ReminderSend | null> {
     const [r] = await this.sql`
-      insert into reminder_sends (user_id, tipo, canal, dedupe_key, dia, task_keys, action_id, asunto, estado, provider_id, programado_para, error, created_at)
+      insert into reminder_sends (user_id, tipo, canal, dedupe_key, dia, task_keys, action_id, asunto, estado, provider_id, programado_para, error, motivo, created_at)
       values (${input.userId}, ${input.tipo}, ${input.canal}, ${input.dedupeKey}, ${input.dia}, ${input.taskKeys ?? []}::text[], ${input.actionId ?? null}, ${input.asunto ?? null},
-        ${input.estado}, ${input.providerId ?? null}, ${input.programadoPara ?? null}, ${input.error ?? null}, ${input.at ?? new Date()})
+        ${input.estado}, ${input.providerId ?? null}, ${input.programadoPara ?? null}, ${input.error ?? null}, ${input.motivo ?? null}, ${input.at ?? new Date()})
       on conflict (dedupe_key) do nothing
       returning *`;
     return r ? toReminderSend(r) : null;
   }
 
-  async updateReminderSend(id: number, patch: { estado?: ReminderEstado; providerId?: string | null; error?: string | null; programadoPara?: Date | null }): Promise<ReminderSend | null> {
+  async updateReminderSend(id: number, patch: ReminderSendPatch): Promise<ReminderSend | null> {
     const [r] = await this.sql`
       update reminder_sends set
         estado = coalesce(${patch.estado ?? null}, estado),
         provider_id = case when ${patch.providerId !== undefined} then ${patch.providerId ?? null} else provider_id end,
         error = case when ${patch.error !== undefined} then ${patch.error ?? null} else error end,
-        programado_para = case when ${patch.programadoPara !== undefined} then ${patch.programadoPara ?? null}::timestamptz else programado_para end
+        programado_para = case when ${patch.programadoPara !== undefined} then ${patch.programadoPara ?? null}::timestamptz else programado_para end,
+        provider_status = case when ${patch.providerStatus !== undefined} then ${patch.providerStatus ?? null} else provider_status end,
+        motivo = case when ${patch.motivo !== undefined} then ${patch.motivo ?? null} else motivo end
+      where id = ${id}
+      returning *`;
+    return r ? toReminderSend(r) : null;
+  }
+
+  async getReminderSend(id: number): Promise<ReminderSend | null> {
+    const [r] = await this.sql`select * from reminder_sends where id = ${id}`;
+    return r ? toReminderSend(r) : null;
+  }
+
+  async markReminderSendEvento(id: number, evento: "mostrado" | "abierto", at: Date): Promise<ReminderSend | null> {
+    const [r] = await this.sql`
+      update reminder_sends set
+        mostrado_at = coalesce(mostrado_at, ${at}),
+        abierto_at = case when ${evento === "abierto"} then coalesce(abierto_at, ${at}) else abierto_at end
       where id = ${id}
       returning *`;
     return r ? toReminderSend(r) : null;
@@ -3156,7 +3208,7 @@ export class PgPortalStore implements PortalStore {
     // corrida P: el tipo confirmado sin nombrar la columna (to_jsonb): en una base sin la migración nueva sale null
     const companies = await sql`
       select c.id, c.ruc, c.razon_social, c.sector, c.departamento, c.provincia, c.distrito, c.unidades, c.owner_user_id, c.es_cliente, cc.estado as credito,
-        to_jsonb(c) ->> 'tipo_cliente' as tipo_cliente
+        to_jsonb(c) ->> 'tipo_cliente' as tipo_cliente, to_jsonb(c) ->> 'sector_sugerido' as sector_sugerido, to_jsonb(c) ->> 'sector_confirmado' as sector_confirmado
       from companies c left join company_credit cc on cc.company_id = c.id ${onlyC} order by c.id`;
     const medidas = await sql`
       select f.company_id, ${medidaEf(sql)} as medida, f.ejes, count(*)::int as n, coalesce(sum(f.llantas), 0)::int as llantas,
@@ -3199,6 +3251,8 @@ export class PgPortalStore implements PortalStore {
       medidas: med.get(Number(c.id)) ?? {},
       clases: cls.get(Number(c.id)) ?? {},
       tipoCliente: (str(c.tipo_cliente) as TipoCliente | null) ?? null,
+      sectorSugerido: str(c.sector_sugerido),
+      sectorConfirmado: str(c.sector_confirmado),
     }));
   }
 
@@ -3355,7 +3409,7 @@ export class PgPortalStore implements PortalStore {
       select r.id, r.run_id, r.product_code, r.medida, r.company_id, r.ruc, r.razon_social, r.tipo, r.pct, r.llantas_medida, r.unidades_medida,
         r.podria_llevar, r.ya_compro, r.excluida, ${withDetail ? sql`r.detalle,` : sql``}
         c.owner_user_id, c.es_cliente, c.sector, c.departamento, c.provincia, c.distrito, c.direccion, c.unidades, cc.estado as credito, a.last as last_activity_at,
-        c.centro_lat, c.centro_lng, c.tipo_cliente,
+        c.centro_lat, c.centro_lng, c.tipo_cliente, c.sector_sugerido, c.sector_sugerido_motivo, c.sector_confirmado,
         ${sunatCols(sql)}
       from match_results r
       left join companies c on c.id = r.company_id
@@ -3391,6 +3445,9 @@ export class PgPortalStore implements PortalStore {
       centroLat: num(r.centro_lat),
       centroLng: num(r.centro_lng),
       tipoCliente: (str(r.tipo_cliente) as TipoCliente | null) ?? null,
+      sectorSugerido: str(r.sector_sugerido),
+      sectorSugeridoMotivo: str(r.sector_sugerido_motivo),
+      sectorConfirmado: str(r.sector_confirmado),
       sunat: toSunatBrief(r),
     }));
   }

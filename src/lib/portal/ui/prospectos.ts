@@ -5,8 +5,10 @@
  * Corrida P: filtros por avance del paso 1 y tipo de cliente (en la misma consulta de la página) y, para las empresas de
  * la página, una segunda ronda en paralelo: su avance (centroResumen), lo que confirmó su sondeo (medidas: CONFIRMADO) y
  * las ventas para el tipo sugerido (salesByClient). Nada por fila.
+ * Corrida U: en esa segunda ronda, también la etapa de cada empresa (companies/etapa.ts, en lote).
  */
 import { avancesPorEmpresa, type AvanceInfo } from "../centro/avance";
+import { etapasPorEmpresa, type Etapa } from "../companies/etapa";
 import type { TipoClienteInfo } from "../centro/tipo-cliente";
 import { sondeoParaMatch } from "../match/sondeo";
 import { loadTipoContext, tipoDe, tipoFiltro } from "../match/tipo";
@@ -27,6 +29,8 @@ export interface ProspectosData {
   tipos: Map<number, TipoClienteInfo>;
   /** Corrida P: lo que confirmó el sondeo (medidas, llantas al año) de las empresas de la página que lo tienen. */
   confirmado: Map<number, MatchSondeoInput>;
+  /** Corrida U: etapa de cada empresa de la página (Sin asignar, Asignada · sin agendar, Agendada…). */
+  etapa: Map<number, Etapa>;
 }
 
 /** Corrida R: `marcas: false` no lee la lista de marcas (la página la pinta aparte, en un Suspense): `marcas` queda []. */
@@ -37,13 +41,14 @@ export function loadProspectos(store: PortalStore, filters: ProspectFilters, opt
   const ctxP = loadTipoContext(store);
   const work = Promise.all([store.searchCompanies(search), opts.marcas === false ? Promise.resolve([] as MarcaCount[]) : store.listMarcas(), store.listDepartamentos(), store.listUsers(), distritos]).then(async ([result, marcas, departamentos, users, distritos]) => {
     const ids = result.rows.map((r) => r.id);
-    const [resumen, confirmado, ctx] = await Promise.all([
+    const [resumen, confirmado, ctx, etapa] = await Promise.all([
       ids.length ? store.centroResumen(ids).catch(() => []) : Promise.resolve([]),
       ids.length ? sondeoParaMatch(store, ids).catch(() => new Map<number, MatchSondeoInput>()) : Promise.resolve(new Map<number, MatchSondeoInput>()),
       ctxP,
+      etapasPorEmpresa(store, result.rows, { now: opts.now }).catch(() => new Map<number, Etapa>()),
     ]);
     const tipos = new Map(result.rows.map((r) => [r.id, tipoDe(ctx, r)]));
-    return { result, marcas, departamentos, users, distritos, avance: avancesPorEmpresa(ids, resumen), tipos, confirmado };
+    return { result, marcas, departamentos, users, distritos, avance: avancesPorEmpresa(ids, resumen), tipos, confirmado, etapa };
   });
   return withDeadline(work, opts.deadlineMs ?? PAGE_DEADLINE_MS, "Prospectos");
 }

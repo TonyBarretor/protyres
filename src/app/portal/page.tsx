@@ -9,6 +9,8 @@
  * Corrida P: filtros por avance del paso 1 (?av=) y tipo de cliente (?tc=, confirmado o sugerido); en cada empresa su
  * avance (Flota y Sin clasificar), su tipo si es otro (con "sugerido") y, si el sondeo confirmó sus medidas, CONFIRMADO con
  * esas medidas en lugar de las inferidas. Solo etiquetas: ningún dato de personas.
+ * Corrida U: la etapa de cada empresa (Sin asignar, Asignada · sin agendar, Agendada…) junto al nombre; el centro de compra
+ * queda como etiqueta secundaria ("Centro de compra: por ubicar") y el filtro se llama "Centro de compra".
  * Corrida M: sigue en /portal (enlaces con filtros intactos), segunda en el menú; al entrar se cae en la Agenda. Cada
  * empresa que se puede trabajar lleva "Agendar" (la hoja inferior).
  * Corrida U: supervisor y administrador marcan varias (casilla en cada fila) y, con la barra fija, van a "Asignar a… /
@@ -46,8 +48,10 @@ import { DIRECCION_LEGEND, DireccionLine, SunatAvisoTag } from "./_components/Di
 import { CentroTags } from "./match/tags";
 import { AgendarBoton } from "./_components/Agendar";
 import { canSeeAll } from "@/lib/portal/auth/permissions";
-import { AVANCE_LABEL, AVANCES } from "@/lib/portal/centro/avance";
+import { AVANCES, avanceOpcion } from "@/lib/portal/centro/avance";
+import { EtapaTag } from "./_components/EtapaTag";
 import { TIPO_CLIENTE_LABEL } from "@/lib/portal/centro/tipo-cliente";
+import { sectorDe, sectorOpciones, SIN_CLASIFICAR } from "@/lib/portal/sector/sector";
 import { TIPOS_CLIENTE, type MatchSondeoInput } from "@/lib/portal/store/types";
 import { BloqueBar } from "./reparto/client";
 import { BLOQUE_PATH } from "@/lib/portal/cartera/ui";
@@ -94,6 +98,18 @@ function MedidasConfirmadas({ s }: { s: MatchSondeoInput }) {
 }
 
 /** Corrida L: la dirección de la fila (operación > fiscal) con Cómo llegar y copiar. */
+/** Corrida U: el sector del cliente de la fila (nada si está sin clasificar); "sugerido" si nadie lo confirmó. */
+function RowRubro({ row }: { row: CompanyRow }) {
+  const s = sectorDe(row);
+  if (s.id === SIN_CLASIFICAR) return null;
+  return (
+    <div className="pt-small pt-pros-rubro">
+      {s.label}
+      {s.sugerido && <span className="pt-muted"> (sugerido)</span>}
+    </div>
+  );
+}
+
 function RowDireccion({ row }: { row: CompanyRow }) {
   const d = direccionUi(row, row.sunat, loadPortalConfig().sunat);
   return <DireccionLine d={d} lugar={ubicacionTexto(ubicacionEfectiva(row, row.sunat)) || undefined} localesHref={`/portal/empresas/${row.id}#direccion`} />;
@@ -158,7 +174,7 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
       </div>
     );
   }
-  const { result, departamentos, users, distritos, avance, tipos, confirmado } = data;
+  const { result, departamentos, users, distritos, avance, tipos, confirmado, etapa } = data;
   const conf = (r: CompanyRow) => {
     const c = confirmado.get(r.id);
     return c && c.medidas.length ? c : null;
@@ -220,8 +236,9 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
               </select>
             </label>
           )}
+          {/* corrida U: "Sector" es ahora el del cliente (rubro); el de siempre (carga / pasajeros / mixto) se llama así */}
           <label className="pt-field">
-            Sector
+            Carga o pasajeros
             <select name="sector" defaultValue={filters.sector ?? ""}>
               <option value="">Todos</option>
               {SECTORS.map((s) => (
@@ -251,12 +268,23 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
             </select>
           </label>
           <label className="pt-field">
-            Avance del paso 1
+            Centro de compra
             <select name="av" defaultValue={filters.avance ?? ""}>
               <option value="">Todos</option>
               {AVANCES.map((a) => (
                 <option key={a} value={a}>
-                  {AVANCE_LABEL[a]}
+                  {avanceOpcion(a)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="pt-field">
+            Sector
+            <select name="rubro" defaultValue={filters.sectorNegocio ?? ""}>
+              <option value="">Todos</option>
+              {sectorOpciones().map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label}
                 </option>
               ))}
             </select>
@@ -371,7 +399,7 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
                       <Link className="pt-company-link" href={`/portal/empresas/${r.id}`}>
                         {r.razonSocial}
                       </Link>{" "}
-                      <ClienteTag row={r} /> {r.origen === "manual" && <ManualTag />} <SunatAvisoTag aviso={rowAviso(r)} />{" "}
+                      <EtapaTag etapa={etapa.get(r.id)} /> <ClienteTag row={r} /> {r.origen === "manual" && <ManualTag />} <SunatAvisoTag aviso={rowAviso(r)} />{" "}
                       <CentroTags avance={avance.get(r.id)} tipo={tipos.get(r.id)} confirmado={!!conf(r)} />
                       <div className="pt-muted pt-small pt-mono">RUC {r.ruc}</div>
                       <div className="pt-nivel-line">
@@ -394,6 +422,8 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
                     </td>
                     <td className="pt-pros-sector">
                       {sectorLabel(r.sector)}
+                      {/* corrida U: sector del cliente (rubro), si hay */}
+                      <RowRubro row={r} />
                       <div className="pt-muted pt-small">{r.departamento ?? "—"}</div>
                     </td>
                     <td className="pt-num">

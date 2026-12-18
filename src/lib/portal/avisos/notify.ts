@@ -14,11 +14,17 @@
  * Idempotencia: cada aviso lleva una `dedupeKey` estable; se reserva en reminder_sends antes de enviar (insert … on
  * conflict do nothing), así dos corridas del disparador a la vez no avisan dos veces. Cada envío queda registrado (a
  * quién, cuándo, qué tareas, canal y resultado) para la medición del Tablero.
+ *
+ * Corrida U (diagnóstico, "Últimos avisos"): cada push lleva su confirmación firmada (`ack`, avisos/mostrado.ts) y su
+ * fila guarda el código del servicio de push (provider_status). Con `registrar` (disparador y aviso al agendar), lo que
+ * no salió queda anotado con su motivo (estado "omitido", una vez por aviso y motivo). Si el teléfono falló y no hay
+ * correo, la fila del push dice "sin_correo" (sin correo de respaldo) en vez de callar.
  */
 import type { PortalStore, PortalUser, ReminderCanal, ReminderSend } from "../store/types";
 import { limaDateKey, limaStartOfDay } from "../ui/time";
 import { TIPOS_CON_TOPE_CORREO, type AvisoTipo, type AvisosConfig, type AvisosPrefs } from "./config";
 import { sendAvisoEmail, type AvisoEmail } from "./email";
+import { firmarAckSeguro } from "./mostrado";
 import { avisosGenerales, dentroDeHorario, esDiaSinAvisos, prefsDe } from "./prefs";
 
 type Env = Record<string, string | undefined>;
@@ -33,6 +39,8 @@ export interface PushPayload {
   tag?: string;
   /** Botones (Android; iOS no los muestra: la pantalla que se abre los repite). */
   actions?: { action: string; title: string }[];
+  /** Corrida U: confirmación firmada que el service worker devuelve al mostrarla (la pone notifyUser). */
+  ack?: string;
 }
 
 export interface AvisoDatos {
@@ -50,7 +58,7 @@ export interface PushChannel {
   /** ¿Hay claves (VAPID) para enviar? */
   available(env: Env): boolean;
   /** Envía a los dispositivos del usuario; devuelve si llegó a alguno (las suscripciones 404/410 se borran dentro). */
-  send(store: PortalStore, user: Pick<PortalUser, "id">, payload: PushPayload, env: Env): Promise<{ delivered: number; error?: string }>;
+  send(store: PortalStore, user: Pick<PortalUser, "id">, payload: PushPayload, env: Env): Promise<{ delivered: number; error?: string; status?: string }>;
 }
 
 /** undefined: nadie registró uno todavía → se carga el de Web Push (avisos/push/channel.ts) la primera vez que hace falta. */
@@ -89,7 +97,12 @@ export interface NotifyDeps {
   /** Ya leídos en esta corrida (el cron los reutiliza entre usuarios). */
   generales?: AvisosConfig;
   prefs?: AvisosPrefs;
+  /** Corrida U: anota lo que no salió y por qué (estado "omitido") para "Últimos avisos". */
+  registrar?: boolean;
 }
+
+/** Motivos que se anotan cuando un aviso no sale (los demás: ya salió, usuario inactivo). */
+const OMISIONES_ANOTADAS: readonly NotifyOmitido[] = ["apagado", "dia_sin_avisos", "tipo_apagado", "fuera_de_horario", "tope", "sin_canal"];
 
 /** ¿El tipo está encendido en las preferencias? (los que no tienen interruptor propio, siempre). */
 export function tipoEncendido(prefs: AvisosPrefs, tipo: AvisoTipo, canal: ReminderCanal): boolean {
@@ -115,6 +128,29 @@ async function enviadosHoy(store: PortalStore, userId: number, canal: ReminderCa
 }
 
 export async function notifyUser(store: PortalStore, userOrId: number | PortalUser, tipo: AvisoTipo, datos: AvisoDatos, deps: NotifyDeps = {}): Promise<NotifyResult> {
+  const r = await notifyInner(store, userOrId, tipo, datos, deps);
+  if (r.ok || !deps.registrar || deps.dryRun || r.sends?.length || !OMISIONES_ANOTADAS.includes(r.omitido)) return r;
+  const userId = typeof userOrId === "number" ? userOrId : userOrId.id;
+  const now = deps.now ?? new Date();
+  await store
+    .claimReminderSend({
+      userId,
+      tipo,
+      canal: datos.push ? "push" : "correo",
+      dedupeKey: `${datos.dedupeKey}:omitido`,
+      dia: limaDateKey(now),
+      taskKeys: datos.taskKeys,
+      actionId: datos.actionId ?? null,
+      asunto: datos.push?.title ?? datos.correo?.subject ?? null,
+      estado: "omitido",
+      motivo: r.omitido,
+      at: now,
+    })
+    .catch(() => null);
+  return r;
+}
+
+async function notifyInner(store: PortalStore, userOrId: number | PortalUser, tipo: AvisoTipo, datos: AvisoDatos, deps: NotifyDeps): Promise<NotifyResult> {
   const now = deps.now ?? new Date();
   const env = deps.env ?? (process.env as Env);
   const log = deps.log ?? (() => undefined);
@@ -146,14 +182,20 @@ export async function notifyUser(store: PortalStore, userOrId: number | PortalUs
         // ya se intentó este aviso por el teléfono (otra corrida): entonces ya se resolvió también su correo de respaldo
         if (!claim) return { ok: false, omitido: "ya_enviado" };
         else {
-          const r = await push.send(store, user, datos.push, env).catch((err: unknown) => ({ delivered: 0, error: (err as Error).message }));
+          const ack = firmarAckSeguro(claim.id, env);
+          const r: { delivered: number; error?: string; status?: string } = await push
+            // cada aviso con su propia etiqueta (su dedupeKey): con una etiqueta fija ("tu_dia", "tarea-na:5") uno nuevo
+            // reemplaza en el teléfono al anterior y en iPhone puede no sonar ni verse (caso del 17/12)
+            .send(store, user, { ...datos.push, tag: datos.dedupeKey, ...(ack ? { ack } : {}) }, env)
+            .catch((err: unknown) => ({ delivered: 0, error: (err as Error).message }));
+          const providerStatus = r.status ?? null;
           if (r.delivered > 0) {
             pushOk = true;
             canales.push("push");
-            sends.push(claim);
+            sends.push((providerStatus ? await store.updateReminderSend(claim.id, { providerStatus }) : null) ?? claim);
           } else {
-            log(`avisos: no llegó al teléfono de ${user.nombre}: ${r.error ?? "sin dispositivos activos"}`);
-            sends.push((await store.updateReminderSend(claim.id, { estado: "error", error: r.error ?? "sin dispositivos activos" })) ?? claim);
+            log(`avisos: no llegó al teléfono de ${user.nombre}: ${r.error ?? "sin dispositivos activos"}${providerStatus ? ` (${providerStatus})` : ""}`);
+            sends.push((await store.updateReminderSend(claim.id, { estado: "error", error: r.error ?? "sin dispositivos activos", providerStatus })) ?? claim);
           }
         }
       }
@@ -165,6 +207,9 @@ export async function notifyUser(store: PortalStore, userOrId: number | PortalUs
     const to = (user.email ?? "").trim();
     if (!to) {
       if (!pushOk) omitido = "sin_canal";
+      // el teléfono falló y no hay correo: que el registro lo diga ("sin correo de respaldo")
+      const fallido = sends.find((x) => x.canal === "push" && x.estado === "error");
+      if (fallido && !deps.dryRun) sends[sends.indexOf(fallido)] = (await store.updateReminderSend(fallido.id, { motivo: "sin_correo" })) ?? fallido;
     } else if (tipo !== "prueba" && TIPOS_CON_TOPE_CORREO.includes(tipo) && (await enviadosHoy(store, user.id, "correo", now, TIPOS_CON_TOPE_CORREO)) >= gen.topeCorreosDia) {
       if (!pushOk) omitido = "tope";
     } else if (deps.dryRun) {

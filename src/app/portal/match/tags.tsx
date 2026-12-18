@@ -1,16 +1,20 @@
 /**
- * Corrida P — etiquetas cortas para las listas (Match Venta, Prospectos, Pipeline, Hoy): avance del paso 1, tipo de
+ * Corrida P — etiquetas cortas para las listas (Match Venta, Prospectos, Pipeline, Hoy): avance del paso 1 (corrida U:
+ * "Centro de compra: …", secundaria; la principal es la etapa, EtapaTag en _components/EtapaTag.tsx), tipo de
  * cliente (con "sugerido" si nadie lo confirmó) y CONFIRMADO (el sondeo confirmó sus medidas). Solo etiquetas agregadas:
  * nunca nombres ni celulares de personas. Estilos en match.css (quien las usa importa ese archivo).
  */
 import { AVANCE_CORTO, AVANCE_LABEL, type AvanceInfo } from "@/lib/portal/centro/avance";
 import { tipoPorDefecto, type TipoClienteInfo } from "@/lib/portal/centro/tipo-cliente";
 
-/** "Sin ubicar" / "Oficina visitada" / "Centro ubicado" / "Decisor". */
+/**
+ * "Centro de compra: por ubicar" / "… oficina visitada" / "… ubicado" / "… decisor identificado". Corrida U: secundaria,
+ * en color neutro y con su nombre delante (antes "Sin ubicar" en rojo se leía como "no tiene dirección").
+ */
 export function AvanceTag({ avance }: { avance: AvanceInfo | null | undefined }) {
   if (!avance) return null;
   return (
-    <span className={`pv-tag pv-av-${avance.avance}`} title={`Paso 1 (centro de compra): ${AVANCE_LABEL[avance.avance]}`}>
+    <span className={`pv-tag pv-av-${avance.avance}`} title={`${AVANCE_LABEL[avance.avance]}: dónde están las unidades y las llantas, y quién decide la compra`}>
       {AVANCE_CORTO[avance.avance]}
     </span>
   );

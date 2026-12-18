@@ -9,6 +9,7 @@
 import ExcelJS from "exceljs";
 import { LUGAR_LABEL, PAPEL_LABEL } from "../centro/avance";
 import { TIPO_CLIENTE_LABEL } from "../centro/tipo-cliente";
+import { sectorDe } from "../sector/sector";
 import { ensureSondeoPreguntas, valorTexto } from "../sondeo/estado";
 import type { Company, PortalStore, TipoCliente } from "../store/types";
 import { formatLimaDateTime, limaDateKey } from "../ui/time";
@@ -29,6 +30,11 @@ const ORIGEN_RESPUESTA: Record<string, string> = { portal: "Portal", voz: "Nota 
 const JUEGO_LABEL: Record<string, string> = { principal: "Sondeo", revendedor: "Sondeo de revendedor", oficina: "Guion de oficina" };
 
 const fecha = (d: Date | null | undefined) => (d ? formatLimaDateTime(d) : "");
+/** Corrida U: "Minería", "Minería (sugerido)" o "Sin clasificar". */
+const sectorTexto = (c: Company) => {
+  const s = sectorDe(c);
+  return s.sugerido && s.id !== "sin_clasificar" ? `${s.label} (sugerido)` : s.label;
+};
 const siNo = (b: boolean | undefined) => (b ? "Sí" : "");
 
 export interface CentroExportOptions {
@@ -61,7 +67,7 @@ export async function buildCentroWorkbook(store: PortalStore, opts: CentroExport
   const pregunta = new Map(preguntas.map((p) => [p.id, p]));
   const empresa = (id: number) => {
     const c = companies.get(id)!;
-    return { razonSocial: c.razonSocial, ruc: c.ruc, vendedor: c.ownerUserId !== null ? (userName.get(c.ownerUserId) ?? `Usuario #${c.ownerUserId}`) : "Sin vendedor", tipo: TIPO_CLIENTE_LABEL[tipoOf(id)] };
+    return { razonSocial: c.razonSocial, ruc: c.ruc, vendedor: c.ownerUserId !== null ? (userName.get(c.ownerUserId) ?? `Usuario #${c.ownerUserId}`) : "Sin vendedor", tipo: TIPO_CLIENTE_LABEL[tipoOf(id)], rubro: sectorTexto(c) };
   };
   const byEmpresa = <T extends { companyId: number }>(a: T, b: T) => companies.get(a.companyId)!.razonSocial.localeCompare(companies.get(b.companyId)!.razonSocial, "es") || a.companyId - b.companyId;
 
@@ -78,6 +84,8 @@ export async function buildCentroWorkbook(store: PortalStore, opts: CentroExport
     ["ruc", "RUC", 13],
     ["vendedor", "Vendedor", 18],
     ["tipo", "Tipo de cliente", 14],
+    // corrida U: sector del cliente (rubro); "(sugerido)" si nadie lo confirmó
+    ["rubro", "Sector", 22],
   ];
 
   const lugares = sheet("Lugares", [

@@ -61,6 +61,7 @@ import type {
   CompanySearch,
   CompanySearchResult,
   TipoClienteFiltro,
+  SectorSugeridoInput,
   Contact,
   ContactInput,
   ContactPatch,
@@ -124,7 +125,10 @@ import type { ValueThemesEntry, ValueThemesInput } from "./types";
 import { resolveCreditSave } from "../credit/changes";
 import type { CompanyCredit, CreditHistoryEntry, CreditPdf, CreditSaveInput } from "./types";
 import type { CarteraReparto, CarteraRepartoInput } from "./types";
-import type { CalendarFeed, PushSubscriptionInput, PushSubscriptionRow, ReminderLinkUse, ReminderSend, ReminderSendFilter, ReminderSendInput, ReminderEstado } from "./types";
+import type { CalendarFeed, PushSubscriptionInput, PushSubscriptionRow, ReminderLinkUse, ReminderSend, ReminderSendFilter, ReminderSendInput, ReminderSendPatch } from "./types";
+
+/** Corrida U: filas guardadas antes de las columnas de diagnóstico (store JSON viejo). */
+const withReminderDefaults = (r: ReminderSend): ReminderSend => ({ ...r, providerStatus: r.providerStatus ?? null, motivo: r.motivo ?? null, mostradoAt: r.mostradoAt ?? null, abiertoAt: r.abiertoAt ?? null });
 import type { DistritoCount, PortalRuc, SunatBrief, SunatLocal, SunatLocalInput, SunatRecord, SunatRecordInput } from "./types";
 import { byCodeNullsLast, distritoCounts, inDistrito, sunatAlertRank, sunatBrief } from "./shared";
 import { JUEGOS_SONDEO, PAPELES_COMPRA } from "./types";
@@ -237,7 +241,7 @@ interface FileData {
 
 /** Campos Date por colección (JSON los guarda como texto ISO). */
 const DATE_FIELDS: Record<string, string[]> = {
-  companies: ["createdAt", "updatedAt", "scoreAt", "tipoClienteAt"],
+  companies: ["createdAt", "updatedAt", "scoreAt", "tipoClienteAt", "sectorConfirmadoAt"],
   sales: ["createdAt"],
   users: ["createdAt"],
   loginTokens: ["expiresAt", "usedAt", "createdAt"],
@@ -278,7 +282,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   portalSettings: ["updatedAt"],
   vehicleModels: ["createdAt", "updatedAt"],
   modeloMedidas: ["createdAt", "updatedAt"],
-  reminderSends: ["programadoPara", "createdAt"],
+  reminderSends: ["programadoPara", "createdAt", "mostradoAt", "abiertoAt"],
   reminderLinkUses: ["usedAt"],
   calendarFeeds: ["createdAt"],
   pushSubscriptions: ["createdAt", "lastOkAt"],
@@ -708,6 +712,12 @@ export class JsonPortalStore implements PortalStore {
     c.tipoCliente ??= null;
     c.tipoClienteBy ??= null;
     c.tipoClienteAt ??= null;
+    // corrida U
+    c.sectorSugerido ??= null;
+    c.sectorSugeridoMotivo ??= null;
+    c.sectorConfirmado ??= null;
+    c.sectorConfirmadoBy ??= null;
+    c.sectorConfirmadoAt ??= null;
     this.companies.set(c.id, c);
     this.companyByRuc.set(c.ruc, c.id);
   }
@@ -905,6 +915,30 @@ export class JsonPortalStore implements PortalStore {
     return copy(c);
   }
 
+  async setSectorConfirmado(companyId: number, sector: string | null, userId: number | null, at: Date = new Date()): Promise<Company | null> {
+    const c = this.companies.get(companyId);
+    if (!c) return null;
+    c.sectorConfirmado = sector;
+    c.sectorConfirmadoBy = sector ? userId : null;
+    c.sectorConfirmadoAt = sector ? at : null;
+    c.updatedAt = new Date();
+    this.changed();
+    return copy(c);
+  }
+
+  async setSectoresSugeridos(rows: SectorSugeridoInput[]): Promise<number> {
+    let n = 0;
+    for (const r of rows) {
+      const c = this.companies.get(r.companyId);
+      if (!c || ((c.sectorSugerido ?? null) === r.sector && (c.sectorSugeridoMotivo ?? null) === r.motivo)) continue;
+      c.sectorSugerido = r.sector;
+      c.sectorSugeridoMotivo = r.motivo;
+      n++;
+    }
+    if (n) this.changed();
+    return n;
+  }
+
   async searchCompanies(opts: CompanySearch = {}): Promise<CompanySearchResult> {
     const since = opts.since !== undefined ? toIsoDate(opts.since) : defaultSince(opts.now);
     const terms = searchTerms(opts.q);
@@ -915,9 +949,12 @@ export class JsonPortalStore implements PortalStore {
     const marcaIdx = marcas ? this.marcasByCompany() : null;
     const tipoOk = await this.tipoClienteFilter(opts.tipoCliente);
     const avanceOk = await this.avanceFilter(opts.avance);
+    // corrida U: sector del cliente efectivo (misma regla que el SQL: confirmado, si no el sugerido, si no sin_clasificar)
+    const sectoresN = opts.sectorNegocio?.length ? new Set(opts.sectorNegocio) : null;
     const matches: Company[] = [];
     for (const c of this.companies.values()) {
       if (tipoOk && !tipoOk(c)) continue;
+      if (sectoresN && !sectoresN.has(c.sectorConfirmado ?? c.sectorSugerido ?? "sin_clasificar")) continue;
       if (avanceOk && !avanceOk(c)) continue;
       if (terms.compact && !(nameMatches(companyNameKey(c.razonSocial), terms) || (qDigits && c.ruc.startsWith(qDigits)))) continue;
       // con distrito elegido manda el distrito (más específico; lo ofrece listDistritos con Lima y Callao juntos y la
@@ -2120,12 +2157,15 @@ export class JsonPortalStore implements PortalStore {
   }
 
   async listOpportunities(filter: OpportunityFilter = {}): Promise<Opportunity[]> {
+    if (filter.companyIds && !filter.companyIds.length) return [];
     const etapas = filter.etapas?.length ? new Set<string>(filter.etapas) : null;
+    const ids = filter.companyIds ? new Set(filter.companyIds) : null;
     return [...this.opportunities.values()]
       .filter(
         (o) =>
           (filter.ownerId === undefined || o.ownerUserId === filter.ownerId) &&
           (filter.companyId === undefined || o.companyId === filter.companyId) &&
+          (!ids || ids.has(o.companyId)) &&
           (!etapas || etapas.has(o.etapa)) &&
           (filter.open === undefined || (o.closedAt === null) === filter.open),
       )
@@ -2406,13 +2446,17 @@ export class JsonPortalStore implements PortalStore {
       programadoPara: input.programadoPara ?? null,
       error: input.error ?? null,
       createdAt: input.at ?? new Date(),
+      providerStatus: null,
+      motivo: input.motivo ?? null,
+      mostradoAt: null,
+      abiertoAt: null,
     };
     this.reminderSends.set(id, r);
     this.changed();
     return { ...r, taskKeys: [...r.taskKeys] };
   }
 
-  async updateReminderSend(id: number, patch: { estado?: ReminderEstado; providerId?: string | null; error?: string | null; programadoPara?: Date | null }): Promise<ReminderSend | null> {
+  async updateReminderSend(id: number, patch: ReminderSendPatch): Promise<ReminderSend | null> {
     const r = this.reminderSends.get(id);
     if (!r) return null;
     const next: ReminderSend = { ...r, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) };
@@ -2421,9 +2465,27 @@ export class JsonPortalStore implements PortalStore {
     return { ...next, taskKeys: [...next.taskKeys] };
   }
 
+  async getReminderSend(id: number): Promise<ReminderSend | null> {
+    const r = this.reminderSends.get(id);
+    return r ? { ...withReminderDefaults(r), taskKeys: [...r.taskKeys] } : null;
+  }
+
+  async markReminderSendEvento(id: number, evento: "mostrado" | "abierto", at: Date): Promise<ReminderSend | null> {
+    const r = this.reminderSends.get(id);
+    if (!r) return null;
+    const next: ReminderSend = { ...withReminderDefaults(r) };
+    if (!next.mostradoAt) next.mostradoAt = at;
+    if (evento === "abierto" && !next.abiertoAt) next.abiertoAt = at;
+    if (next.mostradoAt !== r.mostradoAt || next.abiertoAt !== r.abiertoAt) {
+      this.reminderSends.set(id, next);
+      this.changed();
+    }
+    return { ...next, taskKeys: [...next.taskKeys] };
+  }
+
   async getReminderSendByKey(dedupeKey: string): Promise<ReminderSend | null> {
     const r = [...this.reminderSends.values()].find((x) => x.dedupeKey === dedupeKey);
-    return r ? { ...r, taskKeys: [...r.taskKeys] } : null;
+    return r ? { ...withReminderDefaults(r), taskKeys: [...r.taskKeys] } : null;
   }
 
   async listReminderSends(f: ReminderSendFilter = {}): Promise<ReminderSend[]> {
@@ -2443,7 +2505,7 @@ export class JsonPortalStore implements PortalStore {
           (!f.hasta || r.createdAt.getTime() < f.hasta.getTime()),
       )
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id - a.id)
-      .map((r) => ({ ...r, taskKeys: [...r.taskKeys] }));
+      .map((r) => ({ ...withReminderDefaults(r), taskKeys: [...r.taskKeys] }));
     return f.limit !== undefined ? rows.slice(0, f.limit) : rows;
   }
 
@@ -3055,6 +3117,8 @@ export class JsonPortalStore implements PortalStore {
         medidas,
         clases,
         tipoCliente: c.tipoCliente ?? null,
+        sectorSugerido: c.sectorSugerido ?? null,
+        sectorConfirmado: c.sectorConfirmado ?? null,
       });
     }
     return out;
@@ -3197,6 +3261,9 @@ export class JsonPortalStore implements PortalStore {
         centroLat: c?.centroLat ?? null,
         centroLng: c?.centroLng ?? null,
         tipoCliente: c?.tipoCliente ?? null,
+        sectorSugerido: c?.sectorSugerido ?? null,
+        sectorSugeridoMotivo: c?.sectorSugeridoMotivo ?? null,
+        sectorConfirmado: c?.sectorConfirmado ?? null,
         sunat: this.sunatOf(r.ruc),
       });
     }

@@ -29,6 +29,7 @@ import {
 import { empresaDe, loadSavedThemes, openAnswers, type OpenAnswer } from "@/lib/portal/survey/valor/themes";
 import { formatLimaDateTime, toLimaLocalInput } from "@/lib/portal/ui/time";
 import { Flash } from "../../_components/bits";
+import { HoraLimaNota } from "../../_components/HoraLima";
 import { groupThemesAction, scheduleInspectionAction, valueFollowUpAction } from "./actions";
 import { ChoiceBars, CompetitionBlock, Insufficient, NpsBlock, ParticipationBlock, QuadrantBlock, QuoteList, Section, SegmentTable, ValueBars } from "./blocks";
 import "./resultados.css";
@@ -371,7 +372,9 @@ function OppItem({ o, user, ds, noted, current, defaultAt }: { o: ValorOpportuni
           <input type="hidden" name="back" value={current} />
           <input type="hidden" name="responseId" value={o.responseId} />
           <label className="pt-field">
-            Fecha y hora de la inspección
+            <span>
+              Fecha y hora de la inspección <HoraLimaNota fecha={null} hora="" />
+            </span>
             <input type="datetime-local" name="startsAt" defaultValue={defaultAt} required />
           </label>
           <button className="pt-btn pt-btn-primary" type="submit">

@@ -1,0 +1,9 @@
+/* Corrida U — "Mi correo" y "Últimos avisos" (390 px sin desborde; objetivos táctiles de 44 px; 16 px en el campo: sin zoom en iPhone). */
+.av-micorreo h2, .av-ultimos h2 { margin-top: 0; }
+.av-micorreo-falta { border-color: #f0b34a; }
+.av-micorreo-form { display: grid; gap: 0.5rem; margin-top: 0.6rem; }
+.av-input { width: 100%; box-sizing: border-box; min-height: 48px; font-size: 16px; padding: 0 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); }
+.av-micorreo-form .pt-btn, .av-toggle { min-height: 44px; display: inline-flex; align-items: center; }
+.av-ultimos-lista { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 0.6rem; }
+.av-ultimos-lista li { border-top: 1px solid var(--line); padding-top: 0.5rem; display: grid; gap: 0.2rem; overflow-wrap: anywhere; min-width: 0; }
+.av-ultimos-detalle { color: var(--muted, #555); }
