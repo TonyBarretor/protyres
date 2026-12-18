@@ -50,6 +50,14 @@ describe("cargarCandidatas", () => {
     expect(by.get("20100000002")).toMatchObject({ matchPct: null, unidades: 300 });
     expect(by.get("20100000003")?.sunat?.estado).toBe("BAJA DE OFICIO");
 
+    // el sector del cliente (parte "sector"): confirmado en una, sugerido en otra
+    await store.setSectorConfirmado(ids["20100000002"], "mineria", ana.id);
+    await store.setSectoresSugeridos([{ companyId: ids["20100000001"], sector: "construccion", motivo: "prueba" }]);
+    const conSector = new Map((await cargarCandidatas(store)).map((c) => [c.ruc, c.sector]));
+    expect(conSector.get("20100000001")).toBe("construccion");
+    expect(conSector.get("20100000002")).toBe("mineria");
+    expect(conSector.get("20100000003")).toBeNull();
+
     const cfg = defaultCarteraConfig();
     const p = proponerCartera(cands, criteriosDesde({ cantidad: 10 }), { capacidadRestante: 20, maxPorReparto: cfg.maxPorReparto, excluirSunat: cfg.excluirSunat });
     expect(p.items.map((i) => i.razonSocial)).toEqual(["MATCH ALTO SAC", "GRANDE SIN MATCH SAC"]);

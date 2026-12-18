@@ -112,6 +112,9 @@ describe("Reparto de cartera", () => {
     expect(t).toContain("Sin match con el stock · 300 unidades · Ate");
     expect(t).toMatch(/Ate, Lima.*GRANDE ATE SAC.*Santiago De Surco, Lima.*MEDIANA SURCO SAC/);
     expect(t).not.toContain("AREQUIPA SAC");
+    // corrida U (fusión con la parte sector): el criterio "Sector" con la lista configurada, sin "Sin clasificar"
+    expect(html).toMatch(/<select name="sector"[^>]*>.*Minería.*<\/select>/s);
+    expect(html.match(/<select name="sector"[^>]*>.*?<\/select>/s)?.[0] ?? "").not.toContain("Sin clasificar");
     // la tercera queda como alternativa (sin marcar) para cambiar o agregar
     expect(t).toContain("Otras candidatas (1)");
     const casilla = (id: number) => html.match(new RegExp(`<input type="checkbox" form="propuesta-form" name="c"[^>]*value="${id}"/>`))?.[0] ?? "";
@@ -173,7 +176,9 @@ describe("selección múltiple: confirmación con recuento, Asignar a… y Liber
     expect(t).toContain("2 empresas marcadas : 1 sin dueño y 1 con dueño.");
     expect(t).toContain("Asignar 1 empresa sin dueño");
     expect(t).toContain("Liberar 1 empresa (quedan sin dueño)");
-    expect(t).toContain("AREQUIPA SAC De Frank Prueba");
+    // corrida U (fusión con la parte etiquetas): la etapa junto al nombre
+    expect(t).toMatch(/AREQUIPA SAC Asignada · sin agendar De Frank Prueba/);
+    expect(t).toMatch(/MEDIANA SURCO SAC Sin asignar Sin dueño/);
     // desde Match Venta llegan como v=<id>:<código>
     expect(text(await renderServer(await BloquePage({ searchParams: sp({ v: `${ids["20100000002"]}:P0433` }) })))).toContain("1 empresa marcada");
     const a = await redirectOf(actions.bloqueAsignarAction(fd([["c", String(ids["20100000002"])], ["c", String(ids["20100000004"])], ["vendedorId", String(frank.id)], ["volver", "/portal?dep=LIMA"]])));

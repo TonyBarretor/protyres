@@ -20,7 +20,7 @@ import { TIPO_CLIENTE_LABEL } from "@/lib/portal/centro/tipo-cliente";
 import { cargarCandidatas } from "@/lib/portal/cartera/candidatas";
 import { proponerCartera, titleCase, zonaLabel, type PropuestaItem } from "@/lib/portal/cartera/proponer";
 import { canRepartir, resumenVendedores, revisarDeshacer, type FilaVendedor } from "@/lib/portal/cartera/servicio";
-import { sectoresConfigurados, sectorLabel } from "@/lib/portal/cartera/sector";
+import { sectorDe, sectoresConfigurados, sectorLabel } from "@/lib/portal/cartera/sector";
 import { sinContactoTexto } from "@/lib/portal/cartera/sin-contacto";
 import { criteriosTexto, parsePropuestaSP, propuestaQuery, REPARTO_PATH } from "@/lib/portal/cartera/ui";
 import { formatLimaDateTime } from "@/lib/portal/ui/time";
@@ -165,11 +165,11 @@ async function Propuesta({ sp, vendedor, fila, users }: { sp: Record<string, str
     departamento: c.departamento,
     provincia: c.provincia ?? null,
     distrito: c.distrito ?? null,
-    sector: null,
+    sector: sectorDe(c),
     tipoCliente: c.tipoCliente ?? null,
     sunat: null,
     zona: zonaLabel({ departamento: c.departamento, distrito: c.distrito ?? null }),
-    explicacion: `Agregada por ti · ${fmtInt(c.unidades)} unidades${c.departamento ? ` · ${titleCase(c.departamento)}` : ""}`,
+    explicacion: `Agregada por ti · ${fmtInt(c.unidades)} unidades${c.departamento ? ` · ${titleCase(c.departamento)}` : ""}${sectorDe(c) ? ` · ${sLabel(sectorDe(c)!)}` : ""}`,
   });
 
   return (

@@ -13,6 +13,8 @@ import { capacidadDe, capacidadesGuardadas } from "@/lib/portal/cartera/capacida
 import { canRepartir, puedeRecibir } from "@/lib/portal/cartera/servicio";
 import { BLOQUE_PATH, idsDeSP, safeRepartoBack } from "@/lib/portal/cartera/ui";
 import { Flash } from "../../_components/bits";
+import { EtapaTag } from "../../_components/EtapaTag";
+import { etapasPorEmpresa } from "@/lib/portal/companies/etapa";
 import { bloqueAsignarAction, bloqueLiberarAction } from "../actions";
 import "../reparto.css";
 
@@ -33,6 +35,8 @@ export default async function BloquePage({ searchParams }: Props) {
   const store = await requestStore();
   const [companies, users, caps, owned] = await Promise.all([ids.length ? store.getCompaniesByIds(ids) : Promise.resolve([]), store.listUsers(), capacidadesGuardadas(store), store.listOwnedCompanies()]);
   const nombre = new Map(users.map((u) => [u.id, u.nombre]));
+  // corrida U (parte A): la etapa de cada marcada junto a su nombre
+  const etapas = await etapasPorEmpresa(store, companies).catch(() => new Map());
   const libres = companies.filter((c) => c.ownerUserId === null);
   const conDueno = companies.filter((c) => c.ownerUserId !== null);
   const asignadas = new Map<number, number>();
@@ -109,9 +113,12 @@ export default async function BloquePage({ searchParams }: Props) {
             <ul className="rp-sin">
               {companies.map((c) => (
                 <li key={c.id}>
-                  <Link className="pt-company-link" href={`/portal/empresas/${c.id}`}>
-                    {c.razonSocial}
-                  </Link>
+                  <span>
+                    <Link className="pt-company-link" href={`/portal/empresas/${c.id}`}>
+                      {c.razonSocial}
+                    </Link>{" "}
+                    <EtapaTag etapa={etapas.get(c.id)} />
+                  </span>
                   <span className="pt-small pt-muted">{c.ownerUserId === null ? "Sin dueño" : `De ${nombre.get(c.ownerUserId) ?? "otro vendedor"}`}</span>
                 </li>
               ))}

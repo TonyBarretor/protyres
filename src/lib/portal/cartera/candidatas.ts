@@ -18,7 +18,7 @@ import { sectorDe } from "./sector";
 /** Empresas del padrón (por flota) que se suman a las de Match. */
 const POR_FLOTA = 300;
 
-type Fila = { companyId: number; ruc: string; razonSocial: string; unidades: number; departamento: string | null; provincia?: string | null; distrito?: string | null; tipoCliente?: Candidata["tipoCliente"]; sunat?: SunatBrief | null };
+type Fila = { companyId: number; ruc: string; razonSocial: string; unidades: number; departamento: string | null; provincia?: string | null; distrito?: string | null; tipoCliente?: Candidata["tipoCliente"]; sunat?: SunatBrief | null; sectorSugerido?: string | null; sectorConfirmado?: string | null };
 
 export async function cargarCandidatas(store: PortalStore, opts: { departamentos?: string[]; flotaMin?: number | null; porFlota?: number } = {}): Promise<Candidata[]> {
   const cfg = loadPortalConfig().match;
