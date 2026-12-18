@@ -57,6 +57,7 @@ import { saveAplicacion, togglePriority } from "./actions";
 import { tipoOpciones } from "@/lib/portal/match/tipo";
 import { CompanyGroupCard, CompanyMatchCard, PLAN_FORM, SalesOnlyCard } from "./cards";
 import { AutoSubmitSelect, PlanBar } from "./client";
+import { BLOQUE_PATH } from "@/lib/portal/cartera/ui";
 import "./match.css";
 
 export const metadata = { title: "Match Venta · Portal 360 Tyres" };
@@ -430,7 +431,7 @@ async function ByCompany({ p, store, user, flash, now }: { p: MatchParams; store
             ))}
           </ul>
           <MoreLink p={p} shown={groups.length} total={total} />
-          <PlanBar formId={PLAN_FORM} max={MAX_PLAN} />
+          <PlanBar formId={PLAN_FORM} max={MAX_PLAN} bloque={canSeeAll(user) ? BLOQUE_PATH : undefined} />
         </>
       )}
     </div>
@@ -531,7 +532,7 @@ async function ProductView({ p, store, user, flash, now }: { p: MatchParams; sto
                 ))}
               </ul>
               <MoreLink p={p} shown={r.empresas.length} total={r.total} />
-              <PlanBar formId={PLAN_FORM} max={MAX_PLAN} />
+              <PlanBar formId={PLAN_FORM} max={MAX_PLAN} bloque={canSeeAll(user) ? BLOQUE_PATH : undefined} />
             </>
           ) : (
             <p className="pt-notice">Ninguna flota del padrón hace match con estos filtros; abajo, quienes ya te compraron esta medida.</p>

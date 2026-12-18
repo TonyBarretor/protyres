@@ -7,6 +7,7 @@ import { SunatSchema } from "./sunat/config";
 import { DatosSchema } from "./datos/config";
 import { ProximaAccionSchema } from "./agenda/config";
 import { AvisosSchema } from "./avisos/config";
+import { CarteraSchema } from "./cartera/config";
 
 /** Portal settings (config/portal.json). Other blocks add their own keys here; unknown keys are kept. */
 const ImportSchema = z.object({
@@ -253,6 +254,8 @@ export const PortalConfigSchema = z.looseObject({
   proximaAccion: ProximaAccionSchema.prefault({}),
   /** Corrida S: recordatorios de la Agenda (src/lib/portal/avisos/config.ts). */
   avisos: AvisosSchema.prefault({}),
+  /** Corrida U: reparto de cartera y clientes sin contacto (src/lib/portal/cartera/config.ts). */
+  cartera: CarteraSchema.prefault({}),
 });
 
 export type PortalConfig = z.infer<typeof PortalConfigSchema>;

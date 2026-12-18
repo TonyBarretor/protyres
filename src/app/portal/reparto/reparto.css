@@ -1,0 +1,50 @@
+/* Corrida U — Reparto de cartera y selección múltiple: a 390 px en una columna, objetivos táctiles de 44 px y campos de
+   16 px (sin el zoom del iPhone). Todo dentro de .rp (no toca el resto del portal). */
+.rp { display: grid; gap: 1rem; min-width: 0; }
+.rp h2 { margin: 0 0 0.4rem; }
+.rp .pt-btn,
+.pt-shell .rp button.pt-btn { min-height: 44px; }
+.pt-shell .rp input[type="number"],
+.pt-shell .rp input[type="search"],
+.pt-shell .rp input[type="text"],
+.pt-shell .rp select { min-height: 44px; font-size: 16px; }
+.rp-grid { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.rp-vend { display: grid; gap: 0.5rem; }
+.rp-vend-head { display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; align-items: baseline; }
+.rp-cifras { display: flex; gap: 0.4rem 1rem; flex-wrap: wrap; font-size: 0.9rem; }
+.rp-cifras b { font-variant-numeric: tabular-nums; }
+.rp-alerta { color: var(--danger); }
+.rp-cap { display: flex; gap: 0.5rem; align-items: flex-end; flex-wrap: wrap; }
+.rp-cap .pt-field { flex: 0 1 8rem; }
+.rp-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.rp-items > li { border-top: 1px solid var(--line); }
+.rp-items > li:first-child { border-top: 0; }
+.rp-item { display: flex; gap: 0.6rem; align-items: flex-start; min-height: 44px; padding: 0.5rem 0; cursor: pointer; min-width: 0; }
+.rp-item input[type="checkbox"] { width: 24px; height: 24px; flex: 0 0 auto; margin: 0.1rem 0 0; }
+.rp-item-body { display: grid; gap: 0.1rem; min-width: 0; overflow-wrap: anywhere; }
+.rp-zona { margin: 0.6rem 0 0; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.02em; }
+.rp-sticky {
+  position: sticky;
+  bottom: 0.6rem;
+  z-index: 5;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  background: var(--ink);
+  color: #fff;
+  border-radius: 12px;
+  padding: 0.6rem 0.8rem;
+  box-shadow: 0 6px 18px rgba(16, 24, 40, 0.25);
+}
+.rp-sticky .rp-warn { color: #fecdca; }
+.rp-hist { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
+.rp-hist > li { border-top: 1px solid var(--line); padding-top: 0.6rem; display: grid; gap: 0.3rem; }
+.rp-hist > li:first-child { border-top: 0; padding-top: 0; }
+.rp details > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.rp-sin { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.rp-sin > li { display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; align-items: center; min-width: 0; overflow-wrap: anywhere; }
+/* casilla de la selección múltiple en Prospectos (solo supervisor y administrador) */
+.rp-pick { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 44px; min-width: 44px; font-size: 0.85rem; color: var(--muted); cursor: pointer; }
+.rp-pick input { width: 22px; height: 22px; }

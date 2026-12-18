@@ -284,5 +284,15 @@
     "diasFuiste": 30,
     "motivosPerdida": [{ "id": "precio", "etiqueta": "Precio" }, { "id": "ya_tiene_proveedor", "etiqueta": "Ya tiene proveedor" }, { "id": "marca", "etiqueta": "Marca" }, { "id": "credito", "etiqueta": "Crédito" }, { "id": "no_usa_medida", "etiqueta": "No usa esa medida" }, { "id": "otro", "etiqueta": "Otro" }],
     "motivosNoFui": [{ "id": "cliente_cancelo", "etiqueta": "El cliente canceló" }, { "id": "no_me_recibieron", "etiqueta": "No me recibieron" }, { "id": "no_llegue", "etiqueta": "No llegué" }, { "id": "otro", "etiqueta": "Otro" }]
+  },
+  "cartera": {
+    "_comment": "Corrida U — Reparto de cartera (/portal/reparto) y alerta de clientes sin contacto (src/lib/portal/cartera/config.ts). capacidadPorDefecto: tope de empresas asignadas por vendedor si el supervisor no fijó otro (senior: 50, solo referencia). maxPorReparto: empresas por propuesta. maxPorOperacion: marcadas por operación en Prospectos y Match Venta. horasDeshacer: plazo para deshacer un reparto sin actividad. sinContacto: 7 días desde la asignación sin contacto, 30 sin actividad para las ya contactadas y 60 para sugerir liberarla (nunca se libera sola). excluirSunat: no se proponen empresas con estos estados o condiciones de SUNAT.",
+    "capacidadPorDefecto": 20,
+    "capacidadSenior": 50,
+    "maxPorReparto": 50,
+    "maxPorOperacion": 50,
+    "horasDeshacer": 24,
+    "sinContacto": { "diasDesdeAsignacion": 7, "diasSinActividad": 30, "diasSugerirLiberar": 60 },
+    "excluirSunat": { "estados": ["BAJA"], "condiciones": ["NO HABIDO"] }
   }
 }

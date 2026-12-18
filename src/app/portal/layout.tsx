@@ -14,6 +14,7 @@ import { fixedPortalAddress } from "@/lib/portal/auth/tokens";
 import { rolLabel } from "@/lib/portal/ui/labels";
 import { canSeeData, canSeeSalesHistory, canValidateRanking } from "@/lib/portal/ui/permissions";
 import { canUseMatch } from "@/lib/portal/ui/match";
+import { canSeeAll } from "@/lib/portal/auth/permissions";
 import { canUseValueInvites } from "@/lib/portal/survey/valor/invites";
 import { Nav } from "./_components/Nav";
 import { AgendarHoja } from "./_components/Agendar";
@@ -48,7 +49,7 @@ export default async function PortalLayout({ children }: { children: ReactNode }
           <a className="pt-brand" href={HOME_PATH}>
             360 <span>Tyres</span>
           </a>
-          <Nav validar={canValidateRanking(user)} ventas={canSeeSalesHistory(user)} match={canUseMatch(user)} encuestas={encuestas} datos={canSeeData(user)} />
+          <Nav validar={canValidateRanking(user)} ventas={canSeeSalesHistory(user)} match={canUseMatch(user)} encuestas={encuestas} datos={canSeeData(user)} reparto={canSeeAll(user)} />
           <form className="pt-user" action="/api/portal/logout" method="post">
             <span>
               {user.nombre} · {rolLabel(user.rol)}

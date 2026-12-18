@@ -9,6 +9,7 @@ import { avisosGenerales, prefsDe } from "@/lib/portal/avisos/prefs";
 import { CorreosCard } from "./CorreosCard";
 import { CalendarioCard } from "./CalendarioCard";
 import { TelefonoCard } from "./TelefonoCard";
+import { SinContactarCard } from "./SinContactarCard";
 
 export const metadata = { title: "Avisos · Portal 360 Tyres" };
 
@@ -27,6 +28,7 @@ export default async function AvisosPage({ searchParams }: Props) {
       <TelefonoCard user={user} prefs={prefs} generales={generales} searchParams={sp} />
       <CorreosCard user={user} prefs={prefs} generales={generales} searchParams={sp} />
       <CalendarioCard user={user} prefs={prefs} generales={generales} searchParams={sp} />
+      <SinContactarCard user={user} prefs={prefs} searchParams={sp} />
     </div>
   );
 }

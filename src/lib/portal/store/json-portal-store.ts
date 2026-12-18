@@ -123,6 +123,7 @@ import type { ValueInvite, ValueInviteInput, ValueResponseFilter, ValueResponseI
 import type { ValueThemesEntry, ValueThemesInput } from "./types";
 import { resolveCreditSave } from "../credit/changes";
 import type { CompanyCredit, CreditHistoryEntry, CreditPdf, CreditSaveInput } from "./types";
+import type { CarteraReparto, CarteraRepartoInput } from "./types";
 import type { CalendarFeed, PushSubscriptionInput, PushSubscriptionRow, ReminderLinkUse, ReminderSend, ReminderSendFilter, ReminderSendInput, ReminderEstado } from "./types";
 import type { DistritoCount, PortalRuc, SunatBrief, SunatLocal, SunatLocalInput, SunatRecord, SunatRecordInput } from "./types";
 import { byCodeNullsLast, distritoCounts, inDistrito, sunatAlertRank, sunatBrief } from "./shared";
@@ -230,6 +231,8 @@ interface FileData {
   reminderLinkUses?: ReminderLinkUse[];
   calendarFeeds?: CalendarFeed[];
   pushSubscriptions?: PushSubscriptionRow[];
+  /** Corrida U: repartos de cartera confirmados. */
+  carteraRepartos?: CarteraReparto[];
 }
 
 /** Campos Date por colección (JSON los guarda como texto ISO). */
@@ -279,6 +282,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   reminderLinkUses: ["usedAt"],
   calendarFeeds: ["createdAt"],
   pushSubscriptions: ["createdAt", "lastOkAt"],
+  carteraRepartos: ["createdAt", "deshechoAt"],
 };
 
 const DEBOUNCE_MS = 300;
@@ -457,6 +461,8 @@ export class JsonPortalStore implements PortalStore {
   private reminderLinkUses = new Map<string, ReminderLinkUse>();
   private calendarFeeds = new Map<number, CalendarFeed>();
   private pushSubs = new Map<string, PushSubscriptionRow>();
+  /** Corrida U: repartos de cartera. */
+  private repartos = new Map<number, CarteraReparto>();
   /**
    * Límite de intentos (corrida E, punto 5): solo en memoria, no va al archivo (el store JSON es de un proceso; en
    * producción manda la tabla rate_limit_hits de Postgres). Clave `bucket|ventana`.
@@ -579,6 +585,7 @@ export class JsonPortalStore implements PortalStore {
     for (const r of revive("reminderLinkUses", raw.reminderLinkUses)) this.reminderLinkUses.set(r.jti, r);
     for (const r of revive("calendarFeeds", raw.calendarFeeds)) this.calendarFeeds.set(r.userId, r);
     for (const r of revive("pushSubscriptions", raw.pushSubscriptions)) this.pushSubs.set(r.endpoint, r);
+    for (const r of revive("carteraRepartos", raw.carteraRepartos)) this.repartos.set(r.id, r);
     this.migrateOperacionPlaces();
   }
 
@@ -646,6 +653,7 @@ export class JsonPortalStore implements PortalStore {
       reminderLinkUses: [...this.reminderLinkUses.values()],
       calendarFeeds: [...this.calendarFeeds.values()],
       pushSubscriptions: [...this.pushSubs.values()],
+      carteraRepartos: [...this.repartos.values()],
     };
   }
 
@@ -3579,5 +3587,47 @@ export class JsonPortalStore implements PortalStore {
     const ids = [...new Set([...rows.values()].map((r) => r.companyId))].sort((a, b) => a - b);
     const flotas = ids.map((id) => ({ companyId: id, razonSocial: this.companies.get(id)?.razonSocial ?? `#${id}`, vehiculos: byCompany.get(id) ?? 0 }));
     return { rows: [...rows.values()], totalVehiculos: total, flotas };
+  }
+
+  // ── corrida U: reparto de cartera ──
+
+  async addReparto(input: CarteraRepartoInput): Promise<CarteraReparto> {
+    const id = Math.max(0, ...this.repartos.keys()) + 1;
+    const r: CarteraReparto = {
+      id,
+      vendedorUserId: input.vendedorUserId,
+      createdBy: input.createdBy,
+      companyIds: [...input.companyIds],
+      origen: input.origen,
+      criterios: input.criterios ?? null,
+      createdAt: input.at ?? new Date(),
+      deshechoAt: null,
+      deshechoBy: null,
+    };
+    this.repartos.set(id, r);
+    this.changed();
+    return { ...r, companyIds: [...r.companyIds] };
+  }
+
+  async getReparto(id: number): Promise<CarteraReparto | null> {
+    const r = this.repartos.get(id);
+    return r ? { ...r, companyIds: [...r.companyIds] } : null;
+  }
+
+  async listRepartos(f: { vendedorUserId?: number; desde?: Date; limit?: number } = {}): Promise<CarteraReparto[]> {
+    const rows = [...this.repartos.values()]
+      .filter((r) => (f.vendedorUserId === undefined || r.vendedorUserId === f.vendedorUserId) && (!f.desde || r.createdAt.getTime() >= f.desde.getTime()))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id - a.id)
+      .map((r) => ({ ...r, companyIds: [...r.companyIds] }));
+    return f.limit !== undefined ? rows.slice(0, f.limit) : rows;
+  }
+
+  async markRepartoDeshecho(id: number, userId: number | null, at: Date): Promise<CarteraReparto | null> {
+    const r = this.repartos.get(id);
+    if (!r || r.deshechoAt) return null;
+    const next: CarteraReparto = { ...r, deshechoAt: at, deshechoBy: userId };
+    this.repartos.set(id, next);
+    this.changed();
+    return { ...next, companyIds: [...next.companyIds] };
   }
 }

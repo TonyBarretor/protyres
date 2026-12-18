@@ -11,6 +11,8 @@
  * esas medidas en lugar de las inferidas. Solo etiquetas: ningún dato de personas.
  * Corrida M: sigue en /portal (enlaces con filtros intactos), segunda en el menú; al entrar se cae en la Agenda. Cada
  * empresa que se puede trabajar lleva "Agendar" (la hoja inferior).
+ * Corrida U: supervisor y administrador marcan varias (casilla en cada fila) y, con la barra fija, van a "Asignar a… /
+ * Liberar" (/portal/reparto/bloque, con el recuento y la confirmación).
  */
 import Link from "next/link";
 import { Suspense } from "react";
@@ -47,8 +49,11 @@ import { canSeeAll } from "@/lib/portal/auth/permissions";
 import { AVANCE_LABEL, AVANCES } from "@/lib/portal/centro/avance";
 import { TIPO_CLIENTE_LABEL } from "@/lib/portal/centro/tipo-cliente";
 import { TIPOS_CLIENTE, type MatchSondeoInput } from "@/lib/portal/store/types";
+import { BloqueBar } from "./reparto/client";
+import { BLOQUE_PATH } from "@/lib/portal/cartera/ui";
 import "./match/match.css";
 import "./prospectos.css";
+import "./reparto/reparto.css";
 
 export const metadata = { title: "Prospectos · Portal 360 Tyres" };
 
@@ -164,6 +169,8 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
   const from = result.total ? (filters.page - 1) * PAGE_SIZE + 1 : 0;
   const to = Math.min(result.total, filters.page * PAGE_SIZE);
   const puedeAgendar = (r: CompanyRow) => user.rol !== "tecnico" && (r.ownerUserId === null || r.ownerUserId === user.id || canSeeAll(user));
+  // corrida U: selección múltiple para "Asignar a… / Liberar" (supervisor y administrador)
+  const bloque = canSeeAll(user);
   const owner = (r: CompanyRow) => (r.ownerUserId === null ? "—" : r.ownerUserId === user.id ? "Tú" : (userName.get(r.ownerUserId) ?? `#${r.ownerUserId}`));
 
   return (
@@ -378,6 +385,12 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
                           <AgendarBoton destino={{ companyId: r.id, razonSocial: r.razonSocial, origen: "prospectos" }} className="pt-btn pt-btn-sm" />
                         </div>
                       )}
+                      {bloque && (
+                        <label className="rp-pick">
+                          <input type="checkbox" name="c" value={r.id} form="bloque-form" aria-label={`Marcar ${r.razonSocial}`} />
+                          Marcar
+                        </label>
+                      )}
                     </td>
                     <td className="pt-pros-sector">
                       {sectorLabel(r.sector)}
@@ -424,6 +437,15 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
               </tbody>
             </table>
           </div>
+
+          {bloque && (
+            <>
+              <form id="bloque-form" method="get" action={BLOQUE_PATH} hidden>
+                <input type="hidden" name="volver" value={`/portal${filtersQuery(filters)}`} />
+              </form>
+              <BloqueBar formId="bloque-form" max={loadPortalConfig().cartera.maxPorOperacion} />
+            </>
+          )}
 
           <nav className="pt-pager" aria-label="Páginas">
             <span className="pt-muted pt-small">

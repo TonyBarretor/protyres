@@ -31,9 +31,10 @@ export function CopyButton({ text, label = "Copiar", className = "pt-btn pt-btn-
 /**
  * Barra fija de "Planificar": cuenta las casillas del formulario `formId` (están en cada tarjeta, fuera del formulario,
  * con el atributo form) y solo deja enviar con al menos una marcada. Corrida M: el tipo para todas las marcadas
- * (Visita, Llamar, WhatsApp, Correo) va en el mismo formulario (?tipo=).
+ * (Visita, Llamar, WhatsApp, Correo) va en el mismo formulario (?tipo=). Corrida U: con `bloque` (supervisor y
+ * administrador), además "Asignar a… / Liberar", que lleva las mismas marcadas a la confirmación de Reparto de cartera.
  */
-export function PlanBar({ formId, max }: { formId: string; max: number }) {
+export function PlanBar({ formId, max, bloque }: { formId: string; max: number; bloque?: string }) {
   const [n, setN] = useState(0);
   useEffect(() => {
     const count = () => setN(document.querySelectorAll(`input[type="checkbox"][form="${formId}"]:checked`).length);
@@ -68,6 +69,11 @@ export function PlanBar({ formId, max }: { formId: string; max: number }) {
         <button type="submit" form={formId} className="pt-btn pt-btn-primary pt-btn-sm">
           Planificar
         </button>
+        {bloque && (
+          <button type="submit" form={formId} formAction={bloque} formMethod="get" className="pt-btn pt-btn-sm">
+            Asignar a… / Liberar
+          </button>
+        )}
       </span>
     </div>
   );

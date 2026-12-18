@@ -481,6 +481,19 @@ vendedor para proponer horas. Exigiría:
    de Outlook de escritorio ("Solo este PC"), que es el caso del vendedor del piloto; para él siguen la suscripción a un
    calendario de Internet o las invitaciones.
 
+### Reparto de cartera y empresas sin contactar (corrida U)
+
+**Reparto de cartera** (`/portal/reparto`, supervisor y administrador; en "Más" y en el Tablero): capacidad por vendedor
+(por defecto 20, editable; `config/portal.json` → `cartera`), **Proponer cartera** (solo empresas sin dueño, sin las de
+baja o no habidas en SUNAT, primero Match Venta y flota, agrupadas por zona, sin pasar la capacidad; una línea de
+explicación por empresa), aprobar (quitar, cambiar, agregar y confirmar: nada se asigna sin confirmar; el vendedor recibe
+"Juan te asignó 12 empresas") y **deshacer** un reparto entero durante 24 horas si sus empresas no tuvieron actividad. En
+Prospectos y Match Venta, el supervisor marca varias y va a "Asignar a… / Liberar" (con recuento; solo las sin dueño se
+asignan: reasignar sigue siendo manual). **Sin contactar**: empresa con dueño sin ninguna acción registrada ni agendada
+(7 días desde la asignación; 30 sin actividad si ya se contactó; a los 60 se sugiere liberarla, nunca sola): grupo en la
+Agenda con "Agendar varias", bot `sin contactar`, Tablero, correo semanal del supervisor y aviso semanal al vendedor
+(se apaga en Avisos). Tabla nueva `cartera_repartos` (`npm run db:migrate`).
+
 ### Resumen diario (cron)
 
 `vercel.json` programa `GET /api/cron/daily` a las **8:00 de Lima** (`0 13 * * *`: los crons de Vercel van en UTC; Lima es

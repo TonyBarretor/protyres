@@ -32,6 +32,7 @@ import {
 } from "./shared";
 import type { SaleClientDoc, SaleDetail, SaleDocType, SaleLineType, SalesClientRow, SalesClientSort, SalesListClientRow, SalesListFilter, SalesListSummary, SalesQuery, SalesUpload, SalesUploadInput, ServiceType } from "./types";
 import type { DataLoad, DataLoadCanal, DataLoadInput, PortalDataCounts } from "./types";
+import type { CarteraReparto, CarteraRepartoInput } from "./types";
 import type { CalendarFeed, PushSubscriptionInput, PushSubscriptionRow, ReminderCanal, ReminderEstado, ReminderLinkUse, ReminderSend, ReminderSendFilter, ReminderSendInput } from "./types";
 import type { DistritoCount, PortalRuc, SunatAlertMatch, SunatBrief, SunatLocal, SunatLocalInput, SunatPiezasRecord, SunatRecord, SunatRecordInput } from "./types";
 import { distritoCounts } from "./shared";
@@ -233,6 +234,17 @@ const toReminderSend = (r: postgres.Row): ReminderSend => ({
   programadoPara: date(r.programado_para),
   error: str(r.error),
   createdAt: date(r.created_at)!,
+});
+const toReparto = (r: postgres.Row): CarteraReparto => ({
+  id: Number(r.id),
+  vendedorUserId: Number(r.vendedor_user_id),
+  createdBy: num(r.created_by),
+  companyIds: ((r.company_ids as number[] | null) ?? []).map(Number),
+  origen: String(r.origen) as CarteraReparto["origen"],
+  criterios: jsonOf<Record<string, unknown>>(r.criterios),
+  createdAt: date(r.created_at)!,
+  deshechoAt: date(r.deshecho_at),
+  deshechoBy: num(r.deshecho_by),
 });
 const toLinkUse = (r: postgres.Row): ReminderLinkUse => ({ jti: String(r.jti), userId: Number(r.user_id), taskKey: String(r.task_key), accion: String(r.accion), resultado: str(r.resultado), usedAt: date(r.used_at)! });
 const toFeed = (r: postgres.Row): CalendarFeed => ({ userId: Number(r.user_id), tokenHash: String(r.token_hash), createdAt: date(r.created_at)! });
@@ -3769,6 +3781,37 @@ export class PgPortalStore implements PortalStore {
         .map((x) => ({ companyId: Number(x.company_id), razonSocial: String(x.razon_social ?? `#${x.company_id}`), vehiculos: Number(x.n) }))
         .sort((a, b) => a.companyId - b.companyId),
     };
+  }
+
+  // ── corrida U: reparto de cartera ──
+
+  async addReparto(input: CarteraRepartoInput): Promise<CarteraReparto> {
+    const [r] = await this.sql`
+      insert into cartera_repartos (vendedor_user_id, created_by, company_ids, origen, criterios, created_at)
+      values (${input.vendedorUserId}, ${input.createdBy}, ${input.companyIds}::int[], ${input.origen},
+        ${input.criterios ? this.sql.json(input.criterios as postgres.JSONValue) : null}, ${input.at ?? new Date()})
+      returning *`;
+    return toReparto(r);
+  }
+
+  async getReparto(id: number): Promise<CarteraReparto | null> {
+    const [r] = await this.sql`select * from cartera_repartos where id = ${id}`;
+    return r ? toReparto(r) : null;
+  }
+
+  async listRepartos(f: { vendedorUserId?: number; desde?: Date; limit?: number } = {}): Promise<CarteraReparto[]> {
+    const rows = await this.sql`
+      select * from cartera_repartos where true
+        ${f.vendedorUserId !== undefined ? this.sql`and vendedor_user_id = ${f.vendedorUserId}` : this.sql``}
+        ${f.desde ? this.sql`and created_at >= ${f.desde}` : this.sql``}
+      order by created_at desc, id desc
+      ${f.limit !== undefined ? this.sql`limit ${f.limit}` : this.sql``}`;
+    return rows.map(toReparto);
+  }
+
+  async markRepartoDeshecho(id: number, userId: number | null, at: Date): Promise<CarteraReparto | null> {
+    const [r] = await this.sql`update cartera_repartos set deshecho_at = ${at}, deshecho_by = ${userId} where id = ${id} and deshecho_at is null returning *`;
+    return r ? toReparto(r) : null;
   }
 }
 

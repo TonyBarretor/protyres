@@ -975,6 +975,20 @@ export const STATEMENTS = [
   )`,
   `create unique index if not exists push_subscriptions_endpoint_idx on push_subscriptions (endpoint)`,
   `create index if not exists push_subscriptions_user_idx on push_subscriptions (user_id)`,
+  // Corrida U: repartos de cartera confirmados (propuesta aprobada o "Asignar a…" en bloque): a quién, qué empresas y quién;
+  // se pueden deshacer enteros dentro del plazo (cartera.horasDeshacer) si sus empresas no tuvieron actividad.
+  `create table if not exists cartera_repartos (
+    id serial primary key,
+    vendedor_user_id integer not null,
+    created_by integer,
+    company_ids integer[] not null default '{}',
+    origen text not null,
+    criterios jsonb,
+    created_at timestamptz not null default now(),
+    deshecho_at timestamptz,
+    deshecho_by integer
+  )`,
+  `create index if not exists cartera_repartos_created_idx on cartera_repartos (created_at)`,
 ];
 
 /** Desde aquí empiezan las sentencias del portal: antes de ejecutarlas se pasa la guardia (migrate-guard.ts). */

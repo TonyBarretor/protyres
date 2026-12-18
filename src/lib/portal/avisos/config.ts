@@ -45,6 +45,8 @@ export const AvisosPrefsSchema = z.object({
   tambienPorCorreo: z.boolean().default(false),
   /** Si recibe el correo de la mañana, el resumen por WhatsApp de las 8:00 se abrevia a una línea con el enlace. */
   whatsappCorto: z.boolean().default(false),
+  /** Corrida U: aviso semanal "Tienes N empresas asignadas sin contactar" (teléfono o correo). */
+  sinContactar: z.boolean().default(true),
 });
 export type AvisosPrefs = z.infer<typeof AvisosPrefsSchema>;
 
@@ -75,8 +77,11 @@ export const AvisosSchema = z.looseObject({
 });
 export type AvisosConfig = z.infer<typeof AvisosSchema>;
 
-/** Tipos de aviso (notifyUser). Las corridas siguientes agregan los suyos aquí. */
-export const AVISO_TIPOS = ["tu_dia", "cierre", "semanal", "tarea_con_hora", "como_te_fue", "vencidas", "encuesta", "prueba"] as const;
+/**
+ * Tipos de aviso (notifyUser). Las corridas siguientes agregan los suyos aquí. Corrida U: `sin_contactar` (semanal al
+ * vendedor; se apaga con prefs.sinContactar) y `reparto` (el supervisor te asignó o quitó empresas de un reparto).
+ */
+export const AVISO_TIPOS = ["tu_dia", "cierre", "semanal", "tarea_con_hora", "como_te_fue", "vencidas", "encuesta", "prueba", "sin_contactar", "reparto"] as const;
 export type AvisoTipo = (typeof AVISO_TIPOS)[number];
 
 /** Correos de Agenda que cuentan para el tope diario. */

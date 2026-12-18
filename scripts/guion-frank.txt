@@ -401,3 +401,8 @@ reprogramar visita de transportes visita prueba al lunes
 @espera-texto ¿A qué hora
 10am
 @espera-texto 🔁 Reprogramé la visita
+# Corrida U — cartera: empresas asignadas sin contactar (escrito y por voz)
+sin contactar
+@espera-texto contact
+@voz mis empresas sin contactar
+@espera-texto contact

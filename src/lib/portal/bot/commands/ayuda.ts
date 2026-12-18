@@ -22,6 +22,7 @@ export const PORTAL_HELP = [
   "• _recuérdame llevar muestras a ZBUSS el lunes_ — una tarea libre en tu Agenda (sale en tu resumen de la mañana)",
   "• _llamé a ZBUSS, no contestó_ / _le escribí a ZBUSS y respondió…_ (o nota de voz) — registra cómo te fue, cuenta los intentos y te propone el siguiente paso",
   "• *pendientes* — lo atrasado · *sin paso* — tus empresas sin próximo paso",
+  "• *sin contactar* — tus empresas asignadas sin ningún contacto (al supervisor: cuántas por vendedor)",
   "• *avisos* — enlace para recibir los avisos de tu Agenda en el teléfono (gratis, sin WhatsApp)",
   "• _no fui a ZBUSS, el cliente canceló_ / _reprogramar visita de ZBUSS al lunes 10am_ (también por voz) — la visita queda en el historial y se agenda la nueva",
   "• *mejores* — tus 5 mejores flotas para trabajar (estimación), para asignártelas; *más* trae otras 5",

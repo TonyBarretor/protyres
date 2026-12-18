@@ -68,15 +68,18 @@ describe("Nav", () => {
 describe("corrida M: orden del menú por rol, barra inferior y globo de encuestas", () => {
   const labels = (p: Parameters<typeof navLinks>[0]) => navLinks(p).map((l) => l.label);
   // corrida S: "Avisos" (preferencias de cada usuario) va después de Encuestas, para todos los roles
-  it("Agenda primero; luego Prospectos, Match Venta, Pipeline, Ventas, Tablero, Encuestas, Avisos y al final lo de administración", () => {
+  // corrida U: el comportamiento pedido cambia: "Reparto" (reparto de cartera) va después del Tablero, solo para admin y
+  // supervisor (layout: reparto = canSeeAll); el vendedor y el técnico no lo ven, su menú no cambia
+  it("Agenda primero; luego Prospectos, Match Venta, Pipeline, Ventas, Tablero, Reparto, Encuestas, Avisos y al final lo de administración", () => {
     // admin y supervisor (ven todo)
-    expect(labels({ match: true, ventas: true, encuestas: true, validar: true, datos: true })).toEqual([
+    expect(labels({ match: true, ventas: true, encuestas: true, validar: true, datos: true, reparto: true })).toEqual([
       "Agenda",
       "Prospectos",
       "Match Venta",
       "Pipeline",
       "Ventas",
       "Tablero",
+      "Reparto",
       "Encuestas",
       "Avisos",
       "Subir ventas",
@@ -97,6 +100,16 @@ describe("corrida M: orden del menú por rol, barra inferior y globo de encuesta
     // corrida S: 7 en "Más" (se sumó "Avisos")
     expect(html.match(/class="pt-nav-extra"/g)).toHaveLength(7);
     expect(html).toMatch(/<button[^>]*class="pt-nav-mas"[^>]*>.*Más/);
+  });
+
+  it("corrida U: con Reparto (admin y supervisor), 12 enlaces y 8 en Más; en /portal/reparto el botón Más dice Reparto", () => {
+    pathname = "/portal/reparto";
+    const html = renderToStaticMarkup(<Nav match ventas encuestas datos validar reparto />);
+    expect(html.match(/class="pt-nav-wait"/g)?.length).toBe(12);
+    expect(html.match(/class="pt-nav-extra"/g)).toHaveLength(8);
+    expect(html.match(/<a [^>]*href="\/portal\/reparto"[^>]*>/)?.[0] ?? "").toContain('aria-current="page"');
+    const mas = html.match(/<button[^>]*class="pt-nav-mas"[^>]*>.*?<\/button>/)?.[0] ?? "";
+    expect(mas).toContain(">Reparto<");
   });
 
   it("con la sección abierta en Más, el botón lleva su nombre y queda marcado (la sección activa siempre se ve)", () => {

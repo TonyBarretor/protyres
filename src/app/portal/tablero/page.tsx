@@ -35,6 +35,9 @@ import { ContactosSummary, type TableroQuery } from "./ContactosSummary";
 import { loadContactosDashboard } from "@/lib/portal/dashboard/contactos-load";
 import { loadMedicionAvisos } from "@/lib/portal/avisos/correos/medicion";
 import { RecordatoriosSummary } from "./RecordatoriosSummary";
+import { SinContactarSummary } from "./SinContactarSummary";
+import { cargarSinContacto, porVendedor } from "@/lib/portal/cartera/sin-contacto";
+import { loadPortalConfig } from "@/lib/portal/config";
 import "./tablero.css";
 
 export const metadata = { title: "Tablero · Portal 360 Tyres" };
@@ -226,6 +229,13 @@ export default async function TableroPage({ searchParams }: { searchParams: Prom
       <Suspense fallback={null}>
         <RecordatoriosBlock scope={scope} equipo={all} />
       </Suspense>
+
+      {/* Corrida U: empresas asignadas sin contactar por vendedor y enlace a Reparto de cartera (supervisor y admin; llega después). */}
+      {all && (
+        <Suspense fallback={<BlockLoading title="Sin contactar" />}>
+          <SinContactarBlock users={usersP} />
+        </Suspense>
+      )}
 
       {/* ── Proyección ── */}
       <section className="pt-card" aria-labelledby="proyeccion-title">
@@ -510,6 +520,15 @@ async function ContactosBlock({ scope, users, semana, q }: { scope: DashboardSco
 async function RecordatoriosBlock({ scope, equipo }: { scope: DashboardScope; equipo: boolean }) {
   const m = await loadMedicionAvisos(await getPortalStore(), { scope }).catch(() => null);
   return <RecordatoriosSummary m={m} equipo={equipo} />;
+}
+
+async function SinContactarBlock({ users }: { users: PortalUser[] | Promise<PortalUser[]> }) {
+  const store = await getPortalStore();
+  const cfg = loadPortalConfig().cartera.sinContacto;
+  const [list, us] = await Promise.all([cargarSinContacto(store, { now: new Date(), cfg }).catch(() => []), users]);
+  const por = porVendedor(list);
+  const filas = us.filter((u) => por.has(u.id)).map((u) => ({ user: u, empresas: por.get(u.id)!.empresas }));
+  return <SinContactarSummary filas={filas} dias={{ asignacion: cfg.diasDesdeAsignacion, actividad: cfg.diasSinActividad, liberar: cfg.diasSugerirLiberar }} />;
 }
 
 async function SurveyBlock({ ownerUserId }: { ownerUserId?: number }) {

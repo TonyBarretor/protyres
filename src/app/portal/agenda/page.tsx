@@ -11,6 +11,8 @@
  * Datos: loadAgenda (agenda/load.ts) en ≤ 4 consultas en serie después de la sesión (presupuesto de la corrida R:
  * src/test-pg/presupuesto.pg.test.ts). Lo que va aparte llega después en su Suspense: Match, mejores flotas, lo que quedó
  * en pausa en el bot y el guion de oficina de las visitas a empresas sin ubicar.
+ * Corrida U: grupo "Sin contactar" (cartera/sin-contacto.ts) antes de "Sin próximo paso", que ya no las repite; llega
+ * con el guion de oficina (misma vuelta, a la vez).
  */
 import Link from "next/link";
 import { after } from "next/server";
@@ -42,6 +44,8 @@ import { tareaLibreAction } from "./actions";
 import { FocoTarea } from "./FocoTarea";
 import { avisosAlUsar } from "@/lib/portal/avisos/disparador/core";
 import { getPortalStore } from "@/lib/portal/store";
+import { cargarSinContacto, type SinContactoEmpresa } from "@/lib/portal/cartera/sin-contacto";
+import { SinContactar } from "./SinContactar";
 import "../match/match.css";
 import "./agenda.css";
 
@@ -90,16 +94,18 @@ function TareaLibre() {
   );
 }
 
-function SinPaso({ data }: { data: AgendaData }) {
-  if (!data.sinProximoPaso.length) return null;
+function SinPaso({ data, excluir }: { data: AgendaData; excluir?: Set<number> }) {
+  // corrida U: las que ya salen en "Sin contactar" no se repiten aquí
+  const lista = excluir?.size ? data.sinProximoPaso.filter((c) => !excluir.has(c.companyId)) : data.sinProximoPaso;
+  if (!lista.length) return null;
   return (
     <section className="pt-agenda-sec" aria-labelledby="sinpaso-title">
       <h2 id="sinpaso-title" className="pt-agenda-h">
-        Sin próximo paso <span className="pt-agenda-n">{data.sinProximoPaso.length}</span>
+        Sin próximo paso <span className="pt-agenda-n">{lista.length}</span>
       </h2>
       <p className="pt-small pt-muted pt-agenda-sub">Tus empresas sin nada agendado. Agenda el siguiente contacto para no perderlas.</p>
       <ul className="pt-tasks">
-        {data.sinProximoPaso.map((c) => (
+        {lista.map((c) => (
           <li key={c.companyId} className="pt-task pt-task-sinpaso">
             <div className="pt-task-top">
               <div className="pt-task-body">
@@ -211,15 +217,18 @@ async function PausaBlock({ store, user, now }: { store: PortalStore; user: Port
  * Las visitas de hoy (y atrasadas) con el guion de oficina si la empresa aún no tiene ubicado su centro de compra
  * (corrida P). Llega después: lee el avance del paso 1 y las preguntas de oficina.
  */
-async function HoyConGuion({ store, data, cfg, now }: { store: PortalStore; data: AgendaData; cfg: ProximaAccionConfig; now: Date }) {
+async function HoyConGuion({ store, data, cfg, now, userId }: { store: PortalStore; data: AgendaData; cfg: ProximaAccionConfig; now: Date; userId: number }) {
   const visitas = [...data.hoy.atrasadas, ...data.hoy.grupos.flatMap((g) => g.tareas)].filter((t) => t.tipo === "visita" && t.companyId !== null);
-  const g = visitas.length ? await guionOficina(store, visitas.map((v) => ({ companyId: v.companyId!, estado: "programada" as const }))).catch(() => null) : null;
+  const [g, sin] = await Promise.all([
+    visitas.length ? guionOficina(store, visitas.map((v) => ({ companyId: v.companyId!, estado: "programada" as const }))).catch(() => null) : Promise.resolve(null),
+    cargarSinContacto(store, { now, cfg: loadPortalConfig().cartera.sinContacto, ownerUserId: userId }).catch(() => [] as SinContactoEmpresa[]),
+  ]);
   const guion = new Map<number, string[]>();
   if (g) for (const id of g.porEmpresa) guion.set(id, g.preguntas.map((q) => q.texto));
-  return <HoyLista data={data} cfg={cfg} now={now} guion={guion} />;
+  return <HoyLista data={data} cfg={cfg} now={now} guion={guion} sinContactar={sin} />;
 }
 
-function HoyLista({ data, cfg, now, guion }: { data: AgendaData; cfg: ProximaAccionConfig; now: Date; guion?: Map<number, string[]> }) {
+function HoyLista({ data, cfg, now, guion, sinContactar }: { data: AgendaData; cfg: ProximaAccionConfig; now: Date; guion?: Map<number, string[]>; sinContactar?: SinContactoEmpresa[] }) {
   const { atrasadas, grupos, paraAvanzar } = data.hoy;
   const nada = !atrasadas.length && !grupos.length;
   return (
@@ -262,7 +271,8 @@ function HoyLista({ data, cfg, now, guion }: { data: AgendaData; cfg: ProximaAcc
           <Tareas tareas={paraAvanzar} cfg={cfg} now={now} />
         </section>
       )}
-      <SinPaso data={data} />
+      {sinContactar && <SinContactar empresas={sinContactar} topeDiario={cfg.topeDiario} />}
+      <SinPaso data={data} excluir={new Set((sinContactar ?? []).map((s) => s.companyId))} />
     </>
   );
 }
@@ -320,7 +330,7 @@ export default async function AgendaPage({ searchParams }: { searchParams: Promi
           )}
           <TareaLibre />
           <Suspense fallback={<HoyLista data={data} cfg={cfg} now={now} />}>
-            <HoyConGuion store={store} data={data} cfg={cfg} now={now} />
+            <HoyConGuion store={store} data={data} cfg={cfg} now={now} userId={user.id} />
           </Suspense>
           <Suspense fallback={null}>
             <PausaBlock store={store} user={user} now={now} />

@@ -2775,7 +2775,45 @@ export interface VehicleModelRepo {
   modelStatsData(): Promise<ModelStatsData>;
 }
 
-export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, SurveyNoticeRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo, DataInventoryRepo, PlaceRepo, SondeoRepo, NextActionRepo, VehicleModelRepo, ReminderRepo {
+// ── Corrida U: reparto de cartera ──
+
+/** propuesta: "Proponer cartera" aprobada por el supervisor; bloque: selección múltiple "Asignar a…" de Prospectos o Match Venta. */
+export type RepartoOrigen = "propuesta" | "bloque";
+
+/** Un reparto confirmado: qué empresas se asignaron a quién y quién lo hizo (para deshacerlo entero dentro del plazo). */
+export interface CarteraReparto {
+  id: number;
+  vendedorUserId: number;
+  createdBy: number | null;
+  /** Las que de verdad se asignaron (las que ya tenían dueño al confirmar no entran). */
+  companyIds: number[];
+  origen: RepartoOrigen;
+  /** Los criterios con que se propuso (zona, sector, flota, tipo de cliente, cuántas). */
+  criterios: Record<string, unknown> | null;
+  createdAt: Date;
+  deshechoAt: Date | null;
+  deshechoBy: number | null;
+}
+
+export interface CarteraRepartoInput {
+  vendedorUserId: number;
+  createdBy: number | null;
+  companyIds: number[];
+  origen: RepartoOrigen;
+  criterios?: Record<string, unknown> | null;
+  at?: Date;
+}
+
+export interface CarteraRepo {
+  addReparto(input: CarteraRepartoInput): Promise<CarteraReparto>;
+  getReparto(id: number): Promise<CarteraReparto | null>;
+  /** El más reciente primero. */
+  listRepartos(filter?: { vendedorUserId?: number; desde?: Date; limit?: number }): Promise<CarteraReparto[]>;
+  /** Solo si aún no estaba deshecho (dos toques a la vez: uno gana; el otro recibe null). */
+  markRepartoDeshecho(id: number, userId: number | null, at: Date): Promise<CarteraReparto | null>;
+}
+
+export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, SurveyNoticeRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo, DataInventoryRepo, PlaceRepo, SondeoRepo, NextActionRepo, VehicleModelRepo, ReminderRepo, CarteraRepo {
   /** Escribe lo pendiente (JSON); no-op en Postgres. Los CLI la llaman antes de salir. */
   flush(): Promise<void>;
   close(): Promise<void>;

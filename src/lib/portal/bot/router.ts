@@ -123,7 +123,7 @@ export interface ClassifyInput {
 
 // ── comandos explícitos del portal ──
 
-export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion" | "encuesta" | "encuestas" | "datos" | "centro" | "lugar" | "decisor" | "sondeo" | "tipo_cliente" | "modelo" | "modelo_grupo" | "agendar" | "pendientes" | "sin_paso" | "cita_cambio" | "avisos";
+export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion" | "encuesta" | "encuestas" | "datos" | "centro" | "lugar" | "decisor" | "sondeo" | "tipo_cliente" | "modelo" | "modelo_grupo" | "agendar" | "pendientes" | "sin_paso" | "cita_cambio" | "avisos" | "sin_contactar";
 
 interface CommandSpec {
   name: PortalCommandName;
@@ -205,6 +205,8 @@ const MODELO_GRUPO_RE = new RegExp(`^(?:(?:y\\s+)?todos\\s+)?(?:los|las)\\s+(?:\
 /** Corrida M: `pendientes`, "mis pendientes", "atrasadas", "¿qué tengo pendiente?". */
 const PENDIENTES_RE = /^(?:(?:mis|ver|ver\s+mis|las|lo)\s+)?(?:pendientes|atrasad[oa]s|vencid[oa]s|atrasado)$|^(?:que|cuales)\s+(?:tengo|hay)\s+(?:pendientes?|atrasad[oa]s?)$/;
 /** Corrida M: `sin paso`, "sin próximo paso", "empresas sin paso", "sin próxima acción". */
+/** Corrida U: `sin contactar`, "mis empresas sin contactar", "clientes sin contacto", "empresas sin contactar". */
+const SIN_CONTACTAR_RE = /^(?:(?:mis\s+)?(?:empresas|clientes)\s+)?(?:asignadas\s+)?sin\s+(?:contactar|contacto)$/;
 const SIN_PASO_RE = /^(?:(?:mis\s+)?(?:empresas|clientes)\s+)?sin\s+(?:(?:proximo\s+)?paso|proxima\s+accion)$/;
 
 const COMMANDS: CommandSpec[] = [
@@ -267,6 +269,7 @@ const COMMANDS: CommandSpec[] = [
   // los comandos de arriba mandan. Nunca con "@" (el `correo x@y.com` del cotizador)
   { name: "pendientes", re: PENDIENTES_RE },
   { name: "sin_paso", re: SIN_PASO_RE },
+  { name: "sin_contactar", re: SIN_CONTACTAR_RE },
   { name: "cita_cambio", re: /^\S/, match: (raw) => parseCambioVisita(raw, new Date()) !== null },
   { name: "agendar", re: /^\S/, match: (raw) => !raw.includes("@") && parseAgendar(raw, new Date()) !== null },
 ];
@@ -319,6 +322,7 @@ const RAW_HEAD: Record<PortalCommandName, RegExp> = {
   pendientes: /^[\s\S]*$/,
   avisos: /^[\s\S]*$/,
   sin_paso: /^[\s\S]*$/,
+  sin_contactar: /^[\s\S]*$/,
   direccion:
     /^[¿¡\s]*(?:(?:la\s+)?direcci[oó]n(?:es)?(?:\s+(?:de|del))?(?:\s+(?:la\s+)?empresa)?|(?:d[oó]nde|ad[oó]nde)\s+(?:queda|quedan|se\s+ubica|est[aá]\s+ubicad[ao])|c[oó]mo\s+llego\s+(?:a|al|donde)|ubicaci[oó]n\s+del?)(?![\p{L}\d])/iu,
 };

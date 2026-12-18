@@ -93,6 +93,8 @@ export interface NotifyDeps {
 
 /** ¿El tipo está encendido en las preferencias? (los que no tienen interruptor propio, siempre). */
 export function tipoEncendido(prefs: AvisosPrefs, tipo: AvisoTipo, canal: ReminderCanal): boolean {
+  // corrida U: el aviso semanal de empresas sin contactar se apaga entero (teléfono y correo)
+  if (tipo === "sin_contactar") return prefs.sinContactar;
   if (canal === "push") {
     const p = prefs.push;
     if (tipo === "tarea_con_hora") return p.tareaConHora;

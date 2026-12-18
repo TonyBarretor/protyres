@@ -5,6 +5,9 @@
  * más de `avisos.diasAtrasoEscalar` días de atraso (5 por defecto) salen resaltadas: es el único "escalamiento" (nada
  * de avisos al supervisor por cada tarea). Enlace al Tablero. Solo si hubo actividad (algo hecho, atrasado o no
  * realizado). Sin costos ni márgenes.
+ * Corrida U: por vendedor, además, sus empresas asignadas sin contactar (cartera/sin-contacto.ts) y cuántas llevan 60 días
+ * o más (se sugiere liberarlas en Reparto de cartera); un vendedor con empresas sin contactar también cuenta como
+ * "con movimiento" (el supervisor tiene que verlo).
  */
 import { portalBaseUrl } from "../../auth/tokens";
 import { loadAgenda, type AgendaData } from "../../agenda/load";
@@ -15,6 +18,8 @@ import { avisosGenerales, esDiaSinAvisos, limaWeekday, prefsDe } from "../prefs"
 import { enviar, destinatariosAgenda, destinatariosSemanal, nuevoReporte, type CorreoAviso, type CorreoJobDeps, type CorreoJobReport, type Env } from "./comun";
 import { botonAncho, COLOR, documento, enumerar, esc, parrafo, plural, primerNombre, tarjeta, titulo } from "./plantilla";
 import { empresaDe } from "./tareas";
+import { loadPortalConfig } from "../../config";
+import { cargarSinContacto, porVendedor } from "../../cartera/sin-contacto";
 
 export interface FilaSemanal {
   user: Pick<PortalUser, "id" | "nombre">;
@@ -24,6 +29,9 @@ export interface FilaSemanal {
   sinPaso: number;
   /** Atrasadas de más de `diasAtrasoEscalar` días, la más vieja primero. */
   escalar: AgendaTask[];
+  /** Corrida U: empresas asignadas sin contactar y, de ellas, las que se sugiere liberar. */
+  sinContactar?: number;
+  sugerirLiberar?: number;
 }
 
 export function filaSemanal(user: Pick<PortalUser, "id" | "nombre">, agenda: AgendaData, diasAtrasoEscalar: number): FilaSemanal {
@@ -37,7 +45,7 @@ export function filaSemanal(user: Pick<PortalUser, "id" | "nombre">, agenda: Age
   };
 }
 
-const conMovimiento = (f: FilaSemanal) => f.hechas > 0 || f.atrasadas > 0 || f.noRealizadas > 0;
+const conMovimiento = (f: FilaSemanal) => f.hechas > 0 || f.atrasadas > 0 || f.noRealizadas > 0 || (f.sinContactar ?? 0) > 0;
 
 export function construirSemanal(i: { para: Pick<PortalUser, "nombre">; filas: FilaSemanal[]; now: Date; env: Env; diasAtrasoEscalar: number }): CorreoAviso | null {
   const activas = i.filas.filter(conMovimiento);
@@ -57,6 +65,11 @@ export function construirSemanal(i: { para: Pick<PortalUser, "nombre">; filas: F
       `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>${cifra("Hechas", f.hechas)}${cifra("Atrasadas", f.atrasadas, true)}</tr><tr>${cifra("Visitas no realizadas", f.noRealizadas, true)}${cifra("Sin próximo paso", f.sinPaso)}</tr></table>`,
     ];
     text.push("", f.user.nombre, `  Hechas ${f.hechas} · Atrasadas ${f.atrasadas} · Visitas no realizadas ${f.noRealizadas} · Sin próximo paso ${f.sinPaso}`);
+    if (f.sinContactar) {
+      const l = `Sin contactar: ${plural(f.sinContactar, "empresa asignada", "empresas asignadas")}${f.sugerirLiberar ? ` (${f.sugerirLiberar} con 60 días o más: sugerido liberar)` : ""}`;
+      partes.push(`<div style="margin:6px 0 0;color:${COLOR.ink};font-size:14px">${esc(l)}</div>`);
+      text.push(`  ${l}`);
+    }
     if (f.escalar.length) {
       partes.push(
         `<div style="margin:8px 0 0;padding:8px 10px;border-radius:6px;background:${COLOR.dangerBg};color:${COLOR.danger}"><strong>Más de ${n} días de atraso</strong><br>${f.escalar
@@ -77,6 +90,10 @@ export function construirSemanal(i: { para: Pick<PortalUser, "nombre">; filas: F
   html.unshift(titulo("Por vendedor"));
   html.push(botonAncho(tablero, "Ver el Tablero"));
   text.push("", `Ver el Tablero: ${tablero}`);
+  if (activas.some((f) => f.sinContactar)) {
+    html.push(parrafo(`<a href="${esc(`${base}/portal/reparto`)}" style="color:${COLOR.ink}">Ver las empresas sin contactar en Reparto de cartera</a>`));
+    text.push(`Empresas sin contactar: ${base}/portal/reparto`);
+  }
   const escalados = activas.reduce((k, f) => k + f.escalar.length, 0);
   return {
     subject,
@@ -112,9 +129,12 @@ export async function runSemanal(deps: CorreoJobDeps): Promise<SemanalReport> {
   const para = destinatariosSemanal(users);
   if (!para.length) return report;
   const filas: FilaSemanal[] = [];
+  // corrida U: empresas sin contactar de todos, en una lectura
+  const sin = porVendedor(await cargarSinContacto(store, { now, cfg: loadPortalConfig().cartera.sinContacto }).catch(() => []));
   for (const u of destinatariosAgenda(users).filter((x) => x.rol !== "admin")) {
     try {
-      filas.push(filaSemanal(u, await loadAgenda(store, u, { now, sugerencias: false }), generales.diasAtrasoEscalar));
+      const s = sin.get(u.id);
+      filas.push({ ...filaSemanal(u, await loadAgenda(store, u, { now, sugerencias: false }), generales.diasAtrasoEscalar), ...(s ? { sinContactar: s.total, sugerirLiberar: s.liberar } : {}) });
     } catch (err) {
       deps.log(`semanal: no pude leer la Agenda de ${u.nombre}: ${(err as Error).message}`);
     }
