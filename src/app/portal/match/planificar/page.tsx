@@ -26,6 +26,7 @@ import type { Company } from "@/lib/portal/store/types";
 import { canUseMatch, dayLabel, MATCH_PATH, MAX_PLAN, parsePlanPicks, planDayChoices, safeMatchBack, titleCase } from "@/lib/portal/ui/match";
 import { addDays } from "@/lib/portal/ui/time";
 import { Flash } from "../../_components/bits";
+import { HoraLimaNota } from "../../_components/HoraLima";
 import { confirmPlan } from "../actions";
 import "../match.css";
 
@@ -161,7 +162,9 @@ export default async function PlanificarPage({ searchParams }: Props) {
                       </select>
                     </label>
                     <label className="pt-field">
-                      Hora (opcional)
+                      <span>
+                        Hora (opcional) <HoraLimaNota fecha={null} hora="" />
+                      </span>
                       <input type="time" name={`h${v.companyId}`} step={900} />
                     </label>
                   </div>

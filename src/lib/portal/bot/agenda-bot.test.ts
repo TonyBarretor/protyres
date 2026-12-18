@@ -332,6 +332,73 @@ describe("agenda, pendientes y sin paso", () => {
   });
 });
 
+// Corrida U (agendar): los cuatro canales se agendan a pocos minutos (dentro de la ventana del aviso previo), se
+// reprograman y se cierran igual que antes (el formulario del portal cambió; el bot no).
+describe("los cuatro canales: agendar a pocos minutos, reprogramar y cerrar", () => {
+  const min = (n: number) => new Date(NOW.getTime() + n * 60_000).toISOString();
+
+  it("llamada: en 10 minutos → reprogramada a mañana 10:00 → cerrada con el reporte", async () => {
+    expect(await send("llamar a Ancro en 10 minutos")).toContain("¿Lo agendo?");
+    expect(await send("sí")).toContain("🗓️ Llamar a *ANCRO S.R.L.*");
+    const [a] = await pendiente("ancro");
+    expect(a).toMatchObject({ tipo: "llamar", conHora: true });
+    expect(iso(a.dueAt)).toBe(min(10));
+    expect(await send("llamar a Ancro mañana a las 10")).toMatch(/Reemplaza: Llamar · /);
+    await send("sí");
+    const [b] = await pendiente("ancro");
+    expect(iso(b.dueAt)).toBe("2026-11-12T15:00:00.000Z");
+    expect((await store.getNextAction(a.id))!.estado).toBe("reemplazada");
+    await send("llamé a Ancro, no contestó");
+    expect(await send("sí")).toContain("• Llamar: *No contestó*");
+    expect((await store.getNextAction(b.id))!.estado).toBe("hecha");
+  });
+
+  it("WhatsApp: en 5 minutos → el viernes → cerrado", async () => {
+    await send("whatsapp a Movil Bus dentro de 5 minutos");
+    await send("sí");
+    const [a] = await pendiente("movil");
+    expect(a).toMatchObject({ tipo: "whatsapp", conHora: true });
+    expect(iso(a.dueAt)).toBe(min(5));
+    expect(await send("escribirle por WhatsApp a Movil Bus el viernes")).toMatch(/Reemplaza: WhatsApp · /);
+    await send("sí");
+    const [b] = await pendiente("movil");
+    expect(b.conHora).toBe(false);
+    await send("le escribí a Movil Bus por whatsapp, no responde");
+    expect(await send("sí")).toContain("• WhatsApp: *Sin respuesta*");
+    expect((await store.getNextAction(b.id))!.estado).toBe("hecha");
+  });
+
+  it("correo: en media hora → en 3 días → cerrado", async () => {
+    await send("correo a Prisma en media hora");
+    await send("sí");
+    const [a] = await pendiente("prisma");
+    expect(a).toMatchObject({ tipo: "correo", conHora: true });
+    expect(iso(a.dueAt)).toBe(min(30));
+    expect(await send("correo a Prisma en 3 días")).toMatch(/Reemplaza: Correo · /);
+    await send("sí");
+    const [b] = await pendiente("prisma");
+    await send("le escribí un correo a Prisma, no responde");
+    expect(await send("sí")).toContain("• Correo: *Sin respuesta*");
+    expect((await store.getNextAction(b.id))!.estado).toBe("hecha");
+  });
+
+  it("visita: hoy en unos minutos (cita) → reprogramada al lunes → realizada con el reporte", async () => {
+    await store.setOwner(ids[RUC.civa], frankId);
+    expect(await send("cita Civa hoy a las 9:15")).toContain("📅 Cita con *TURISMO CIVA");
+    const [a] = await pendiente("civa");
+    expect(a).toMatchObject({ tipo: "visita", conHora: true });
+    expect(iso(a.dueAt)).toBe(min(15));
+    expect(await send("reprogramar visita de Civa al lunes")).toContain("¿A qué hora");
+    expect(await send("10am")).toContain("🔁 Reprogramé la visita a *TURISMO CIVA");
+    const [b] = await pendiente("civa");
+    expect(iso(b.dueAt)).toBe("2026-11-16T15:00:00.000Z");
+    // el reporte de la visita la cierra aunque llegue antes de la hora reprogramada (como en el guion, con el reloj real)
+    await send("Visité Civa, hablé con el jefe de flota, quieren cotización");
+    await send("sí");
+    expect((await store.getNextAction(b.id))!.estado).toBe("hecha");
+  });
+});
+
 describe("visita que no se hizo y reprogramar (comando `cita`)", () => {
   async function visitaPasada(key: keyof typeof RUC, startsAt = new Date("2026-11-10T15:00:00Z")) {
     const appt = await store.addAppointment({ companyId: ids[RUC[key]], userId: frankId, startsAt, lugar: "su base de Ate", conTecnico: false, estado: "programada" });
