@@ -59,6 +59,10 @@ const fd = (pairs: [string, string][]) => {
 };
 
 beforeAll(async () => {
+  // reloj fijo: miércoles 16/12/2026 10:00 de Lima, dentro del horario de avisos (7:00–20:00). Con el reloj real, a las
+  // 20:49 el aviso al vendedor salía "fuera del horario" y la prueba dependía de la hora a la que corría.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-16T15:00:00Z"));
   configureAvisosMailer(async (m) => {
     mails.push(m);
     return { sent: true, id: `re_${mails.length}` };
@@ -81,7 +85,10 @@ beforeAll(async () => {
   await store.addActivity({ companyId: ids["20100000005"], tipo: "nota", texto: "Juan asignó la empresa a Frank Prueba.", data: { evento: "asignacion" }, occurredAt: addDays(new Date(), -59) });
 });
 
-afterAll(() => configureAvisosMailer(null));
+afterAll(() => {
+  configureAvisosMailer(null);
+  vi.useRealTimers();
+});
 
 describe("Reparto de cartera", () => {
   it("solo supervisor y administrador (el vendedor no la ve)", async () => {
