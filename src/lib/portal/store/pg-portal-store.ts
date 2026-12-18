@@ -2466,7 +2466,9 @@ export class PgPortalStore implements PortalStore {
     const sql = this.sql;
     const conds: Fragment[] = [];
     if (filter.ownerId !== undefined) conds.push(sql`owner_user_id = ${filter.ownerId}`);
+    if (filter.companyIds && !filter.companyIds.length) return [];
     if (filter.companyId !== undefined) conds.push(sql`company_id = ${filter.companyId}`);
+    if (filter.companyIds) conds.push(sql`company_id = any(${sql.array(filter.companyIds)}::int[])`);
     if (filter.etapas?.length) conds.push(sql`etapa in ${sql(filter.etapas)}`);
     if (filter.open === true) conds.push(sql`closed_at is null`);
     if (filter.open === false) conds.push(sql`closed_at is not null`);

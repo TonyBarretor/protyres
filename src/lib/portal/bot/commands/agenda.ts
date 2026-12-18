@@ -18,6 +18,7 @@
  * mandarle ese resumen y queda como aviso pendiente que se le muestra apenas escriba (notify/send.ts). Por eso la
  * confirmación no promete un aviso a la hora: dice dónde lo verá.
  */
+import { etapasPorEmpresa, type Etapa } from "../../companies/etapa";
 import { agendaConfig } from "../../agenda/settings";
 import { actionShort, scheduleNextAction } from "../../agenda/schedule";
 import { soltarEmpresa, perderOportunidad } from "../../agenda/complete";
@@ -538,7 +539,10 @@ registerPortalCommand("sin_paso", async (ctx) => {
     await ctx.reply("👌 Todas tus empresas tienen un próximo paso.");
     return;
   }
-  const list = data.sinProximoPaso.slice(0, MAX_LIST).map((s) => `• ${shortName(s.razonSocial)}`);
+  // corrida U: cada una con su etapa (Asignada · sin agendar, Contactada…: la misma etiqueta que el portal)
+  const shown = data.sinProximoPaso.slice(0, MAX_LIST);
+  const etapas = await etapasPorEmpresa(ctx.store, shown.map((s) => ({ id: s.companyId, ownerUserId: ctx.user.id })), { now: ctx.now }).catch(() => new Map<number, Etapa>());
+  const list = shown.map((s) => `• ${shortName(s.razonSocial)}${etapas.get(s.companyId) ? ` — ${etapas.get(s.companyId)!.label}` : ""}`);
   const first = shortName(data.sinProximoPaso[0].razonSocial);
   const lines = [`🧭 *Sin próximo paso* (${data.sinProximoPaso.length})`, ...list];
   if (data.sinProximoPaso.length > MAX_LIST) lines.push(`• …y ${data.sinProximoPaso.length - MAX_LIST} más`);

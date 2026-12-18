@@ -1064,6 +1064,8 @@ export type OpportunityPatch = Partial<Pick<Opportunity, "ownerUserId" | "montoE
 export interface OpportunityFilter {
   ownerId?: number;
   companyId?: number;
+  /** Corrida U: las de varias empresas en una consulta (vacío: ninguna). */
+  companyIds?: number[];
   etapas?: StageId[];
   /** true = solo abiertas (sin closed_at); false = solo cerradas. */
   open?: boolean;

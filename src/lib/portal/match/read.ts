@@ -28,6 +28,7 @@ import type { SunatConfig } from "../sunat/config";
 import { direccionVisible, enDistrito, sunatAviso, sunatEnAlerta, ubicacionEfectiva, type DireccionVisible, type SunatAviso, type UbicacionEfectiva } from "../sunat/ubicacion";
 import { sameDepartamento } from "../sunat/ubigeo";
 import { avanceDe, parseAvance, type Avance, type AvanceInfo } from "../centro/avance";
+import { etapasPorEmpresa, type Etapa } from "../companies/etapa";
 import type { TipoClienteInfo } from "../centro/tipo-cliente";
 import { loadTipoContext, parseTipoFiltro, pasaTipo, tipoDe, type TipoContext } from "./tipo";
 import type { MatchProduct, SondeoPregunta, TipoCliente } from "../store/types";
@@ -68,6 +69,8 @@ export interface MatchListCtx {
   avance: Map<number, AvanceInfo>;
   /** Preguntas clave sin responder de las empresas de la página (para el aviso al cotizar). */
   faltanClave?: Map<number, Pick<SondeoPregunta, "texto">[]>;
+  /** Corrida U: etapa de las empresas de la página (Sin asignar, Asignada · sin agendar, Agendada…). */
+  etapa?: Map<number, Etapa>;
 }
 
 // Las listas muestran desde match.minPctLista (30%); las que ya compraron la medida salen siempre.
@@ -100,6 +103,8 @@ export interface MatchCard extends MatchResultView {
   tipoInfo: TipoClienteInfo | null;
   /** Corrida P: avance del paso 1 (null sin empresa o si la vista no lo cargó). */
   avance: AvanceInfo | null;
+  /** Corrida U: etapa de la empresa (null sin empresa o si la vista no la cargó). */
+  etapa: Etapa | null;
   /** Corrida P: "Ojo: vas a cotizar sin saber quién decide…" en el panel Cotizar (null: nada que avisar o no cargado). */
   avisoCotizar: string | null;
 }
@@ -250,6 +255,7 @@ export function toCard(r: MatchResultView, viewer: MatchViewer, cfg: Pick<MatchC
     confirmado: r.detalle.fuente === "confirmado",
     tipoInfo: ctx ? tipoDeFila(ctx.tipos, r) : null,
     avance: ctx && r.companyId !== null ? (ctx.avance.get(r.companyId) ?? avanceDe(null)) : null,
+    etapa: (r.companyId !== null && ctx?.etapa?.get(r.companyId)) || null,
     avisoCotizar:
       ctx?.faltanClave && r.companyId !== null
         ? avisoCotizarTexto({ tipoCliente: r.tipoCliente ?? null, decisor: (ctx.avance.get(r.companyId) ?? avanceDe(null)).decisorIdentificado, faltanClave: ctx.faltanClave.get(r.companyId) ?? [] })
@@ -268,16 +274,19 @@ export async function loadListCtx(store: PortalStore, companyIds?: (number | nul
 }
 
 /** Completa el avance de las empresas que faltan en el contexto (la página, cuando no se filtró por avance). */
-async function withAvance(store: PortalStore, ctx: MatchListCtx, companyIds: (number | null)[], rows: Pick<MatchResultSummary, "companyId" | "tipoCliente">[] = []): Promise<MatchListCtx> {
+async function withAvance(store: PortalStore, ctx: MatchListCtx, companyIds: (number | null)[], rows: Pick<MatchResultSummary, "companyId" | "tipoCliente" | "ownerUserId">[] = []): Promise<MatchListCtx> {
   const ids = [...new Set(companyIds.filter((x): x is number => x !== null))];
   const missing = ids.filter((x) => !ctx.avance.has(x));
-  const [resumen, faltanClave] = await Promise.all([
+  // corrida U: la etapa de las empresas de la página, en la misma ronda (en lote: companies/etapa.ts)
+  const owners = ids.map((id) => ({ id, ownerUserId: rows.find((r) => r.companyId === id)?.ownerUserId ?? null }));
+  const [resumen, faltanClave, etapa] = await Promise.all([
     missing.length ? store.centroResumen(missing).catch(() => []) : Promise.resolve([]),
     faltanClavePorEmpresa(store, ids.map((id) => ({ id, tipoCliente: rows.find((r) => r.companyId === id)?.tipoCliente ?? null }))).catch(() => new Map()),
+    etapasPorEmpresa(store, owners).catch(() => new Map<number, Etapa>()),
   ]);
   const avance = new Map(ctx.avance);
   for (const id of missing) avance.set(id, avanceDe(resumen.find((r) => r.companyId === id)));
-  return { ...ctx, avance, faltanClave };
+  return { ...ctx, avance, faltanClave, etapa };
 }
 
 function runData(run: MatchRun | null): MatchRunData | null {

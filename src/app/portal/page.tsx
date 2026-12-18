@@ -9,6 +9,8 @@
  * Corrida P: filtros por avance del paso 1 (?av=) y tipo de cliente (?tc=, confirmado o sugerido); en cada empresa su
  * avance (Flota y Sin clasificar), su tipo si es otro (con "sugerido") y, si el sondeo confirmó sus medidas, CONFIRMADO con
  * esas medidas en lugar de las inferidas. Solo etiquetas: ningún dato de personas.
+ * Corrida U: la etapa de cada empresa (Sin asignar, Asignada · sin agendar, Agendada…) junto al nombre; el centro de compra
+ * queda como etiqueta secundaria ("Centro de compra: por ubicar") y el filtro se llama "Centro de compra".
  * Corrida M: sigue en /portal (enlaces con filtros intactos), segunda en el menú; al entrar se cae en la Agenda. Cada
  * empresa que se puede trabajar lleva "Agendar" (la hoja inferior).
  */
@@ -44,7 +46,8 @@ import { DIRECCION_LEGEND, DireccionLine, SunatAvisoTag } from "./_components/Di
 import { CentroTags } from "./match/tags";
 import { AgendarBoton } from "./_components/Agendar";
 import { canSeeAll } from "@/lib/portal/auth/permissions";
-import { AVANCE_LABEL, AVANCES } from "@/lib/portal/centro/avance";
+import { AVANCES, avanceOpcion } from "@/lib/portal/centro/avance";
+import { EtapaTag } from "./_components/EtapaTag";
 import { TIPO_CLIENTE_LABEL } from "@/lib/portal/centro/tipo-cliente";
 import { TIPOS_CLIENTE, type MatchSondeoInput } from "@/lib/portal/store/types";
 import "./match/match.css";
@@ -153,7 +156,7 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
       </div>
     );
   }
-  const { result, departamentos, users, distritos, avance, tipos, confirmado } = data;
+  const { result, departamentos, users, distritos, avance, tipos, confirmado, etapa } = data;
   const conf = (r: CompanyRow) => {
     const c = confirmado.get(r.id);
     return c && c.medidas.length ? c : null;
@@ -244,12 +247,12 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
             </select>
           </label>
           <label className="pt-field">
-            Avance del paso 1
+            Centro de compra
             <select name="av" defaultValue={filters.avance ?? ""}>
               <option value="">Todos</option>
               {AVANCES.map((a) => (
                 <option key={a} value={a}>
-                  {AVANCE_LABEL[a]}
+                  {avanceOpcion(a)}
                 </option>
               ))}
             </select>
@@ -364,7 +367,7 @@ export default async function ProspectosPage({ searchParams }: { searchParams: P
                       <Link className="pt-company-link" href={`/portal/empresas/${r.id}`}>
                         {r.razonSocial}
                       </Link>{" "}
-                      <ClienteTag row={r} /> {r.origen === "manual" && <ManualTag />} <SunatAvisoTag aviso={rowAviso(r)} />{" "}
+                      <EtapaTag etapa={etapa.get(r.id)} /> <ClienteTag row={r} /> {r.origen === "manual" && <ManualTag />} <SunatAvisoTag aviso={rowAviso(r)} />{" "}
                       <CentroTags avance={avance.get(r.id)} tipo={tipos.get(r.id)} confirmado={!!conf(r)} />
                       <div className="pt-muted pt-small pt-mono">RUC {r.ruc}</div>
                       <div className="pt-nivel-line">

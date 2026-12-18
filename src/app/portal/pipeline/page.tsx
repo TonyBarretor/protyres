@@ -4,6 +4,8 @@
  * Corrida M: cada oportunidad que puede tocar lleva "Agendar" (la hoja inferior: llamar, WhatsApp, correo o visita).
  * Corrida P: cada oportunidad lleva el avance del paso 1 de su empresa (Flota y Sin clasificar) o su tipo de cliente si es
  * otro; una consulta del resumen del paso 1 y una de ventas (tipo sugerido) para todo el tablero.
+ * Corrida U: cada oportunidad lleva también la etapa de su empresa (Agendada, Contactada…) cuando dice algo que la columna no
+ * dice; el centro de compra queda como etiqueta secundaria ("Centro de compra: por ubicar").
  * Corrida R: dos rondas de consultas en paralelo después de la sesión (oportunidades, usuarios y ventas; luego las
  * empresas del tablero en una sola consulta y su resumen del paso 1).
  */
@@ -23,6 +25,8 @@ import { Flash, TempChip } from "../_components/bits";
 import { avancesPorEmpresa } from "@/lib/portal/centro/avance";
 import { loadTipoContext, tipoDe } from "@/lib/portal/match/tipo";
 import { CentroTags } from "../match/tags";
+import { EtapaTag } from "../_components/EtapaTag";
+import { etapasPorEmpresa, type Etapa } from "@/lib/portal/companies/etapa";
 import "../match/match.css";
 
 export const metadata = { title: "Pipeline · Portal 360 Tyres" };
@@ -49,6 +53,8 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
   ]);
   for (const c of list) companies.set(c.id, c);
   const avance = avancesPorEmpresa(shownCompanyIds, resumen);
+  // corrida U: la etapa de las empresas del tablero, en lote (una ronda más; necesita el dueño de cada empresa)
+  const etapa = await etapasPorEmpresa(store, list).catch(() => new Map<number, Etapa>());
   const totals = pipelineTotals(cols);
   const userName = (uid: number | null) => (uid === null ? "Sin dueño" : (users.find((u) => u.id === uid)?.nombre ?? `#${uid}`));
   const back = `/portal/pipeline${ownerId !== undefined && all ? `?vendedor=${ownerId}` : ""}`;
@@ -116,7 +122,12 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
                     </Link>
                     {company && <TempChip t={company.temperatura} />}
                   </div>
-                  {company && <CentroTags avance={avance.get(o.companyId)} tipo={tipoDe(tipoCtx, company)} />}
+                  {company && (
+                    <span className="pv-tags">
+                      {etapa.get(o.companyId)?.id !== col.id && <EtapaTag etapa={etapa.get(o.companyId)} />}
+                      <CentroTags avance={avance.get(o.companyId)} tipo={tipoDe(tipoCtx, company)} />
+                    </span>
+                  )}
                   <div className="pt-small pt-muted">
                     {all && `${userName(o.ownerUserId)} · `}
                     {company ? `${fmtInt(company.unidades)} unidades` : ""}

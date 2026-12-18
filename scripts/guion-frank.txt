@@ -320,7 +320,7 @@ Fui a la oficina de ZBUSS; las unidades están en Lurín, en la antigua Panameri
 @espera-texto Panamericana Sur km 38, Lurín
 @espera-texto • Oficina visitada
 centro zbuss
-@espera-texto Decisor identificado
+@espera-texto Centro de compra: decisor identificado
 # 14. Corrida P, paso 2 (sondeo): el estado y *Completar sondeo* (una por una), el sondeo dicho todo junto con un dato que
 #     no encaja (queda como nota) y una corrección antes de guardar, el mismo por voz, y el tipo de cliente
 sondeo zbuss
@@ -401,3 +401,17 @@ reprogramar visita de transportes visita prueba al lunes
 @espera-texto ¿A qué hora
 10am
 @espera-texto 🔁 Reprogramé la visita
+# Corrida U — etiquetas: la etapa de la empresa (Sin asignar → Asignada · sin agendar → Agendada…) en `estado`, `empresa`
+#   y `sin paso`; el centro de compra con su nombre delante
+@empresa-prueba 20999888031 TRANSPORTES ETAPA PRUEBA S.A.C.
+empresa 20999888031
+@espera-texto Dueño: sin asignar
+asignarme 20999888031
+estado transportes etapa prueba
+@espera-texto Etapa: *Asignada · sin agendar* · Centro de compra: por ubicar
+sin paso
+@espera-texto TRANSPORTES ETAPA PRUEBA — Asignada · sin agendar
+llamar a transportes etapa prueba mañana a las 10
+@btn Sí, agendar || sí
+estado transportes etapa prueba
+@espera-texto Etapa: *Agendada*

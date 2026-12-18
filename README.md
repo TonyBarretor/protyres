@@ -367,6 +367,29 @@ Variables (ver `.env.example`):
 Subir ventas (supervisor/admin): .xlsx de hasta 4 MB (Vercel corta los cuerpos de más de 4,5 MB); el mismo archivo no se
 carga dos veces. `.vercelignore` evita que `vercel deploy` suba el padrón y los datos de clientes de `data/`.
 
+### Glosario: etapa y centro de compra (corrida U)
+
+Cada empresa lleva dos etiquetas con nombre propio, en Prospectos, Match Venta, la ficha, el Pipeline y el bot (`estado`,
+`empresa`, `match`, `sin paso`). Se derivan de lo registrado (`src/lib/portal/companies/etapa.ts`, `centro/avance.ts`):
+no se guardan ni cambian ningún dato.
+
+**Etapa** (la principal, junto al nombre): dónde está la empresa en el proceso.
+
+| etapa | color | cuándo |
+|---|---|---|
+| Sin asignar | gris | no tiene dueño |
+| Asignada · sin agendar | ámbar | tiene dueño y ninguna llamada, WhatsApp, correo ni visita pendiente ni hecha |
+| Agendada | azul | tiene una acción pendiente (llamada, WhatsApp, correo, visita o tarea) o una cita programada |
+| Contactada | azul | ya se le llamó, escribió o visitó (aunque tenga otra acción pendiente) |
+| Visita realizada · Cotización enviada · Negociación | verde | lo registrado (visita, cotización) o la etapa de la oportunidad abierta, la más alta |
+| Cerrado ganado | verde | una orden de compra o la oportunidad más reciente ganada |
+| Cerrado perdido | gris | la oportunidad más reciente se cerró como perdida |
+
+**Centro de compra** (secundaria, color neutro, siempre con su nombre delante): *Centro de compra: por ubicar* →
+*oficina visitada* → *ubicado* → *decisor identificado*. "Por ubicar" no quiere decir que falte la dirección: falta saber
+dónde están las unidades y las llantas (la dirección fiscal muchas veces es solo la oficina). El filtro se llama "Centro de
+compra" en Prospectos y Match Venta (`?av=`, los ids `sin_ubicar`… no cambian).
+
 ### Pedido para Patricia, proveedores y contador de stock (corrida H)
 
 - **Excel de pedido** (`oc <empresa> <n° OC>`): el detalle se agrupa por producto (varias líneas de la cotización del

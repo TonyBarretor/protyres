@@ -1,6 +1,6 @@
 /**
- * Corrida P — avance del paso 1 (centro de compra), calculado:
- *   Sin ubicar → Oficina visitada → Centro de compra ubicado → Decisor identificado.
+ * Corrida P — avance del paso 1 (centro de compra), calculado (corrida U: etiquetas con su nombre delante):
+ *   Centro de compra: por ubicar → oficina visitada → ubicado → decisor identificado.
  * Cada condición se mide por separado (el tablero cuenta cada una); la etiqueta es la más alta que se cumple:
  *  - Oficina visitada: hay una visita registrada en un lugar que NO es centro de compra.
  *  - Centro de compra ubicado: algún lugar marcado como centro de compra.
@@ -12,20 +12,34 @@ import type { CentroResumen, PapelCompra, PlaceTipo } from "../store/types";
 export const AVANCES = ["sin_ubicar", "oficina_visitada", "centro_ubicado", "decisor_identificado"] as const;
 export type Avance = (typeof AVANCES)[number];
 
-export const AVANCE_LABEL: Record<Avance, string> = {
-  sin_ubicar: "Sin ubicar",
-  oficina_visitada: "Oficina visitada",
-  centro_ubicado: "Centro de compra ubicado",
-  decisor_identificado: "Decisor identificado",
+/**
+ * Corrida U: el estado del centro de compra sin su nombre ("por ubicar", "ubicado"…), para donde ya se dice "Centro de
+ * compra" al lado (encabezado del bloque de la ficha, el filtro). Antes las listas decían "Sin ubicar" en rojo y se leía
+ * como "no tiene dirección"; ahora siempre va con su nombre delante (AVANCE_LABEL) y en color neutro.
+ */
+export const AVANCE_ESTADO: Record<Avance, string> = {
+  sin_ubicar: "por ubicar",
+  oficina_visitada: "oficina visitada",
+  centro_ubicado: "ubicado",
+  decisor_identificado: "decisor identificado",
 };
 
-/** Etiqueta corta para las listas (390 px). */
-export const AVANCE_CORTO: Record<Avance, string> = {
-  sin_ubicar: "Sin ubicar",
-  oficina_visitada: "Oficina visitada",
-  centro_ubicado: "Centro ubicado",
-  decisor_identificado: "Decisor",
+/** "Centro de compra: por ubicar" → "… oficina visitada" → "… ubicado" → "… decisor identificado". */
+export const AVANCE_LABEL: Record<Avance, string> = {
+  sin_ubicar: `Centro de compra: ${AVANCE_ESTADO.sin_ubicar}`,
+  oficina_visitada: `Centro de compra: ${AVANCE_ESTADO.oficina_visitada}`,
+  centro_ubicado: `Centro de compra: ${AVANCE_ESTADO.centro_ubicado}`,
+  decisor_identificado: `Centro de compra: ${AVANCE_ESTADO.decisor_identificado}`,
 };
+
+/** Etiqueta de las listas (390 px). Corrida U: la misma que AVANCE_LABEL (con "Centro de compra:" delante, que cabe). */
+export const AVANCE_CORTO: Record<Avance, string> = AVANCE_LABEL;
+
+/** Opción del filtro "Centro de compra" (el nombre ya está en la etiqueta del campo): "Por ubicar", "Ubicado"… */
+export function avanceOpcion(a: Avance): string {
+  const e = AVANCE_ESTADO[a];
+  return e.charAt(0).toUpperCase() + e.slice(1);
+}
 
 export const PAPEL_LABEL: Record<PapelCompra, string> = {
   decide: "Decide",

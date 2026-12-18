@@ -2,7 +2,10 @@
  * `estado <empresa>` (corrida D, punto 7): los 7 pasos del proceso comercial con la empresa (hecho / pendiente / omitido,
  * derivados de lo registrado: bot/progress.ts), la próxima acción con fecha y lo que haya en pausa con ella. Acepta nombre
  * o RUC y texto de más (como `empresa`). Es una consulta: no lleva línea de avance.
+ * Corrida U: arriba, la etapa de la empresa (la misma etiqueta que el portal: companies/etapa.ts) y su centro de compra.
  */
+import { avanceDe } from "../../centro/avance";
+import { etapaDeEmpresa } from "../../companies/etapa";
 import { formatLimaDateTime } from "../../ui/time";
 import type { Company } from "../../store/types";
 import { resolveCompany, shortName, splitCompany, unusedNote } from "../companies";
@@ -15,10 +18,11 @@ const MARK: Record<StepState, string> = { hecho: "✅", pendiente: "⬜", omitid
 
 export async function companyStatus(ctx: PortalContext, company: Company, note = ""): Promise<string> {
   const { store, now } = ctx;
-  const facts = await processFacts(store, company);
+  const [facts, etapa, resumen] = await Promise.all([processFacts(store, company), etapaDeEmpresa(store, company, { now }), store.centroResumen([company.id]).catch(() => [])]);
   const steps = processSteps(facts);
   const lines = [`📋 *Estado con ${shortName(company.razonSocial)}*`];
   if (note) lines.push(note);
+  lines.push(`Etapa: *${etapa.label}* · ${avanceDe(resumen[0]).label}`);
   for (const s of steps) lines.push(`${MARK[s.state]} ${s.n}. ${s.name} — ${s.state}`);
   // próxima acción: la de la oportunidad abierta (con su fecha), si no la próxima cita, y si no el siguiente paso
   const opp = facts.opportunity && !facts.opportunity.closedAt ? facts.opportunity : null;

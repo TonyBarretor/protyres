@@ -2112,12 +2112,15 @@ export class JsonPortalStore implements PortalStore {
   }
 
   async listOpportunities(filter: OpportunityFilter = {}): Promise<Opportunity[]> {
+    if (filter.companyIds && !filter.companyIds.length) return [];
     const etapas = filter.etapas?.length ? new Set<string>(filter.etapas) : null;
+    const ids = filter.companyIds ? new Set(filter.companyIds) : null;
     return [...this.opportunities.values()]
       .filter(
         (o) =>
           (filter.ownerId === undefined || o.ownerUserId === filter.ownerId) &&
           (filter.companyId === undefined || o.companyId === filter.companyId) &&
+          (!ids || ids.has(o.companyId)) &&
           (!etapas || etapas.has(o.etapa)) &&
           (filter.open === undefined || (o.closedAt === null) === filter.open),
       )

@@ -164,6 +164,9 @@ async function scenario(s: PortalStore, trace: (label: string, v: unknown) => vo
   trace("owner.release", await s.setOwner(B, null, { onlyIfOwner: juan.id }));
   trace("opp.listOpen", (await s.listOpportunities({ open: true })).map((o) => o.id));
   trace("opp.listClosed", (await s.listOpportunities({ open: false, etapas: ["cerrado_perdido"] })).map((o) => o.id));
+  // corrida U: las de varias empresas en una consulta (la etapa de cada empresa de una página); vacío: ninguna
+  trace("opp.listCompanyIds", (await s.listOpportunities({ companyIds: [A, B] })).map((o) => [o.companyId, o.etapa]));
+  trace("opp.listCompanyIdsEmpty", await s.listOpportunities({ companyIds: [] }));
   trace("opp.history", await s.stageHistory(op.id));
   trace("opp.historyFor", await s.stageHistoryFor([op.id, op2.id, op.id]));
 

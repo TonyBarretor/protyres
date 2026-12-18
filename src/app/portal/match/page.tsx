@@ -143,7 +143,7 @@ function Chips({ p, cortes, distritos }: { p: MatchParams; cortes: number[]; dis
       {rest.map(chip)}
       {/* corrida P: tipo de cliente (por defecto Flota y Sin clasificar) y avance del paso 1 */}
       <AutoSubmitSelect name="tc" value={p.filters.tipo ?? ""} label="Tipo de cliente" hidden={filterSelectHidden(p, "tipo")} options={tipoOpciones()} />
-      <AutoSubmitSelect name="av" value={p.filters.avance ?? ""} label="Avance del paso 1" hidden={filterSelectHidden(p, "avance")} options={AVANCE_OPCIONES} />
+      <AutoSubmitSelect name="av" value={p.filters.avance ?? ""} label="Centro de compra" hidden={filterSelectHidden(p, "avance")} options={AVANCE_OPCIONES} />
       {hasFilters(p.filters) && (
         <Link href={matchHref(p, { filters: {} })} className="mv-chip mv-chip-clear" scroll={false}>
           Quitar filtros

@@ -212,10 +212,8 @@
 .mv-badge-conf { background: #0e7a3e; color: #fff; }
 .pv-tags { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; }
 .pv-tag { display: inline-block; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.03em; padding: 0.05rem 0.35rem; border-radius: 4px; white-space: nowrap; vertical-align: middle; border: 1px solid transparent; }
-.pv-av-sin_ubicar { background: #fef3f2; color: #b42318; border-color: #fecdca; }
-.pv-av-oficina_visitada { background: #fffaeb; color: #93370d; border-color: #fedf89; }
-.pv-av-centro_ubicado { background: #eff8ff; color: #175cd3; border-color: #b2ddff; }
-.pv-av-decisor_identificado { background: #ecfdf3; color: #067647; border-color: #abefc6; }
+/* corrida U: el centro de compra es una etiqueta secundaria, en color neutro (antes "Sin ubicar" en rojo se leía como "no tiene dirección") */
+.pv-av-sin_ubicar, .pv-av-oficina_visitada, .pv-av-centro_ubicado, .pv-av-decisor_identificado { background: #f7f8fa; color: #4a505a; border-color: var(--line, #e2e4e9); font-weight: 600; }
 .pv-tipo { background: #f4f5f7; color: #475467; border-color: #d0d5dd; }
 .pv-tipo-sug { border-style: dashed; }
 .pv-conf { background: #0e7a3e; color: #fff; text-transform: uppercase; }

@@ -69,7 +69,9 @@ describe("pantallas con centro de compra, sondeo y tipo de cliente", () => {
     expect(html).toContain("CARGA MIXTA DEMO SAC");
     expect(html).toContain('mv-badge mv-badge-conf">confirmado');
     expect(html).toContain("estimado · flota");
-    expect(html).toContain("Sin ubicar");
+    // corrida U: el comportamiento pedido cambia la etiqueta: el centro de compra va con su nombre delante y en color neutro
+    expect(html).toContain("Centro de compra: por ubicar");
+    expect(html).not.toContain("Sin ubicar");
     expect(html).toContain('name="tc"');
     expect(html).toContain('name="av"');
     expect(html).not.toContain("Persona Secreta");
@@ -95,18 +97,46 @@ describe("pantallas con centro de compra, sondeo y tipo de cliente", () => {
     expect(html).toContain('name="av"');
     expect(html).toContain('name="tc"');
     expect(html).toContain("pv-tag pv-conf");
-    expect(html).toContain("Centro ubicado");
+    // corrida U: el comportamiento pedido cambia la etiqueta: el centro de compra va con su nombre delante y en color neutro
+    expect(html).toContain("Centro de compra: ubicado");
     expect(html).toContain("Leasing · sugerido");
     const centro = renderToStaticMarkup(await ProspectosPage({ searchParams: Promise.resolve({ av: "centro_ubicado" }) }));
     expect(centro).toContain("BUSES DEL SUR DEMO SAC");
     expect(centro).not.toContain("CARGA MIXTA DEMO SAC");
   });
 
+  // corrida U: la etapa (principal, junto al nombre) y el centro de compra como etiqueta secundaria neutra
+  it("Corrida U: cada empresa con su etapa (Sin asignar gris, Asignada · sin agendar ámbar, Agendada) en Prospectos, Match Venta y Pipeline", async () => {
+    const { default: ProspectosPage } = await import("../page");
+    const pros = renderToStaticMarkup(await ProspectosPage({ searchParams: Promise.resolve({}) }));
+    expect(pros).toContain('<span class="pt-etapa pt-etapa-gris" data-etapa="sin_asignar"');
+    expect(pros).toContain('<span class="pt-etapa pt-etapa-ambar" data-etapa="asignada_sin_agendar"');
+    expect(pros).toContain('data-etapa="agendada"');
+    expect(pros).toContain("Asignada · sin agendar");
+    // el filtro se llama Centro de compra; ningún "Sin ubicar" ni rojo
+    expect(pros).toContain("Centro de compra<select");
+    expect(pros).toContain(">Por ubicar</option>");
+    expect(pros).not.toContain("Sin ubicar");
+    expect(pros).not.toContain("Avance del paso 1");
+    const { default: MatchPage } = await import("./page");
+    const el = (await MatchPage({ searchParams: Promise.resolve({ vista: "empresas" }) })) as { type: (p: unknown) => Promise<React.ReactElement>; props: unknown };
+    const match = renderToStaticMarkup(await el.type(el.props));
+    expect(match).toContain('data-etapa="asignada_sin_agendar"');
+    expect(match).toContain('data-etapa="agendada"');
+    // "Sin dueño" ya dice que no está asignada: no se repite "Sin asignar"
+    expect(match).not.toContain('data-etapa="sin_asignar"');
+    expect(match).toContain("Centro de compra: todos");
+    const { default: PipelinePage } = await import("../pipeline/page");
+    const pipe = renderToStaticMarkup(await PipelinePage({ searchParams: Promise.resolve({}) }));
+    expect(pipe).toContain('data-etapa="asignada_sin_agendar"');
+  });
+
   it("Pipeline: el avance de cada empresa", async () => {
     const { default: PipelinePage } = await import("../pipeline/page");
     const html = renderToStaticMarkup(await PipelinePage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("BUSES DEL SUR DEMO SAC");
-    expect(html).toContain("Centro ubicado");
+    // corrida U: el comportamiento pedido cambia la etiqueta: el centro de compra va con su nombre delante y en color neutro
+    expect(html).toContain("Centro de compra: ubicado");
   });
 
   // corrida M: Hoy pasó a ser la Agenda; "Te falta para avanzar" queda como tareas "Para avanzar" en la pestaña Hoy y
