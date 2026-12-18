@@ -101,7 +101,7 @@ async function replaceWith(store: PortalStore, old: NextAction, patch: Partial<N
     { companyId: old.companyId, opportunityId: old.opportunityId, contactId: old.contactId, userId: old.userId, tipo: old.tipo, esPaso: old.esPaso, dueAt, conHora, nota: nota ?? old.nota, origen: old.origen, origenRef: old.origenRef, appointmentId, intento: old.intento, createdBy: user.id, at: now },
     { replacePending: true },
   );
-  alCambiarTareas(store, [closed.id, action?.id]); // corrida S: correo programado (cancela el de la vieja, programa el de la nueva)
+  alCambiarTareas(store, [closed.id, action?.id], { now }); // corrida S (U: aviso previo con el reloj de quien reprograma): correo programado (cancela el de la vieja, programa el de la nueva)
   return { closed, created: action! };
 }
 
@@ -129,7 +129,7 @@ export async function noFui(store: PortalStore, input: Base & { motivo: string |
     await setMirror(store, created);
   } else {
     closed = (await store.updateNextAction(action.id, { estado: "no_realizada", resultado: "no_fui", motivo, doneAt: now, doneBy: input.user.id }, { onlyIfEstado: "pendiente" })) ?? action;
-    alCambiarTareas(store, [closed.id]);
+    alCambiarTareas(store, [closed.id], { now });
   }
   const activity =
     action.companyId !== null
@@ -196,7 +196,7 @@ export async function posponer(store: PortalStore, input: Base & { dueAt: Date; 
   if (Number.isNaN(input.dueAt.getTime())) return { ok: false, reason: "fecha_invalida", text: "Fecha no válida." };
   const nota = input.nota?.trim() || null; // corrida U: la nota editada en el formulario de "Otra fecha"
   const moved = (await store.updateNextAction(action.id, { dueAt: input.dueAt, conHora: input.conHora ?? false, ...(nota ? { nota } : {}) }, { onlyIfEstado: "pendiente" })) ?? action;
-  alCambiarTareas(store, [moved.id]); // corrida S: mueve (PATCH) o cancela su correo programado
+  alCambiarTareas(store, [moved.id], { now }); // corrida S (U: rearma el aviso previo y el posterior): mueve (PATCH) o cancela su correo programado
   await setMirror(store, moved);
   // corrida S: mueve (mismo UID, SEQUENCE mayor) o cancela la invitación por correo de una llamada o tarea con hora
   if (moved.tipo !== "visita") await calendarioTrasCambio(store, [moved.userId], now);

@@ -70,7 +70,8 @@ describe("tarea con hora (10 minutos antes; visitas 60)", () => {
     expect(pushes).toHaveLength(0);
     await correrDisparador(store, { now: at("10:20") });
     expect(pushes).toHaveLength(1);
-    expect(pushes[0].p).toMatchObject({ title: "Llamar a TRANSPORTES PRISMA SAC", body: "Hoy a las 10:30 (en 10 min).", url: expect.stringMatching(/^\/portal\/agenda\?tarea=na%3A\d+$/) });
+    // corrida U: la hora absoluta dice "(hora de Lima)" (el comportamiento pedido cambió: hay quien usa el teléfono en otra zona)
+    expect(pushes[0].p).toMatchObject({ title: "Llamar a TRANSPORTES PRISMA SAC", body: "Hoy a las 10:30 (hora de Lima), en 10 min.", url: expect.stringMatching(/^\/portal\/agenda\?tarea=na%3A\d+$/) });
     expect(pushes[0].p.actions?.map((a) => a.action)).toEqual(["hecho", "reprogramar"]);
   });
 
@@ -103,7 +104,8 @@ describe("tarea con hora (10 minutos antes; visitas 60)", () => {
     await correrDisparador(store, { now: at("10:25") });
     await store.updateNextAction(a!.id, { dueAt: at("11:00") });
     await correrDisparador(store, { now: at("10:55") });
-    expect(pushes.map((x) => x.p.body)).toEqual(["Hoy a las 10:30 (en 5 min).", "Hoy a las 11:00 (en 5 min)."]);
+    // corrida U: "(hora de Lima)" en la hora absoluta (cambio pedido)
+    expect(pushes.map((x) => x.p.body)).toEqual(["Hoy a las 10:30 (hora de Lima), en 5 min.", "Hoy a las 11:00 (hora de Lima), en 5 min."]);
   });
 
   it("sin teléfono: correo corto con los botones de un toque y sin costos", async () => {

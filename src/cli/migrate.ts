@@ -982,6 +982,12 @@ export const STATEMENTS = [
   `alter table companies add column if not exists sector_confirmado text`,
   `alter table companies add column if not exists sector_confirmado_by integer`,
   `alter table companies add column if not exists sector_confirmado_at timestamptz`,
+  // Corrida U (avisos): diagnóstico de cada aviso. Respuesta del servicio de push por dispositivo, por qué no salió (o
+  // qué pasó con su respaldo por correo) y la confirmación del teléfono (mostrado / abierto, desde public/sw.js).
+  `alter table reminder_sends add column if not exists provider_status text`,
+  `alter table reminder_sends add column if not exists motivo text`,
+  `alter table reminder_sends add column if not exists mostrado_at timestamptz`,
+  `alter table reminder_sends add column if not exists abierto_at timestamptz`,
 ];
 
 /** Desde aquí empiezan las sentencias del portal: antes de ejecutarlas se pasa la guardia (migrate-guard.ts). */

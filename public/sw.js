@@ -6,11 +6,19 @@
  * NO guarda en caché ninguna pantalla con datos (costos, clientes): solo la página sin conexión. No toca /portal/login, ni
  * /encuesta/**, /p/**, /api/**, /r/** (ni nada fuera de /portal), ni lo que no sea una navegación GET.
  * Se registra con alcance /portal desde "Avisos" (src/app/portal/avisos/TelefonoCliente.tsx).
+ *
+ * Corrida U — confirmación de entrega: después de mostrar la notificación (y en el mismo event.waitUntil, para que iOS no
+ * corte el service worker antes) avisa al servidor con la firma que trae el aviso (`ack`): POST /api/avisos/mostrado
+ * { t, ev: "mostrado", visible } y, al tocarla, { t, ev: "abierto" }. `visible` dice si el teléfono la dejó a la vista
+ * (getNotifications la devuelve). Sin red, la confirmación se pierde (el servidor manda el respaldo por correo); nunca
+ * impide mostrarla. Un push sin contenido o con contenido roto igual muestra una notificación (iOS exige mostrar una
+ * por cada push o retira el permiso).
  */
 const OFFLINE_CACHE = "protyres-offline-v1";
 const OFFLINE_URL = "/offline.html";
 const HOME = "/portal/agenda";
 const NUNCA = ["/portal/login", "/api/", "/encuesta/", "/p/", "/r/"];
+const CONFIRMAR = "/api/avisos/mostrado";
 
 /** ¿Este pedido lo atiende el service worker? Solo navegaciones GET a pantallas del portal (puro: lo prueban). */
 function debeAtender(method, mode, href, origin) {
@@ -65,16 +73,48 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(fetch(r).catch(() => caches.match(OFFLINE_URL).then((res) => res || new Response("Sin conexión", { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } }))));
 });
 
+/** Confirma al servidor (nunca lanza: sin red, el respaldo por correo lo cubre). */
+function confirmar(ack, ev, extra) {
+  if (!ack) return Promise.resolve();
+  const body = Object.assign({ t: String(ack), ev: ev }, extra || {});
+  try {
+    return fetch(self.location.origin + CONFIRMAR, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: true, credentials: "omit" }).then(
+      () => undefined,
+      () => undefined,
+    );
+  } catch (e) {
+    return Promise.resolve();
+  }
+}
+
+/** ¿El teléfono la dejó a la vista? null si no se puede saber. */
+function visibleCon(tag) {
+  const reg = self.registration;
+  if (!tag || !reg.getNotifications) return Promise.resolve(null);
+  return reg.getNotifications({ tag: tag }).then(
+    (list) => Array.isArray(list) && list.length > 0,
+    () => null,
+  );
+}
+
 self.addEventListener("push", (event) => {
   let d = {};
   try {
-    d = event.data ? event.data.json() : {};
+    d = event.data ? event.data.json() || {} : {};
   } catch (e) {
-    d = { title: "360 Tyres", body: event.data ? event.data.text() : "" };
+    let t = "";
+    try {
+      t = event.data ? event.data.text() : "";
+    } catch (e2) {
+      t = "";
+    }
+    d = { title: "360 Tyres", body: t };
   }
+  const data = { url: d.url || HOME };
+  if (d.ack) data.ack = String(d.ack);
   const opts = {
-    body: d.body || "",
-    data: { url: d.url || HOME },
+    body: d.body || "Tienes un aviso en tu Agenda.",
+    data: data,
     icon: "/icons/icon-192.png",
     badge: "/icons/badge-96.png",
     lang: "es-PE",
@@ -84,21 +124,24 @@ self.addEventListener("push", (event) => {
     opts.renotify = true;
   }
   if (Array.isArray(d.actions) && d.actions.length) opts.actions = d.actions.slice(0, 2).map((a) => ({ action: String(a.action), title: String(a.title) }));
-  event.waitUntil(self.registration.showNotification(d.title || "360 Tyres", opts));
+  event.waitUntil(
+    self.registration
+      .showNotification(d.title || "360 Tyres", opts)
+      .then(() => (data.ack ? visibleCon(opts.tag).then((v) => confirmar(data.ack, "mostrado", { visible: v })) : undefined)),
+  );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data = event.notification.data || {};
   const href = destino(data.url, event.action, self.location.origin);
-  event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-      for (const c of list) {
-        if (c.url.startsWith(self.location.origin + "/portal") && "focus" in c) {
-          return c.focus().then((w) => ((w || c).navigate ? (w || c).navigate(href) : null));
-        }
+  const abrir = self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    for (const c of list) {
+      if (c.url.startsWith(self.location.origin + "/portal") && "focus" in c) {
+        return c.focus().then((w) => ((w || c).navigate ? (w || c).navigate(href) : null));
       }
-      return self.clients.openWindow ? self.clients.openWindow(href) : null;
-    }),
-  );
+    }
+    return self.clients.openWindow ? self.clients.openWindow(href) : null;
+  });
+  event.waitUntil(Promise.all([abrir, confirmar(data.ack, "abierto")]));
 });

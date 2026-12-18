@@ -232,7 +232,7 @@ export async function scheduleNextAction(store: PortalStore, input: ScheduleNext
   );
   const saved = action!;
   // corrida S: correo programado de respaldo del aviso a la hora (no espera ni lanza)
-  alCambiarTareas(store, [saved.id, replaced?.id]);
+  alCambiarTareas(store, [saved.id, replaced?.id], { now }); // corrida U: y el aviso previo si ya entró en su ventana
   if (!mirrorDone) opportunity = (await setMirror(store, saved, typeof input.espejo === "string" ? input.espejo : null)) ?? opportunity;
   const label = tipoLabel(cfg, saved.tipo);
   const lines = [
