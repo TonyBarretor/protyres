@@ -111,7 +111,7 @@ function Item({ it, checked }: { it: PropuestaItem; checked: boolean }) {
           <span className="pt-small pt-muted">{it.explicacion}</span>
         </span>
       </label>
-      <Link className="pt-small" href={`/portal/empresas/${it.companyId}`}>
+      <Link className="pt-small rp-ficha" href={`/portal/empresas/${it.companyId}`}>
         Ver ficha
       </Link>
     </li>

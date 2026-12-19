@@ -88,7 +88,9 @@ export async function CorreosCard({ user, prefs, generales, searchParams }: Avis
             Llegan a <strong>{email}</strong>. Los botones del correo registran sin iniciar sesión (te piden confirmar).
           </>
         ) : (
-          <>No tienes correo registrado: pídeselo al administrador. Mientras tanto te llega solo el resumen por WhatsApp.</>
+          <>
+            No tienes correo registrado: escríbelo en <a href="#mi-correo">Mi correo</a>. Mientras tanto te llega solo el resumen por WhatsApp.
+          </>
         )}
       </p>
       <form action={guardarPrefsCorreoAction}>

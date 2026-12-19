@@ -48,3 +48,5 @@
 /* casilla de la selección múltiple en Prospectos (solo supervisor y administrador) */
 .rp-pick { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 44px; min-width: 44px; font-size: 0.85rem; color: var(--muted); cursor: pointer; }
 .rp-pick input { width: 22px; height: 22px; }
+/* "Ver ficha" de cada empresa propuesta: objetivo táctil de 44 px (pasada a 390 px: medía 16 px) */
+.rp-ficha { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.25rem 0 2.1rem; }

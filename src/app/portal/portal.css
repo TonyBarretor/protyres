@@ -214,7 +214,8 @@ body:has(.pt-shell) {
 .pt-shell button.pt-btn-primary { background: var(--accent); border-color: var(--accent); color: var(--ink); }
 .pt-btn-primary:hover { background: #e6a900; }
 .pt-btn-dark,
-.pt-shell button.pt-btn-dark { background: var(--ink); border-color: var(--ink); color: #fff; }
+.pt-shell button.pt-btn-dark,
+.pt-shell a.pt-btn-dark { background: var(--ink); border-color: var(--ink); color: #fff; }
 .pt-btn-danger,
 .pt-shell button.pt-btn-danger { color: var(--danger); }
 .pt-btn-sm,

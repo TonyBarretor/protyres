@@ -42,6 +42,9 @@ describe("CorreosCard", () => {
     const t = visible(await render({ ...base, email: null }, { correos_ok: "Listo: guardé tus preferencias de correo." }));
     expect(t).toContain("No tienes correo registrado");
     expect(t).toContain("resumen por WhatsApp");
+    // corrida U: cada usuario carga su correo en "Mi correo" (antes decía "pídeselo al administrador")
+    expect(t).toContain("escríbelo en Mi correo");
+    expect(t).not.toContain("pídeselo al administrador");
     expect(t).toContain("Listo: guardé tus preferencias de correo.");
   });
 

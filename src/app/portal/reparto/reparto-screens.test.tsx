@@ -255,3 +255,13 @@ describe("Avisos: interruptor del aviso semanal de empresas sin contactar", () =
     expect((await prefsDe(store, frank.id)).sinContactar).toBe(false);
   });
 });
+
+describe("estilos", () => {
+  it("un enlace con aspecto de botón oscuro («Proponer cartera») se lee: texto blanco sobre fondo oscuro", async () => {
+    // pasada en navegador a 390 px: `.pt-shell a { color: inherit }` le ganaba a `.pt-btn-dark` y el enlace quedaba negro sin texto
+    const { readFileSync } = await import("node:fs");
+    const path = await import("node:path");
+    const css = readFileSync(path.join(__dirname, "..", "portal.css"), "utf8");
+    expect(/\.pt-shell a\.pt-btn-dark\s*\{[^}]*color:\s*#fff/.test(css)).toBe(true);
+  });
+});
