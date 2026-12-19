@@ -109,7 +109,7 @@ export function avisoComoTeFue(t: TareaAviso, o: { userId: number; now: Date; en
 
 const plural = (n: number, uno: string, varios: string) => (n === 1 ? `1 ${uno}` : `${n} ${varios}`);
 
-/** "Tienes 3 tareas atrasadas" (una vez al día). */
+/** "Tienes 3 tareas atrasadas" (todas en una; qué días: core.ts tocaAvisoAtraso). */
 export function avisoVencidas(ts: (TareaAviso & { diasAtraso: number })[], o: { env: Env; dedupeKey: string }): AvisoDatos {
   const titulo = `Tienes ${plural(ts.length, "tarea atrasada", "tareas atrasadas")}`;
   const lineas = ts.slice(0, 3).map((t) => `${cap(queHacer(t))}${t.diasAtraso > 0 ? ` (${plural(t.diasAtraso, "día", "días")})` : ""}`);

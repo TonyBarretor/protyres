@@ -2,7 +2,7 @@
  * Corrida S, punto 1 — "Tu día": el correo de la mañana de cada vendedor (8:00 de Lima, en el cron diario; Vercel Hobby
  * lo corre con un desfase de hasta 59 minutos, entre las 8:00 y las 8:59).
  *
- * Asunto con los números ("Tu día: 3 llamadas, 1 visita · 2 atrasadas"). Cuerpo: primero lo atrasado (con cuántos días),
+ * Asunto con los números ("Tu día: 3 llamadas, 1 visita, 2 atrasadas"; corrida U: con comas, como lo ve el teléfono). Cuerpo: primero lo atrasado (con cuántos días),
  * luego lo de hoy agrupado por tipo y por hora (el orden de la Agenda), una línea con lo de mañana y "Abrir mi Agenda".
  * Cada tarea con sus botones de un toque. Sin nada pendiente ni atrasado para hoy no se envía. Todo sale de loadAgenda
  * (mismas reglas que la pantalla Agenda); "Para avanzar" (sugerencias de sondeo) no entra.
@@ -19,6 +19,7 @@ import { avisosGenerales, esDiaSinAvisos, prefsDe } from "../prefs";
 import { enviar, destinatariosAgenda, nuevoReporte, type CorreoAviso, type CorreoJobDeps, type CorreoJobReport, type Env } from "./comun";
 import { botonAncho, COLOR, documento, esc, parrafo, plural, primerNombre, titulo } from "./plantilla";
 import { contactosDeTareas, contarFrase, contarPorGrupo, empresaCorta, renderTarea } from "./tareas";
+import { queHacer } from "../disparador/textos";
 
 /** Tope de tareas por sección (el resto: "…y N más en tu Agenda"). */
 const MAX_POR_SECCION = 12;
@@ -49,7 +50,7 @@ export function construirTuDia(i: TuDiaInput): CorreoAviso | null {
 
   const partes = contarPorGrupo(hoy);
   const atr = atrasadas.length ? plural(atrasadas.length, "atrasada", "atrasadas") : "";
-  const subject = `Tu día: ${[partes.join(", "), atr].filter(Boolean).join(" · ")}`;
+  const subject = `Tu día: ${[...partes, atr].filter(Boolean).join(", ")}`;
 
   const manana = limaDateKey(addDays(limaStartOfDay(now), 1));
   const deManana = agenda.semana.find((d) => d.day === manana)?.tareas ?? [];
@@ -87,8 +88,7 @@ export function construirTuDia(i: TuDiaInput): CorreoAviso | null {
   const pie = `Te llega porque tienes activo «Tu día» por correo; cámbialo en <a href="${esc(`${base}/portal/avisos`)}" style="color:${COLOR.muted}">Avisos</a>. Los botones registran sin iniciar sesión (te piden confirmar) y vencen en ${i.horas} horas.`;
   text.push("", `Cambia tus avisos en ${base}/portal/avisos`);
 
-  const primeras = [...atrasadas, ...hoy].slice(0, 3).map((t) => `${t.titulo} ${empresaCorta(t)}${t.conHora && !t.atrasada ? ` ${formatLimaTime(t.dueAt)}` : ""}`);
-  const body = `${atrasadas.length ? `${plural(atrasadas.length, "atrasada", "atrasadas")}. ` : ""}${primeras.join(" · ")}`.slice(0, 160);
+  const body = textoTelefono(atrasadas, hoy);
   return {
     subject,
     html: documento({ asunto: subject, preheader: resumen, saludo: `Buenos días, ${primerNombre(i.user.nombre)}`, subtitulo: formatLimaDay(now), cuerpo: html.join("\n"), pie }),
@@ -97,6 +97,25 @@ export function construirTuDia(i: TuDiaInput): CorreoAviso | null {
     taskKeys: [...atrasadas, ...hoy].map((t) => t.key),
   };
 }
+
+/**
+ * Corrida U (teléfono real, 19/12): el texto de la notificación no repite el número del título ("1 atrasada"): dice la
+ * primera tarea concreta con su hora. Primero la de hoy con hora más temprana, si no la primera de hoy, si no la primera
+ * atrasada (con desde cuándo y la hora que tenía). "Llamar a ZBUSS a las 10:00 (hora de Lima) · y 4 más".
+ */
+export function textoTelefono(atrasadas: AgendaTask[], hoy: AgendaTask[]): string {
+  const conHora = hoy.filter((t) => t.conHora).sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime());
+  const t = conHora[0] ?? hoy[0] ?? atrasadas[0];
+  if (!t) return "";
+  const que = cap(queHacer({ ...t, razonSocial: t.razonSocial ? empresaCorta(t) : null }));
+  const hora = t.conHora ? `${formatLimaTime(t.dueAt)} (hora de Lima)` : null;
+  const cuando = t.atrasada || t.diasAtraso > 0 ? ` (atrasada ${atrasoCorto(t)}${hora ? `, era a las ${hora}` : ""})` : hora ? ` a las ${hora}` : "";
+  const resto = atrasadas.length + hoy.length - 1;
+  return `${que}${cuando}${resto > 0 ? ` · y ${resto} más` : ""}`.slice(0, 160);
+}
+
+const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+const atrasoCorto = (t: AgendaTask) => (t.diasAtraso <= 0 ? "desde hoy" : t.diasAtraso === 1 ? "desde ayer" : `hace ${t.diasAtraso} días`);
 
 export const tuDiaKey = (userId: number, now: Date): string => `tu_dia:${userId}:${limaDateKey(now)}`;
 

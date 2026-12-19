@@ -70,6 +70,13 @@ export const AvisosSchema = z.looseObject({
   semanal: z.boolean().default(true),
   /** Atraso (días) desde el que una tarea sale resaltada en el correo semanal. */
   diasAtrasoEscalar: z.number().int().min(1).default(5),
+  /**
+   * Corrida U: el aviso aparte de atrasadas (teléfono o correo) sale cuando alguna lleva exactamente uno de estos días de
+   * atraso y, pasado el último, cada `vencidasCadaDias` días (7: los días 7, 14, 21…; 0: nunca más). Siempre en una sola
+   * notificación con todas las atrasadas. Si ese día ya salió "Tu día" (que las incluye), no sale.
+   */
+  vencidasDias: z.array(z.number().int().min(1)).default([1, 3]),
+  vencidasCadaDias: z.number().int().min(0).default(7),
   /** Vigencia de los enlaces de un toque del correo (horas). */
   enlaceHoras: z.number().int().min(1).default(72),
   /** Preferencias por defecto de cada usuario (cada uno las cambia en "Avisos"). */

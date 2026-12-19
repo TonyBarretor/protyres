@@ -94,7 +94,9 @@ describe("Tu día (correo de la mañana)", () => {
     const agenda = await loadAgenda(store, frank, { now: MANANA, sugerencias: false });
     const c = construirTuDia({ user: frank, agenda, now: MANANA, env: ENV, horas: 72, contactos: await contactosDeTareas(store, agenda.pendientes) })!;
     expect(c).not.toBeNull();
-    expect(c.subject).toBe("Tu día: 1 llamada, 1 WhatsApp, 1 visita, 1 tarea · 1 atrasada");
+    // corrida U (teléfono real, 19/12): "Tu día: 1 atrasada" como título y "1 atrasada." al empezar el texto se repetían;
+    // ahora el título une todo con comas y el texto dice la primera tarea concreta con su hora
+    expect(c.subject).toBe("Tu día: 1 llamada, 1 WhatsApp, 1 visita, 1 tarea, 1 atrasada");
     const t = visible(c.html);
     // atrasadas primero, con cuántos días
     expect(t.indexOf("Atrasadas")).toBeGreaterThan(-1);
@@ -142,6 +144,8 @@ describe("Tu día (correo de la mañana)", () => {
     expect(c.text).toContain("Abrir mi Agenda: https://portal.example.pe/portal/agenda");
     // push corto
     expect(c.push.title).toBe(c.subject);
+    expect(c.push.body).toBe("Llamar a ZBUSS a las 10:00 (hora de Lima) · y 4 más");
+    expect(c.push.body).not.toMatch(/atrasada/);
     expect(c.push.url).toBe("/portal/agenda");
     expect(c.taskKeys).toContain(`na:${na.llamarA}`);
     expect(c.taskKeys).not.toContain(`na:${na.llamarM}`);
@@ -153,6 +157,18 @@ describe("Tu día (correo de la mañana)", () => {
     expect(visible(c.html)).toMatch(/CIVA SAC Enviar cotización · sin hora/);
     const vacia = await loadAgenda(store, juan, { now: MANANA, sugerencias: false });
     expect(construirTuDia({ user: juan, agenda: vacia, now: MANANA, env: ENV, horas: 72 })).toBeNull();
+  });
+
+  it("solo atrasadas: el texto del teléfono dice la primera con desde cuándo (y su hora si la tenía), sin repetir el número", async () => {
+    for (const id of [na.llamarZ, na.visitaP, na.cotizC, na.whatsN]) await store.updateNextAction(id, { estado: "cancelada" });
+    const z = (await store.createNextAction({ companyId: ids.Z, userId: frank.id, tipo: "llamar", dueAt: lima("2026-12-15", "15:35"), conHora: true, nota: null, origen: "agenda", at: new Date("2026-12-10T15:00:00Z") })).action!.id;
+    const agenda = await loadAgenda(store, frank, { now: MANANA, sugerencias: false });
+    const c = construirTuDia({ user: frank, agenda, now: MANANA, env: ENV, horas: 72 })!;
+    expect(c.push.title).toBe("Tu día: 2 atrasadas");
+    expect(c.push.body).toMatch(/^Llamar a (ANCRO|ZBUSS) \(atrasada /);
+    expect(c.push.body).toMatch(/ · y 1 más$/);
+    expect(c.push.body).not.toMatch(/^2 atrasadas/);
+    expect(z).toBeGreaterThan(0);
   });
 
   it("runTuDia: un correo por vendedor con algo; nada al que no tiene; una sola vez por día (idempotente)", async () => {

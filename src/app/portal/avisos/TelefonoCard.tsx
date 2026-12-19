@@ -42,7 +42,7 @@ export async function TelefonoCard({ user, prefs, generales, searchParams }: Avi
   const tipos: { k: keyof typeof p; label: string }[] = [
     { k: "tareaConHora", label: `Tarea con hora: ${generales.minutosAntes} minutos antes (visitas, ${generales.minutosAntesVisita})` },
     { k: "comoTeFue", label: "“¿Cómo te fue?” cuando pasa la hora de una visita o llamada sin registrar" },
-    { k: "vencidas", label: "Tareas atrasadas (una vez al día)" },
+    { k: "vencidas", label: `Tareas atrasadas (días ${[...generales.vencidasDias, ...(generales.vencidasCadaDias ? [`luego cada ${generales.vencidasCadaDias} días`] : [])].join(", ")}; no si ya llegó «Tu día»)` },
     { k: "tuDia", label: "“Tu día” por la mañana" },
     { k: "encuesta", label: "Respuesta nueva de una encuesta" },
   ];

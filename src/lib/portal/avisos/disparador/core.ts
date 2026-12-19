@@ -11,7 +11,8 @@
  *     aviso "en 10 minutos" tarde no sirve). Si la tarea ya tiene su correo programado para esa hora, no se repite.
  *   - "¿Cómo te fue?": una visita o llamada con hora que sigue sin registrar 15 min después de la hora (visitas 60), el
  *     mismo día de Lima. Una vez.
- *   - atrasadas: una vez al día (desde las 9:00, después de "Tu día"), las de días anteriores.
+ *   - atrasadas: desde las 9:00, en UNA notificación, solo los días que toca (avisos.vencidasDias / vencidasCadaDias: el
+ *     día 1, el 3 y luego una vez por semana) y nunca si ese día ya salió "Tu día", que las incluye (corrida U).
  *   - respuesta nueva de encuesta (survey/seen.ts: las no vistas del alcance del usuario) de las últimas 24 h.
  * Tolera disparos irregulares (cada 5 min, cada 15 o solo al usar): la ventana se mira contra `now` y cada aviso tiene
  * su dedupeKey (reminder_sends), así dos corridas seguidas o a la vez avisan una sola vez.
@@ -26,7 +27,7 @@ import { loadAgenda } from "../../agenda/load";
 import type { PortalStore, PortalUser } from "../../store/types";
 import { unseenSurveyResponses } from "../../survey/seen";
 import { limaDateKey } from "../../ui/time";
-import type { AvisoTipo } from "../config";
+import type { AvisosConfig, AvisoTipo } from "../config";
 import { notifyUser, type AvisoDatos, type NotifyResult } from "../notify";
 import { avisosGenerales, dentroDeHorario, esDiaSinAvisos, limaMinutes, prefsDe } from "../prefs";
 import { claveTarde, cubiertoPorProgramado, minutosAntesDe, reconciliarProgramados } from "./programados";
@@ -180,7 +181,10 @@ async function avisarUsuario(store: PortalStore, user: PortalUser, ctx: Ctx): Pr
     }
     if (p.vencidas && limaMinutes(now) >= VENCIDAS_DESDE_MIN) {
       const atr = data.atrasadas.filter((t) => t.estado === "pendiente" && t.diasAtraso >= 1);
-      if (atr.length) await avisar("vencidas", avisoVencidas(atr, { env, dedupeKey: `vencidas:${user.id}:${limaDateKey(now)}` }));
+      if (atr.some((t) => tocaAvisoAtraso(t.diasAtraso, gen))) {
+        if (await salioTuDia(store, user.id, now)) out.omitidos.incluida_en_tu_dia = (out.omitidos.incluida_en_tu_dia ?? 0) + 1;
+        else await avisar("vencidas", avisoVencidas(atr, { env, dedupeKey: `vencidas:${user.id}:${limaDateKey(now)}` }));
+      }
     }
   }
 
@@ -191,6 +195,23 @@ async function avisarUsuario(store: PortalStore, user: PortalUser, ctx: Ctx): Pr
       await avisar("encuesta", avisoEncuesta(i, { env, dedupeKey: `encuesta:${user.id}:${i.kind}:${i.responseId}` }));
     }
   }
+}
+
+/**
+ * ¿Toca avisar una atrasada con `dias` de atraso? El día 1 y el 3 (vencidasDias) y, después del último, cada
+ * `vencidasCadaDias` días contados desde el atraso (7, 14, 21…).
+ */
+export function tocaAvisoAtraso(dias: number, gen: Pick<AvisosConfig, "vencidasDias" | "vencidasCadaDias">): boolean {
+  if (dias < 1) return false;
+  if (gen.vencidasDias.includes(dias)) return true;
+  const ultimo = gen.vencidasDias.length ? Math.max(...gen.vencidasDias) : 0;
+  return gen.vencidasCadaDias > 0 && dias > ultimo && dias % gen.vencidasCadaDias === 0;
+}
+
+/** ¿Ese día (Lima) ya le salió "Tu día" por algún canal? */
+async function salioTuDia(store: PortalStore, userId: number, now: Date): Promise<boolean> {
+  const rows = await store.listReminderSends({ userId, tipo: "tu_dia", dia: limaDateKey(now), estados: ["enviado", "simulado"] });
+  return rows.length > 0;
 }
 
 // ── "al usar": el portal o el bot disparan el mismo núcleo, barato y sin bloquear ──

@@ -1,6 +1,6 @@
 /**
  * Corrida S, parte 4 — disparador de avisos con reloj inyectado: ventanas (bordes incluidos), idempotencia (dos corridas
- * → un aviso), lo vencido no se manda tarde, "¿Cómo te fue?" una vez, atrasadas una vez al día, encuesta nueva,
+ * → un aviso), lo vencido no se manda tarde, "¿Cómo te fue?" una vez, atrasadas los días 1, 3 y semanal (no si salió «Tu día»), encuesta nueva,
  * aislamiento entre usuarios, el freno de "al usar" y la ruta /api/cron/avisos (secreto y límite de intentos).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ import type { PortalUser } from "../../store/types";
 import { configureAvisosMailer, type AvisoEmail } from "../email";
 import { registerPushChannel, type PushPayload } from "../notify";
 import { setPrefs } from "../prefs";
+import { runTuDia } from "../correos/tu-dia";
 import { __resetAlUsar, avisosAlUsar, correrDisparador, dispararAlUsar, estadoDisparador } from "./core";
 import { GET as cronGET, POST as cronPOST } from "../../../../app/api/cron/avisos/route";
 
@@ -170,16 +171,44 @@ describe("¿Cómo te fue?", () => {
 });
 
 describe("atrasadas y encuestas", () => {
-  it("atrasadas: una vez al día, desde las 9:00", async () => {
+  // corrida U (teléfono real, 19/12): antes avisaba todos los días sin tope ("1 día", "2 días"…). Regla nueva, configurable
+  // (avisos.vencidasDias / vencidasCadaDias): el día 1, el día 3 y luego una vez por semana (7, 14, 21…), desde las 9:00.
+  it("atrasadas: el día 1, el día 3 y luego una vez por semana, desde las 9:00", async () => {
     await scheduleNextAction(store, { companyId: P, tipo: "llamar", user: u(frank), dueAt: lima("2026-12-14", "09:00"), conHora: false, origen: "agenda", now: lima("2026-12-14", "08:00") });
-    await correrDisparador(store, { now: at("08:30") });
+    await correrDisparador(store, { now: lima("2026-12-15", "08:30") });
     expect(pushes).toHaveLength(0);
-    await correrDisparador(store, { now: at("09:00") });
-    await correrDisparador(store, { now: at("15:00") });
+    await correrDisparador(store, { now: lima("2026-12-15", "09:00") });
+    await correrDisparador(store, { now: lima("2026-12-15", "15:00") });
     expect(pushes.map((x) => x.p.title)).toEqual(["Tienes 1 tarea atrasada"]);
-    expect(pushes[0].p.body).toBe("Llamar a TRANSPORTES PRISMA SAC (2 días).");
-    await correrDisparador(store, { now: lima("2026-12-17", "09:30") });
-    expect(pushes).toHaveLength(2);
+    expect(pushes[0].p.body).toBe("Llamar a TRANSPORTES PRISMA SAC (1 día).");
+    const dias = ["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-21", "2026-12-22", "2026-12-28"]; // sin el domingo 20 ni el 27
+    for (const d of dias) await correrDisparador(store, { now: lima(d, "09:30") });
+    expect(pushes.map((x) => x.p.body)).toEqual(["Llamar a TRANSPORTES PRISMA SAC (1 día).", "Llamar a TRANSPORTES PRISMA SAC (3 días).", "Llamar a TRANSPORTES PRISMA SAC (7 días).", "Llamar a TRANSPORTES PRISMA SAC (14 días)."]);
+  });
+
+  it("atrasadas: varias tareas van en UNA notificación, aunque solo a una le toque ese día", async () => {
+    const { ids } = await store.upsertCompanies([{ ruc: "20100000008", razonSocial: "ZBUSS SAC" }, { ruc: "20100000009", razonSocial: "ANCRO SRL" }]);
+    for (const id of Object.values(ids)) await store.setOwner(id, frank.id);
+    for (const [d, c] of [["2026-12-14", P], ["2026-12-15", ids["20100000008"]], ["2026-12-11", ids["20100000009"]]] as const)
+      await scheduleNextAction(store, { companyId: c, tipo: "llamar", user: u(frank), dueAt: lima(d, "09:00"), conHora: false, origen: "agenda", now: lima(d, "08:00") });
+    await correrDisparador(store, { now: lima("2026-12-17", "09:30") }); // atrasos 3, 2 y 6: le toca a la de 3
+    expect(pushes).toHaveLength(1);
+    expect(pushes[0].p.title).toBe("Tienes 3 tareas atrasadas");
+    await correrDisparador(store, { now: lima("2026-12-17", "12:00") });
+    expect(pushes).toHaveLength(1);
+  });
+
+  it("atrasadas: si ese día ya salió «Tu día» (que las incluye), no sale el aviso aparte", async () => {
+    await scheduleNextAction(store, { companyId: P, tipo: "llamar", user: u(frank), dueAt: lima("2026-12-15", "09:00"), conHora: false, origen: "agenda", now: lima("2026-12-15", "08:00") });
+    await runTuDia({ store, now: lima("2026-12-16", "08:37"), dryRun: false, env: { PORTAL_BASE_URL: "https://portal.example.pe", PORTAL_SESSION_SECRET: "test-secret-0123456789abcdef" }, log: () => undefined });
+    expect(pushes.map((x) => x.p.title)).toEqual(["Tu día: 1 atrasada"]);
+    const r = await correrDisparador(store, { now: lima("2026-12-16", "09:00") });
+    expect(pushes).toHaveLength(1);
+    expect(r.omitidos.incluida_en_tu_dia).toBe(1);
+    // Ana no recibió «Tu día» (nada para hoy en ese momento): su atrasada sí se avisa aparte
+    await scheduleNextAction(store, { companyId: C, tipo: "llamar", user: u(ana), dueAt: lima("2026-12-17", "09:00"), conHora: false, origen: "agenda", now: lima("2026-12-17", "08:00") });
+    await correrDisparador(store, { now: lima("2026-12-18", "09:00") });
+    expect(pushes.filter((x) => x.userId === ana.id).map((x) => x.p.title)).toEqual(["Tienes 1 tarea atrasada"]);
   });
 
   it("respuesta nueva de encuesta: al dueño de la empresa, sin la nota, una vez", async () => {
