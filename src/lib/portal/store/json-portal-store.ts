@@ -124,7 +124,8 @@ import type { ValueInvite, ValueInviteInput, ValueResponseFilter, ValueResponseI
 import type { ValueThemesEntry, ValueThemesInput } from "./types";
 import { resolveCreditSave } from "../credit/changes";
 import type { CompanyCredit, CreditHistoryEntry, CreditPdf, CreditSaveInput } from "./types";
-import type { CarteraReparto, CarteraRepartoInput } from "./types";
+import type { CarteraReparto, CarteraRepartoInput, EtapaSenales, SinContactoSenales } from "./types";
+import { etapaSenalesPorLecturas, sinContactoDatosPorLecturas } from "./senales";
 import type { CalendarFeed, PushSubscriptionInput, PushSubscriptionRow, ReminderLinkUse, ReminderSend, ReminderSendFilter, ReminderSendInput, ReminderSendPatch } from "./types";
 
 /** Corrida U: filas guardadas antes de las columnas de diagnóstico (store JSON viejo). */
@@ -3696,5 +3697,16 @@ export class JsonPortalStore implements PortalStore {
     this.repartos.set(id, next);
     this.changed();
     return { ...next, companyIds: [...next.companyIds] };
+  }
+
+  // ── corrida U (rendimiento): señales de etapa y de "Sin contactar" (en Postgres, una consulta; aquí, las lecturas de siempre) ──
+
+  async listEtapaSenales(companyIds: number[]): Promise<EtapaSenales[]> {
+    return etapaSenalesPorLecturas(this, companyIds);
+  }
+
+  async listSinContactoDatos(opts: { since: Date; ownerUserId?: number; companyIds?: number[] }): Promise<{ companies: Company[]; senales: SinContactoSenales[] }> {
+    if (opts.companyIds && !opts.companyIds.length) return { companies: [], senales: [] };
+    return sinContactoDatosPorLecturas(this, opts);
   }
 }

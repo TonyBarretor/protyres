@@ -46,7 +46,8 @@ const MEMO = new Set<string>([
 ]);
 
 /** Otras lecturas: pasan sin memoria y sin vaciarla. Todo lo demás vacía la memoria. */
-const READ = /^(get|list|count|search|query|latest|best|fleet|sales|participation|centro|match|data|last|current|peek|existing|scoring|stage|credit|find|company)/;
+// corrida U: `model…` (modelSuggestions, modelStatsData) son lecturas; antes vaciaban la memoria y la ficha volvía a leer la empresa
+const READ = /^(get|list|count|search|query|latest|best|fleet|sales|participation|centro|match|data|last|current|peek|existing|scoring|stage|credit|find|company|model)/;
 
 export function memoReads<S extends object>(store: S): S {
   let memo = new Map<string, Promise<unknown>>();

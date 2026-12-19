@@ -21,7 +21,7 @@
  *    reciente perdida (y sin OC).
  * Los ids no se guardan en ninguna parte: cambiar una etiqueta o un color no toca datos.
  *
- * `etapaDe` es puro; `etapasPorEmpresa` lee en lote (una ronda de consultas para toda la página, nada por fila).
+ * `etapaDe` es puro; `etapasPorEmpresa` lee en lote (una consulta para toda la página, nada por fila).
  */
 import { stageIndex, stageLabel, type StageId } from "../stages";
 import type { Company, PortalStore } from "../store/types";
@@ -114,60 +114,33 @@ export function etapaDe(d: EtapaDatos): Etapa {
   return etapaInfo("asignada_sin_agendar");
 }
 
-/** Actividades que cuentan como una acción hecha con la empresa (las deja "¿Cómo te fue?" y el reporte de visita). */
-const CONTACTO = new Set(["llamada", "whatsapp", "correo", "visita"]);
-const COTIZACION = new Set(["cotizacion", "cotizacion_enviada"]);
-/** Estados de cita que no la dejan agendada (como processFacts y `estado`). */
-const CITA_FUERA = new Set(["cancelada", "reprogramada", "no_realizada", "realizada"]);
-
 /**
- * La etapa de cada empresa (las que no tienen dueño, sin leer nada). Una ronda de consultas en paralelo para todas: tareas,
- * actividades, citas, OC y oportunidades de esas empresas. `now` no cambia el resultado hoy (una cita programada atrasada
- * sigue agendada); queda para quien lo pase.
+ * La etapa de cada empresa (las que no tienen dueño, sin leer nada). Las señales de todas (tareas, actividades, citas, OC
+ * y la última oportunidad) salen del store en UNA consulta (store/senales.ts: qué cuenta como contacto, cotización o cita
+ * fuera de agenda). `now` no cambia el resultado hoy (una cita programada atrasada sigue agendada); queda para quien lo pase.
  */
 export async function etapasPorEmpresa(store: PortalStore, companies: Pick<Company, "id" | "ownerUserId">[], _opts: { now?: Date } = {}): Promise<Map<number, Etapa>> {
   const out = new Map<number, Etapa>();
   const ids = [...new Set(companies.filter((c) => c.ownerUserId !== null).map((c) => c.id))];
   for (const c of companies) if (c.ownerUserId === null) out.set(c.id, etapaInfo("sin_asignar"));
   if (!ids.length) return out;
-  const [tareas, acts, citas, ocs, opps] = await Promise.all([
-    store.listNextActions({ companyIds: ids, estado: ["pendiente", "hecha"] }),
-    store.listActivities({ companyIds: ids }),
-    store.listAppointments({ companyIds: ids }),
-    store.listPurchaseOrders({ companyIds: ids }),
-    store.listOpportunities({ companyIds: ids }),
-  ]);
-  const datos = new Map<number, EtapaDatos>(ids.map((id) => [id, { owned: true, pendiente: false, contactada: false, visita: false, cotizacion: false, pedido: false, oportunidad: null }]));
-  for (const t of tareas) {
-    const d = t.companyId !== null ? datos.get(t.companyId) : undefined;
-    if (!d) continue;
-    if (t.estado === "pendiente") d.pendiente = true;
-    else if (t.esPaso) d.contactada = true;
+  const senales = new Map((await store.listEtapaSenales(ids)).map((s) => [s.companyId, s]));
+  for (const id of ids) {
+    const s = senales.get(id);
+    const o = s?.oportunidad ?? null;
+    out.set(
+      id,
+      etapaDe({
+        owned: true,
+        pendiente: !!s?.pendiente,
+        contactada: !!s?.contactada,
+        visita: !!s?.visita,
+        cotizacion: !!s?.cotizacion,
+        pedido: !!s?.pedido,
+        oportunidad: o ? { etapa: o.etapa as StageId, closedAt: o.closedAt, quoteNumber: o.quoteNumber } : null,
+      }),
+    );
   }
-  for (const a of acts) {
-    const d = datos.get(a.companyId);
-    if (!d) continue;
-    if (CONTACTO.has(a.tipo)) d.contactada = true;
-    if (a.tipo === "visita") d.visita = true;
-    if (COTIZACION.has(a.tipo)) d.cotizacion = true;
-  }
-  for (const c of citas) {
-    const d = datos.get(c.companyId);
-    if (!d) continue;
-    if (c.estado === "realizada") d.contactada = d.visita = true;
-    else if (!CITA_FUERA.has(c.estado)) d.pendiente = true;
-  }
-  for (const o of ocs) {
-    const d = datos.get(o.companyId);
-    if (d && o.status !== "cancelada") d.pedido = true;
-  }
-  const ultima = new Map<number, (typeof opps)[number]>();
-  for (const o of opps) if (!ultima.has(o.companyId) || ultima.get(o.companyId)!.id < o.id) ultima.set(o.companyId, o);
-  for (const [id, o] of ultima) {
-    const d = datos.get(id);
-    if (d) d.oportunidad = { etapa: o.etapa as StageId, closedAt: o.closedAt, quoteNumber: o.quoteNumber };
-  }
-  for (const [id, d] of datos) out.set(id, etapaDe(d));
   return out;
 }
 

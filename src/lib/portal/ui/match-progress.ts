@@ -18,5 +18,5 @@ export async function loadMatchProgress(store: PortalStore, opts: { quotes?: (si
     .reduce((a, b) => Math.min(a, b), Number.POSITIVE_INFINITY);
   const read = opts.quotes ?? ((s: Date | null) => readRecentQuotes(s));
   const quotes = await read(Number.isFinite(since) ? new Date(since) : null).catch(() => [] as Quote[]);
-  return matchProgress(store, { stock, quotes });
+  return matchProgress(store, { stock, quotes, products });
 }

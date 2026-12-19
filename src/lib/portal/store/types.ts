@@ -2874,7 +2874,52 @@ export interface CarteraRepo {
   markRepartoDeshecho(id: number, userId: number | null, at: Date): Promise<CarteraReparto | null>;
 }
 
-export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, SurveyNoticeRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo, DataInventoryRepo, PlaceRepo, SondeoRepo, NextActionRepo, VehicleModelRepo, ReminderRepo, CarteraRepo {
+/**
+ * Corrida U (rendimiento) — lo que deciden la etapa de una empresa (companies/etapa.ts) y "Sin contactar"
+ * (cartera/sin-contacto.ts), en UNA consulta en Postgres (antes 5 cada uno). Qué cuenta como contacto, cotización o cita
+ * fuera de agenda está en store/senales.ts (lo mismo en JSON y en Postgres).
+ */
+export interface EtapaSenales {
+  companyId: number;
+  /** Una tarea pendiente o una cita que sigue en agenda. */
+  pendiente: boolean;
+  /** Una llamada, WhatsApp, correo o visita registrados, un paso hecho o una cita realizada. */
+  contactada: boolean;
+  /** Una visita registrada o una cita realizada. */
+  visita: boolean;
+  /** Una actividad de cotización. */
+  cotizacion: boolean;
+  /** Una orden de compra no cancelada. */
+  pedido: boolean;
+  /** La oportunidad más reciente (id mayor), abierta o no. */
+  oportunidad: { etapa: string; closedAt: Date | null; quoteNumber: string | null } | null;
+}
+
+export type SinContactoActividadRow = Pick<Activity, "companyId" | "tipo" | "texto" | "data" | "occurredAt">;
+
+export interface SinContactoSenales {
+  companyId: number;
+  /** Actividades desde `since` (la más reciente primero). */
+  activities: SinContactoActividadRow[];
+  /** Una tarea pendiente o una cita programada. */
+  pendiente: boolean;
+  /** El doneAt más reciente de las tareas hechas / no realizadas tocadas desde `since`. */
+  ultimaHecha: Date | null;
+  /** Su última oportunidad (updated_at, luego id) está en Cerrado perdido. */
+  perdida: boolean;
+}
+
+export interface SenalesRepo {
+  /** Una fila por id pedido (sin repetir), por id. Sin ids, nada. */
+  listEtapaSenales(companyIds: number[]): Promise<EtapaSenales[]>;
+  /**
+   * Las empresas (las de `companyIds`, si no las que tienen dueño —de `ownerUserId` si viene—, por id) y sus señales de
+   * "Sin contactar". Con `ownerUserId`, la última oportunidad se toma entre las de ese vendedor.
+   */
+  listSinContactoDatos(opts: { since: Date; ownerUserId?: number; companyIds?: number[] }): Promise<{ companies: Company[]; senales: SinContactoSenales[] }>;
+}
+
+export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, SurveyNoticeRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo, DataInventoryRepo, PlaceRepo, SondeoRepo, NextActionRepo, VehicleModelRepo, ReminderRepo, CarteraRepo, SenalesRepo {
   /** Escribe lo pendiente (JSON); no-op en Postgres. Los CLI la llaman antes de salir. */
   flush(): Promise<void>;
   close(): Promise<void>;

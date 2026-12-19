@@ -13,11 +13,11 @@
  * que se registrara), cuenta desde que se creó la empresa. Las empresas cuya última oportunidad está en Cerrado perdido
  * no entran (como "Sin próximo paso" de la Agenda).
  *
- * `sinContacto` es puro; `cargarSinContacto` lee del store en una vuelta (empresas con dueño y luego, a la vez,
- * actividades de la ventana, tareas, citas y oportunidades).
+ * `sinContacto` es puro; `cargarSinContacto` lee del store en una consulta (empresas con dueño, actividades de la
+ * ventana, tareas, citas y oportunidades: store/senales.ts).
  */
 import { isAssignment } from "../metrics/timeline";
-import type { Activity, Company, NextAction, Opportunity, PortalStore } from "../store/types";
+import type { Activity, Company, NextAction, PortalStore } from "../store/types";
 import { addDays } from "../ui/time";
 import type { SinContactoConfig } from "./config";
 
@@ -103,34 +103,22 @@ export function sinContactoTexto(e: Pick<SinContactoEmpresa, "motivo" | "dias">)
   return e.motivo === "nueva" ? `Asignada hace ${pl(e.dias, "día", "días")}, sin ningún contacto` : `Sin actividad hace ${pl(e.dias, "día", "días")}`;
 }
 
-/** Última oportunidad por empresa (la de updated_at más reciente). */
-function perdidasDe(opps: Pick<Opportunity, "companyId" | "etapa" | "updatedAt" | "id">[]): Set<number> {
-  const last = new Map<number, Pick<Opportunity, "companyId" | "etapa" | "updatedAt" | "id">>();
-  for (const o of opps) {
-    const cur = last.get(o.companyId);
-    if (!cur || o.updatedAt.getTime() > cur.updatedAt.getTime() || (o.updatedAt.getTime() === cur.updatedAt.getTime() && o.id > cur.id)) last.set(o.companyId, o);
-  }
-  return new Set([...last.values()].filter((o) => o.etapa === "cerrado_perdido").map((o) => o.companyId));
-}
-
 /**
  * Las empresas sin contacto de un vendedor (`ownerUserId`) o de todos. Lee las actividades de los últimos
- * `diasSugerirLiberar` + 1 días: con eso alcanza para las tres reglas.
+ * `diasSugerirLiberar` + 1 días: con eso alcanza para las tres reglas. Empresas y señales (actividades de la ventana,
+ * tareas, citas y la última oportunidad) salen del store en UNA consulta (store/senales.ts).
  */
 export async function cargarSinContacto(store: PortalStore, opts: { now: Date; cfg: SinContactoConfig; ownerUserId?: number; companies?: Company[] }): Promise<SinContactoEmpresa[]> {
-  const companies = opts.companies ?? (await store.listOwnedCompanies(opts.ownerUserId));
-  if (!companies.length) return [];
-  const ids = companies.map((c) => c.id);
+  if (opts.companies && !opts.companies.length) return [];
   const since = addDays(opts.now, -(Math.max(opts.cfg.diasSugerirLiberar, opts.cfg.diasSinActividad, opts.cfg.diasDesdeAsignacion) + 1));
-  const [activities, actions, appointments, opps] = await Promise.all([
-    store.listActivities({ companyIds: ids, since }),
-    store.listNextActions({ companyIds: ids, pendientesOCerradasDesde: since }),
-    store.listAppointments({ companyIds: ids, estado: "programada" }),
-    store.listOpportunities(opts.ownerUserId !== undefined ? { ownerId: opts.ownerUserId } : {}),
-  ]);
-  const pendientes = new Set<number>([...actions.filter((a) => a.estado === "pendiente" && a.companyId !== null).map((a) => a.companyId!), ...appointments.map((a) => a.companyId)]);
-  const hechas = actions.filter((a) => a.estado === "hecha" || a.estado === "no_realizada");
-  return sinContacto({ now: opts.now, cfg: opts.cfg, companies, activities, pendientes, hechas, perdidas: perdidasDe(opps) });
+  const datos = await store.listSinContactoDatos({ since, ownerUserId: opts.ownerUserId, companyIds: opts.companies?.map((c) => c.id) });
+  const companies = opts.companies ?? datos.companies;
+  if (!companies.length) return [];
+  const activities = datos.senales.flatMap((s) => s.activities);
+  const pendientes = new Set(datos.senales.filter((s) => s.pendiente).map((s) => s.companyId));
+  const hechas = datos.senales.filter((s) => s.ultimaHecha).map((s) => ({ companyId: s.companyId, doneAt: s.ultimaHecha }));
+  const perdidas = new Set(datos.senales.filter((s) => s.perdida).map((s) => s.companyId));
+  return sinContacto({ now: opts.now, cfg: opts.cfg, companies, activities, pendientes, hechas, perdidas });
 }
 
 /** Cuántas por vendedor (Tablero, Reparto, correo semanal). */

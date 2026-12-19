@@ -32,7 +32,8 @@ import {
 } from "./shared";
 import type { SaleClientDoc, SaleDetail, SaleDocType, SaleLineType, SalesClientRow, SalesClientSort, SalesListClientRow, SalesListFilter, SalesListSummary, SalesQuery, SalesUpload, SalesUploadInput, ServiceType } from "./types";
 import type { DataLoad, DataLoadCanal, DataLoadInput, PortalDataCounts } from "./types";
-import type { CarteraReparto, CarteraRepartoInput } from "./types";
+import type { CarteraReparto, CarteraRepartoInput, EtapaSenales, SinContactoSenales } from "./types";
+import { CITA_FUERA, ETAPA_CONTACTO, ETAPA_COTIZACION, etapaSenalesPorLecturas, sinContactoDatosPorLecturas } from "./senales";
 import type { CalendarFeed, PushSubscriptionInput, PushSubscriptionRow, ReminderCanal, ReminderEstado, ReminderLinkUse, ReminderSend, ReminderSendFilter, ReminderSendInput, ReminderSendPatch } from "./types";
 import type { DistritoCount, PortalRuc, SunatAlertMatch, SunatBrief, SunatLocal, SunatLocalInput, SunatPiezasRecord, SunatRecord, SunatRecordInput } from "./types";
 import { distritoCounts } from "./shared";
@@ -3869,6 +3870,87 @@ export class PgPortalStore implements PortalStore {
   async markRepartoDeshecho(id: number, userId: number | null, at: Date): Promise<CarteraReparto | null> {
     const [r] = await this.sql`update cartera_repartos set deshecho_at = ${at}, deshecho_by = ${userId} where id = ${id} and deshecho_at is null returning *`;
     return r ? toReparto(r) : null;
+  }
+
+  // ── corrida U (rendimiento): señales de etapa y de "Sin contactar" en una consulta (store/senales.ts) ──
+
+  async listEtapaSenales(companyIds: number[]): Promise<EtapaSenales[]> {
+    const ids = [...new Set(companyIds)];
+    if (!ids.length) return [];
+    const sql = this.sql;
+    const contacto = sql.array([...ETAPA_CONTACTO]);
+    const cotizacion = sql.array([...ETAPA_COTIZACION]);
+    const fuera = sql.array([...CITA_FUERA]);
+    try {
+      const rows = await sql`
+        select x.id,
+          exists (select 1 from next_actions n where n.company_id = x.id and n.estado = 'pendiente')
+            or exists (select 1 from appointments p where p.company_id = x.id and not (coalesce(p.estado, '') = any(${fuera}::text[]))) as pendiente,
+          exists (select 1 from next_actions n where n.company_id = x.id and n.estado = 'hecha' and n.es_paso)
+            or exists (select 1 from activities a where a.company_id = x.id and a.tipo = any(${contacto}::text[]))
+            or exists (select 1 from appointments p where p.company_id = x.id and p.estado = 'realizada') as contactada,
+          exists (select 1 from activities a where a.company_id = x.id and a.tipo = 'visita')
+            or exists (select 1 from appointments p where p.company_id = x.id and p.estado = 'realizada') as visita,
+          exists (select 1 from activities a where a.company_id = x.id and a.tipo = any(${cotizacion}::text[])) as cotizacion,
+          exists (select 1 from purchase_orders po where po.company_id = x.id and po.status is distinct from 'cancelada') as pedido,
+          o.id as o_id, o.etapa as o_etapa, o.closed_at as o_closed_at, o.quote_number as o_quote_number
+        from unnest(${sql.array(ids)}::int[]) as x(id)
+        left join lateral (select id, etapa, closed_at, quote_number from opportunities where company_id = x.id order by id desc limit 1) o on true
+        order by x.id`;
+      return rows.map((r) => ({
+        companyId: Number(r.id),
+        pendiente: Boolean(r.pendiente),
+        contactada: Boolean(r.contactada),
+        visita: Boolean(r.visita),
+        cotizacion: Boolean(r.cotizacion),
+        pedido: Boolean(r.pedido),
+        oportunidad: r.o_id === null || r.o_id === undefined ? null : { etapa: String(r.o_etapa), closedAt: date(r.o_closed_at), quoteNumber: str(r.o_quote_number) },
+      }));
+    } catch (err) {
+      if (isMissingTable(err)) return etapaSenalesPorLecturas(this, ids); // antes de npm run db:migrate (sin next_actions)
+      throw err;
+    }
+  }
+
+  async listSinContactoDatos(opts: { since: Date; ownerUserId?: number; companyIds?: number[] }): Promise<{ companies: Company[]; senales: SinContactoSenales[] }> {
+    const sql = this.sql;
+    if (opts.companyIds && !opts.companyIds.length) return { companies: [], senales: [] };
+    const owner = opts.ownerUserId;
+    const cuales = opts.companyIds
+      ? sql`id = any(${sql.array([...new Set(opts.companyIds)])}::int[])`
+      : sql`owner_user_id is not null ${owner === undefined ? sql`` : sql`and owner_user_id = ${owner}`}`;
+    try {
+      // la última oportunidad, como en JS: updated_at al milisegundo (Date) y, a la par, el id mayor
+      const rows = await sql`
+        select c.*,
+          exists (select 1 from next_actions n where n.company_id = c.id and n.estado = 'pendiente')
+            or exists (select 1 from appointments p where p.company_id = c.id and p.estado = 'programada') as sc_pendiente,
+          (select max(n.done_at) from next_actions n
+            where n.company_id = c.id and n.estado in ('hecha', 'no_realizada') and n.updated_at >= ${opts.since}) as sc_hecha,
+          coalesce((select o.etapa = 'cerrado_perdido' from opportunities o
+            where o.company_id = c.id ${owner === undefined ? sql`` : sql`and o.owner_user_id = ${owner}`}
+            order by date_trunc('milliseconds', o.updated_at) desc, o.id desc limit 1), false) as sc_perdida,
+          coalesce((select json_agg(json_build_object('tipo', a.tipo, 'texto', coalesce(a.texto, ''), 'data', a.data, 'at', a.occurred_at) order by a.occurred_at desc, a.id desc)
+            from activities a where a.company_id = c.id and a.occurred_at >= ${opts.since}), '[]'::json) as sc_acts
+        from companies c where ${cuales}
+        order by c.id`;
+      const companies = rows.map(toCompany);
+      const senales = rows.map((r): SinContactoSenales => {
+        const companyId = Number(r.id);
+        const acts = (jsonOf<{ tipo: string; texto: string; data: Record<string, unknown> | null; at: string }[]>(r.sc_acts) ?? []).map((a) => ({
+          companyId,
+          tipo: String(a.tipo),
+          texto: String(a.texto ?? ""),
+          data: a.data ?? null,
+          occurredAt: new Date(a.at),
+        }));
+        return { companyId, activities: acts, pendiente: Boolean(r.sc_pendiente), ultimaHecha: date(r.sc_hecha), perdida: Boolean(r.sc_perdida) };
+      });
+      return { companies, senales };
+    } catch (err) {
+      if (isMissingTable(err)) return sinContactoDatosPorLecturas(this, opts);
+      throw err;
+    }
   }
 }
 

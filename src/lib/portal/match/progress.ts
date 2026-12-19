@@ -12,7 +12,7 @@
  */
 import type { Quote, QuoteItem } from "../../quote/types";
 import { fold } from "../../tyre/brands";
-import type { NextAction, PortalStore } from "../store/types";
+import type { MatchProduct, NextAction, PortalStore } from "../store/types";
 import { agendaConfig } from "../agenda/settings";
 import { productLabel, type MatchStockProduct } from "./stock";
 
@@ -57,11 +57,12 @@ export function quotedUnits(quotes: Quote[], products: (Pick<MatchStockProduct, 
   return out;
 }
 
-export async function matchProgress(store: PortalStore, opts: { stock: MatchStockProduct[]; quotes?: Quote[]; efectivos?: string[] }): Promise<MatchProgressRow[]> {
+export async function matchProgress(store: PortalStore, opts: { stock: MatchStockProduct[]; quotes?: Quote[]; efectivos?: string[]; products?: MatchProduct[] }): Promise<MatchProgressRow[]> {
   // corrida R: productos, visitas y (corrida M) contactos de Match a la vez; después, actividades, pedidos y citas
   // de todas las empresas visitadas o contactadas, una consulta cada uno y a la vez (antes, tres vueltas en serie por empresa)
+  // corrida U: los productos que ya leyó quien llama (loadMatchProgress) no se vuelven a leer
   const [products, visits, matchActions] = await Promise.all([
-    store.listMatchProducts(),
+    opts.products ?? store.listMatchProducts(),
     store.listMatchVisits({}),
     store.listNextActions({ origen: "match" }).catch(() => [] as NextAction[]),
   ]);
