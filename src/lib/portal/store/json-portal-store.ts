@@ -261,7 +261,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   portalConversations: ["updatedAt"],
   vocabulary: ["createdAt"],
   voiceTranscripts: ["createdAt"],
-  purchaseOrders: ["createdAt"],
+  purchaseOrders: ["createdAt", "regularizadaAt"],
   orderProfiles: ["updatedAt"],
   credit: ["consultadoAt", "updatedAt"],
   creditHistory: ["createdAt"],
@@ -299,6 +299,18 @@ const normPlaca = (p: string) => p.trim().toUpperCase().replace(/\s+/g, "");
 /** Corrida J: la placa para comparar (sin guion ni espacios, mayúsculas), como en findFleetByPlacas del store de Postgres. */
 const placaKey = (p: string) => p.toUpperCase().replace(/[\s-]+/g, "");
 const copy = <T extends object>(o: T): T => ({ ...o });
+/** Corrida T (A): una OC guardada antes de la corrida (archivo JSON viejo) sin los campos del pedido sin OC; `pedido` copiado. */
+const withOrderDefaults = <T extends Partial<PurchaseOrder>>(o: T): T => ({
+  ...o,
+  porRegularizar: o.porRegularizar ?? false,
+  aprobadoPor: o.aprobadoPor ?? null,
+  aprobadoEl: o.aprobadoEl ?? null,
+  respaldoFileName: o.respaldoFileName ?? null,
+  respaldoMimeType: o.respaldoMimeType ?? null,
+  ...("respaldoData" in o || "data" in o ? { respaldoData: o.respaldoData ?? null } : {}),
+  regularizadaAt: o.regularizadaAt ?? null,
+  pedido: o.pedido ? structuredClone(o.pedido) : null,
+});
 const copySale = (s: Sale): Sale => ({ ...s, detalle: s.detalle ? { ...s.detalle } : null });
 
 /** Detalle guardado a partir del de entrada (sin cliente final). */
@@ -2849,6 +2861,14 @@ export class JsonPortalStore implements PortalStore {
       data: input.data ?? null,
       status: input.status ?? "recibida",
       createdAt: input.createdAt ?? new Date(),
+      porRegularizar: false,
+      aprobadoPor: null,
+      aprobadoEl: null,
+      respaldoFileName: null,
+      respaldoMimeType: null,
+      respaldoData: null,
+      regularizadaAt: null,
+      pedido: null,
     };
     this.purchaseOrders.set(row.id, row);
     this.changed();
@@ -2857,7 +2877,7 @@ export class JsonPortalStore implements PortalStore {
 
   async getPurchaseOrder(id: number): Promise<PurchaseOrder | null> {
     const o = this.purchaseOrders.get(id);
-    return o ? copy(o) : null;
+    return o ? copy(withOrderDefaults(o)) : null;
   }
 
   async updatePurchaseOrder(id: number, patch: PurchaseOrderPatch): Promise<PurchaseOrder | null> {
@@ -2865,7 +2885,7 @@ export class JsonPortalStore implements PortalStore {
     if (!o) return null;
     for (const [k, v] of Object.entries(patch)) if (v !== undefined) (o as unknown as Record<string, unknown>)[k] = v;
     this.changed();
-    return copy(o);
+    return copy(withOrderDefaults(o));
   }
 
   async listPurchaseOrders(filter: PurchaseOrderFilter = {}): Promise<PurchaseOrderSummary[]> {
@@ -2876,9 +2896,10 @@ export class JsonPortalStore implements PortalStore {
           (filter.companyId === undefined || o.companyId === filter.companyId) &&
           (!ids || ids.has(o.companyId)) &&
           (filter.userId === undefined || o.userId === filter.userId) &&
-          (filter.status === undefined || o.status === filter.status),
+          (filter.status === undefined || o.status === filter.status) &&
+          (filter.porRegularizar === undefined || (!!o.porRegularizar && !o.regularizadaAt) === filter.porRegularizar),
       )
-      .map(({ data: _data, ...o }) => copy(o))
+      .map(({ data: _data, respaldoData: _r, ...o }) => copy(withOrderDefaults(o)))
       .sort((a, b) => time(b.createdAt) - time(a.createdAt) || b.id - a.id);
   }
 

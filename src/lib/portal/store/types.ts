@@ -1343,6 +1343,20 @@ export interface PurchaseOrder {
   data: string | null;
   status: string;
   createdAt: Date;
+  /**
+   * Corrida T (A): pedido aprobado por correo, sin OC todavía ("Aún no hay OC"). Queda por regularizar hasta que llega el
+   * número (`oc <empresa> <n°>`): entonces `numero` y `regularizadaAt`. Quién aprobó y cuándo (AAAA-MM-DD), si se dijo.
+   */
+  porRegularizar: boolean;
+  aprobadoPor: string | null;
+  aprobadoEl: string | null;
+  /** Respaldo del correo de aprobación (captura o PDF), en base64 como `data`. */
+  respaldoFileName: string | null;
+  respaldoMimeType: string | null;
+  respaldoData: string | null;
+  regularizadaAt: Date | null;
+  /** El pedido generado (para el Excel actualizado y la lista del portal): `{ files: [{ fileName, data: PedidoData }] }`. */
+  pedido: Record<string, unknown> | null;
 }
 
 export interface PurchaseOrderInput {
@@ -1360,10 +1374,15 @@ export interface PurchaseOrderInput {
   createdAt?: Date;
 }
 
-/** Una OC en un listado: sin `data` (el PDF en base64 solo lo trae getPurchaseOrder). */
-export type PurchaseOrderSummary = Omit<PurchaseOrder, "data">;
+/** Una OC en un listado: sin `data` ni `respaldoData` (los archivos en base64 solo los trae getPurchaseOrder). */
+export type PurchaseOrderSummary = Omit<PurchaseOrder, "data" | "respaldoData">;
 
-export type PurchaseOrderPatch = Partial<Pick<PurchaseOrder, "opportunityId" | "numero" | "quoteNumber" | "fileName" | "mimeType" | "data" | "status">>;
+export type PurchaseOrderPatch = Partial<
+  Pick<
+    PurchaseOrder,
+    "opportunityId" | "numero" | "quoteNumber" | "fileName" | "mimeType" | "data" | "status" | "porRegularizar" | "aprobadoPor" | "aprobadoEl" | "respaldoFileName" | "respaldoMimeType" | "respaldoData" | "regularizadaAt" | "pedido"
+  >
+>;
 
 export interface PurchaseOrderFilter {
   companyId?: number;
@@ -1371,6 +1390,8 @@ export interface PurchaseOrderFilter {
   companyIds?: number[];
   userId?: number;
   status?: string;
+  /** Corrida T (A): true = solo las aprobadas por correo que siguen sin OC (por_regularizar y sin regularizar). */
+  porRegularizar?: boolean;
 }
 
 /**
@@ -2592,7 +2613,7 @@ export interface DataInventoryRepo {
  * etiquetas está en config/portal.json (proximaAccion.tipos); src/lib/portal/agenda/config.ts.
  */
 export const NEXT_ACTION_PASOS = ["llamar", "whatsapp", "correo", "visita", "otro"] as const;
-export const NEXT_ACTION_TAREAS = ["cotizacion", "seguimiento_cotizacion", "pedido", "sondeo", "libre", "encuesta"] as const;
+export const NEXT_ACTION_TAREAS = ["cotizacion", "seguimiento_cotizacion", "pedido", "sondeo", "libre", "encuesta", "pedir_oc"] as const;
 export type NextActionPaso = (typeof NEXT_ACTION_PASOS)[number];
 export type NextActionTipo = NextActionPaso | (typeof NEXT_ACTION_TAREAS)[number];
 export type NextActionEstado = "pendiente" | "hecha" | "reemplazada" | "reprogramada" | "no_realizada" | "cancelada";

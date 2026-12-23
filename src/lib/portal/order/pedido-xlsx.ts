@@ -195,6 +195,12 @@ export interface PedidoData {
   items: PedidoItem[];
   entrega?: PedidoEntrega;
   observaciones?: string;
+  /**
+   * Corrida T (A): the customer's purchase order, first in Observaciones ("OC: 4500123", or "OC: Por regularizar —
+   * aprobado por correo el 18/12 por Juan Pérez" when the customer approved by e-mail and the OC comes later). The
+   * template has no OC box; without it the line is as before.
+   */
+  oc?: string;
   /** "Observaciones:" at the foot of every third-party block (one text per order). */
   observacionesTerceros?: string;
   /** Own stock block values; default config/portal.json orders.ownStock. */
@@ -450,7 +456,8 @@ export async function buildPedidoXlsx(data: PedidoData, opts: { templatePath?: s
   set(C.contacto, text(cli.contacto));
   set(C.flete, text(ent.flete));
   set(C.valorFlete, ent.valorFlete?.trim() ? `VALOR FLETE: ${ent.valorFlete.trim()}` : null);
-  set(C.observaciones.replace("27", String(27 + extra)), `Observaciones: ${data.observaciones?.trim() ?? ""}`);
+  const obs = [data.oc?.trim() ? `OC: ${data.oc.trim()}` : "", data.observaciones?.trim() ?? ""].filter(Boolean).join(" — ");
+  set(C.observaciones.replace("27", String(27 + extra)), `Observaciones: ${obs}`);
 
   // detail: input cells; I = +K*1.18 when the net price is known (as the salesman writes it); J and the totals keep the
   // template's formulas, with their results filled in for viewers that do not recalculate

@@ -115,6 +115,7 @@ export function accionPrincipal(t: Pick<AgendaTask, "tipo" | "companyId" | "href
   }
   if (t.tipo === "sondeo" && t.href) return { kind: "abrir", href: t.href, label: "Completar" };
   if (t.tipo === "pedido") return { kind: "hecho", label: "Ya lo registré" };
+  if (t.tipo === "pedir_oc") return { kind: "hecho", label: "Ya la pedí" };
   if (t.tipo === "cotizacion") return { kind: "hecho", label: "Ya la envié" };
   if (t.tipo === "seguimiento_cotizacion") return { kind: "hecho", label: "Ya hice el seguimiento" };
   return { kind: "hecho", label: "Hecho" };

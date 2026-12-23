@@ -226,6 +226,11 @@ const OrdersSchema = z.looseObject({
       fechaEntregaDiasHabiles: z.number().int().min(0).max(30).default(1),
     })
     .prefault({}),
+  /**
+   * Corrida T (A): pedido aprobado por correo (sin OC). La tarea "Pedir OC a <empresa>" de la Agenda vence a estos días
+   * hábiles (lun–vie, sin los feriados de `holidays`) y, si al hacerla la OC sigue sin llegar, se vuelve a agendar igual.
+   */
+  pedirOcDiasHabiles: z.number().int().min(1).max(30).default(3),
 });
 
 export const PortalConfigSchema = z.looseObject({

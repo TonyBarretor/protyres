@@ -71,6 +71,7 @@ import { findTyreSizes } from "../../tyre/spec";
 import { isOffTopic } from "../../guard/off-topic";
 import { VEHICLE_BRAND_RE_SOURCE } from "../vehiculo/marcas";
 import { parseAgendar, parseCambioVisita } from "./agenda-text";
+import { parseOcNatural } from "../order/sin-oc-text";
 
 export type Intent = "portal_command" | "portal_flow" | "quote" | "report" | "ambiguous" | "passthrough" | "route_choice";
 
@@ -231,6 +232,8 @@ const COMMANDS: CommandSpec[] = [
   { name: "contacto", re: /^contacto\s+\S/ },
   { name: "cita", re: /^cita\s+\S/ },
   { name: "oc", re: /^oc(?:\s+\S|$)/, acceptsMedia: true },
+  // corrida T (A): "pedido de ZBUSS sin OC, aprobó por correo", "ZBUSS aprobó por correo", "ya llegó la OC de ZBUSS, es la 4500123"
+  { name: "oc", re: /^\S/, acceptsMedia: true, match: (raw) => parseOcNatural(raw) !== null },
   // corrida K: antes que `avance` (que se queda con todo lo que empieza así)
   { name: "avance_match", re: /^(?:avance|como\s+voy)\s+(?:de\s+|del\s+|con\s+(?:el\s+)?)?match(?:\s+venta)?$/ },
   // corrida N: avance de la encuesta de valor (antes que `avance`) y el enlace personal de una empresa para reenviar
@@ -293,7 +296,8 @@ const RAW_HEAD: Record<PortalCommandName, RegExp> = {
   asignarme: /^(?:asignarme|asígnarme|asignar|asígname|asigname)\b/i,
   contacto: /^contacto\b/i,
   cita: /^cita\b/i,
-  oc: /^oc\b/i,
+  // corrida T (A): las frases sin `oc` al inicio llegan enteras (order/sin-oc.ts parseOcNatural)
+  oc: /^(?:oc\b)?/i,
   avance: /^avance\b/i,
   prepropuesta: /^pre[\s-]?propuesta\b/i,
   aprende: /^aprende\b/i,
