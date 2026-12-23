@@ -10,6 +10,7 @@ import { requireUser } from "@/lib/portal/auth/session";
 import { loadPortalConfig } from "@/lib/portal/config";
 import { countByEstado, fmtIso, GRUPOS, loadInventory, type FuenteDatos } from "@/lib/portal/datos/inventory";
 import { getPortalStore } from "@/lib/portal/store";
+import { requestStore } from "@/lib/portal/store/request-memo";
 import { fmtInt } from "@/lib/portal/ui/labels";
 import { canSeeData } from "@/lib/portal/ui/permissions";
 import { formatLimaShort, formatLimaTime } from "@/lib/portal/ui/time";
@@ -189,17 +190,19 @@ export default async function DatosPage({ searchParams }: { searchParams?: Promi
   const cfg = loadPortalConfig();
   const now = new Date();
   // corrida S: a la vez, quién no tiene correo (no recibe los correos de la Agenda)
-  const [list, sinCorreo] = await Promise.all([
-    loadInventory(await getStore(), await getPortalStore(), { customers: loadSettings().customers, umbrales: cfg.datos.umbralesDias, mtcCut: cfg.import.currentCut, now }),
-    usuariosSinCorreo(await getPortalStore()).catch(() => null),
+  // corrida T: store con lecturas compartidas en la petición (los usuarios se leían dos veces: inventario y sin correo) y
+  // lo que el bot no entendió (solo el administrador) a la vez, no después
+  const ps = await requestStore();
+  const admin = user.activo && user.rol === "admin";
+  const [list, sinCorreo, noEntendidos] = await Promise.all([
+    loadInventory(await getStore(), ps, { customers: loadSettings().customers, umbrales: cfg.datos.umbralesDias, mtcCut: cfg.import.currentCut, now }),
+    usuariosSinCorreo(ps).catch(() => null),
+    admin ? cargarNoEntendidos(ps, { now }).catch(() => null) : Promise.resolve(null),
   ]);
   const c = countByEstado(list);
   const sp = (await searchParams) ?? {};
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
   const correo = correoStatus(process.env, loadEncuestasConfig(), await loadSurveyFirma(await getPortalStore()));
-  const admin = user.activo && user.rol === "admin";
-  // corrida T (parte C): lo que el bot no entendió, con "Enseñar" (solo el administrador)
-  const noEntendidos = admin ? await cargarNoEntendidos(await getPortalStore(), { now }).catch(() => null) : null;
 
   return (
     <div className="pt-stack">
