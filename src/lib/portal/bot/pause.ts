@@ -55,7 +55,9 @@ export async function pauseStep(dctx: DropContext, step: PendingStep): Promise<P
 }
 
 /** Si la lista supera el límite: el más antiguo que hay que resolver (null = dentro del límite). */
-export function overLimit(list: PausedProcess[]): { oldest: PausedProcess; why: string } | null {
+export function overLimit(all: PausedProcess[]): { oldest: PausedProcess; why: string } | null {
+  // corrida T: los silenciosos (búsquedas de empresa sin resultado) no cuentan para el límite
+  const list = all.filter((p) => getPausable(p.step.kind)?.recordar !== false);
   const byCompany = new Map<number, PausedProcess[]>();
   for (const p of list) if (p.companyId !== null) byCompany.set(p.companyId, [...(byCompany.get(p.companyId) ?? []), p]);
   const crowded = [...byCompany.values()].find((l) => l.length > MAX_PAUSED_PER_COMPANY);

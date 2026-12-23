@@ -21,7 +21,7 @@ import type { Company, SondeoJuego, SondeoPregunta, SondeoValor } from "../../st
 import { canonicalMedida } from "../../sales/history";
 import { resolveCompany, shortName } from "../companies";
 import { configuredLlm, transcribeVoice } from "../report";
-import { registerCompanyAction, registerPendingHandler, registerPortalCommand, replyButtons, replyList, type PortalContext } from "../registry";
+import { registerCompanyAction, registerPausable, registerPendingHandler, registerPortalCommand, replyButtons, replyList, type PortalContext } from "../registry";
 import { textSignals } from "../router";
 import { clearPending, setPending, type PendingStep } from "../state";
 import { companyAndData } from "./centro";
@@ -276,10 +276,8 @@ registerPendingHandler("sondeo_falta", async (ctx, step, raw) => {
   const sig = textSignals(text);
   if (sig.strongReport || (sig.strongQuote && p.tipo !== "medida" && p.tipo !== "numero")) return false;
   const parsed = parseRespuesta(p, text);
-  if (!parsed) {
-    await askFalta(ctx, base, `No entendí «${text.length > 40 ? `${text.slice(0, 39)}…` : text}» como respuesta.`);
-    return true;
-  }
+  // corrida T: el "no entendí" con salida (repetir, pausa, cancelar; al segundo, las opciones) lo dice routePortal
+  if (!parsed) return false;
   const v = validarValor(p, parsed);
   if (!v.ok) {
     await askFalta(ctx, base, v.error);
@@ -405,9 +403,8 @@ registerPendingHandler("sondeo_confirm", async (ctx, step, raw) => {
   const res = await extractSondeo(text, a.preguntas.map(refOf), { client: configuredLlm() });
   if (!res.respuestas.length) {
     // no corrige nada del sondeo: si es largo, es otra cosa (se enruta); si no, se pide de nuevo
-    if (text.split(/\s+/).length > 8) return false;
-    await showConfirm(ctx, base, a.preguntas, a.faltan, `No entendí «${text.length > 50 ? `${text.slice(0, 49)}…` : text}» como corrección.`);
-    return true;
+    // corrida T: si es corto, el "no entendí" con salida lo dice routePortal; si es largo, es otra cosa (se enruta)
+    return false;
   }
   const propuestas = mezclarPropuestas(base.propuestas, res.respuestas, a.preguntas.map(refOf));
   await showConfirm(ctx, { ...base, propuestas, texto: `${base.texto}\n${text}` }, a.preguntas, a.faltan, `✏️ Corregí: ${res.respuestas.map((r) => r.pregunta).join(", ")}.`);
@@ -430,4 +427,42 @@ registerPortalCommand("sondeo", async (ctx, args) => {
   const { query, datos } = await companyAndData(ctx, raw);
   const company = await resolveCompany(ctx, query, "sondeo", { datos });
   if (company) await sondeoFor(ctx, company, datos);
+});
+
+// ── corrida T: el sondeo una por una y su confirmación se pueden dejar en pausa y retomar ──
+
+const nombreEmpresa = async (ctx: { store: PortalContext["store"] }, id: number) => {
+  const c = await ctx.store.getCompany(id).catch(() => null);
+  return c ? shortName(c.razonSocial) : "la empresa";
+};
+
+registerPausable("sondeo_falta", {
+  async describe(ctx, step) {
+    const s = step as FaltaStep;
+    return { companyId: s.companyId, label: `sondeo de ${await nombreEmpresa(ctx, s.companyId)}`, missing: s.cola.length === 1 ? "falta 1 pregunta" : `faltan ${s.cola.length} preguntas` };
+  },
+  async resume(ctx, step, prefix) {
+    const { createdAt: _c, captureText: _ct, keepText: _kt, ...rest } = step as FaltaStep;
+    await askFalta(ctx, rest as FaltaData, prefix);
+  },
+  async ayuda(ctx, step) {
+    const s = step as FaltaStep;
+    const p = await ctx.store.getSondeoPregunta(s.cola[0]).catch(() => null);
+    const opciones = p?.tipo === "si_no" ? [{ id: "sí", title: "Sí" }, { id: "no", title: "No" }] : (p?.opciones ?? []).slice(0, 6).map((o) => ({ id: o, title: o.slice(0, 20) }));
+    return { esperaba: `la respuesta a «${p?.texto ?? "la pregunta"}» (o *saltar* / *listo*)`, ejemplo: p?.tipo === "medida" ? "12R22.5" : p?.tipo === "numero" ? "40" : "saltar", opciones: [...opciones, { id: "saltar", title: "Saltar" }] };
+  },
+});
+
+registerPausable("sondeo_confirm", {
+  async describe(ctx, step) {
+    const s = step as ConfirmStep;
+    return { companyId: s.companyId, label: `sondeo de ${await nombreEmpresa(ctx, s.companyId)}`, missing: "falta confirmar lo que entendí", confirm: true };
+  },
+  async resume(ctx, step, prefix) {
+    const { createdAt: _c, captureText: _ct, ...rest } = step as ConfirmStep;
+    const a = await activas(ctx, rest.companyId);
+    if (!a) return;
+    await showConfirm(ctx, rest as ConfirmData, a.preguntas, a.faltan, prefix);
+  },
+  ayuda: () => ({ esperaba: "*sí* para guardar, la corrección o *no*", ejemplo: "no, son 50 al mes", opciones: [{ id: "sí", title: "Sí, guardar" }, { id: "corregir", title: "Corregir" }, { id: "no", title: "No guardar" }] }),
 });

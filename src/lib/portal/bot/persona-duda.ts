@@ -7,7 +7,7 @@ import { PAPEL_LABEL } from "../centro/avance";
 import { guardarPersona, type PersonaInput } from "../centro/service";
 import { isConfirmation, isRejection } from "../report/draft";
 import type { Contact } from "../store/types";
-import { registerPendingHandler, replyButtons, type PortalContext } from "./registry";
+import { registerPausable, registerPendingHandler, replyButtons, type PortalContext } from "./registry";
 import { clearPending, setPending, type PendingStep } from "./state";
 
 export interface PersonaDudaStep extends PendingStep {
@@ -48,4 +48,24 @@ registerPendingHandler("persona_duda", async (ctx, step, raw) => {
   }
   await ctx.reply(yes ? `✔ Actualicé a *${r.value.nombre}*${papeles(r.value)}.` : `✔ Guardé a *${r.value.nombre}* como otra persona${papeles(r.value)}.`);
   return true;
+});
+
+// corrida T: "¿Es la misma persona?" se puede dejar en pausa y retomar
+registerPausable("persona_duda", {
+  async describe(ctx, step) {
+    const s = step as PersonaDudaStep;
+    return { companyId: s.companyId, label: `guardar a ${s.input.nombre}`, missing: "falta decir si es la misma persona" };
+  },
+  async resume(ctx, step, prefix) {
+    const s = step as PersonaDudaStep;
+    const candidato = await ctx.store.getContact(s.candidatoId);
+    if (!candidato) {
+      await clearPending(ctx.store, ctx.from);
+      await ctx.reply("Esa persona ya no está; vuelve a dármela.");
+      return;
+    }
+    if (prefix) await ctx.reply(prefix);
+    await preguntarMismaPersona(ctx, s.companyId, s.input, candidato, !!s.voz);
+  },
+  ayuda: () => ({ esperaba: "*sí* (es la misma) o *no* (es otra)", ejemplo: "sí", opciones: MISMA_BUTTONS }),
 });

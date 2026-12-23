@@ -21,7 +21,9 @@ import { priceSizesSource } from "../../../store/price-sizes";
 import { fold } from "../../../tyre/brands";
 import { findCompanies, resolveCompany, shortName } from "../companies";
 import { transcribeVoice } from "../report";
-import { registerCompanyAction, registerPendingHandler, registerPortalCommand, type PortalContext } from "../registry";
+import { registerCompanyAction, registerPausable, registerPendingHandler, registerPortalCommand, type PortalContext } from "../registry";
+import { askAgain } from "../pause";
+import { esNoRespuesta } from "../no-entendi";
 import { clearPending, setPending, type PendingStep } from "../state";
 
 let deps: { prices?: PriceSizesSource | null } = {};
@@ -164,8 +166,8 @@ registerPendingHandler("modelo_falta_modelo", async (ctx, step, raw) => {
   const text = await heard(ctx, raw);
   if (text === null) return true;
   const modelo = clip(spokenToDigits(text).replace(/^(?:(?:es|son)\s+)?(?:(?:el|un)\s+)?(?:modelo\s+)?/i, ""));
-  // una respuesta es corta: más de 6 palabras ya es otra cosa (un reporte, un pedido)
-  if (!modelo || modelo.split(/\s+/).length > 6) return false;
+  // una respuesta es corta: más de 6 palabras ya es otra cosa (un reporte, un pedido); "no sé" no es un modelo (corrida T)
+  if (!modelo || modelo.split(/\s+/).length > 6 || esNoRespuesta(modelo)) return false;
   const company = await ctx.store.getCompany(s.companyId);
   if (!company) return false;
   await guardarPlaca(ctx, company, s.placa, modelo);
@@ -246,7 +248,7 @@ registerPendingHandler("modelo_falta_empresa", async (ctx, step, raw) => {
   const text = await heard(ctx, raw);
   if (text === null) return true;
   const q = clip(text).replace(/^(?:(?:de|del|son\s+de|es\s+de)\s+)?(?:(?:la\s+)?empresa\s+)?/i, "");
-  if (!q || q.split(/\s+/).length > 6) return false;
+  if (!q || q.split(/\s+/).length > 6 || esNoRespuesta(q)) return false;
   const company = await resolveCompany(ctx, q, "modelo_grupo", { marca: s.marca, clases: s.clases, modelo: s.modelo });
   if (company) await guardarGrupo(ctx, company, s.marca, s.clases, s.modelo);
   return true;
@@ -267,4 +269,30 @@ registerPortalCommand("modelo_grupo", async (ctx, args) => {
   }
   const company = await resolveCompany(ctx, p.query, "modelo_grupo", { marca: p.marca, clases: p.clases, modelo: p.modelo });
   if (company) await guardarGrupo(ctx, company, p.marca, p.clases, p.modelo);
+});
+
+// ── corrida T: las preguntas de `modelo` se pueden dejar en pausa y retomar ──
+
+registerPausable("modelo_falta_modelo", {
+  async describe(ctx, step) {
+    const s = step as FaltaModeloStep;
+    return { companyId: s.companyId, label: `modelo de la placa ${placaDisplay(s.placa)}`, missing: "falta el modelo" };
+  },
+  async resume(ctx, step, prefix) {
+    const s = step as FaltaModeloStep;
+    await askAgain(ctx, s, prefix, `¿Qué modelo es la placa *${placaDisplay(s.placa)}*? Escríbelo o díctalo: _17.230_`);
+  },
+  ayuda: () => ({ esperaba: "el modelo del vehículo (lo dice SUNARP)", ejemplo: "17.230" }),
+});
+
+registerPausable("modelo_falta_empresa", {
+  async describe(_ctx, step) {
+    const s = step as FaltaEmpresaStep;
+    return { companyId: null, label: `modelo ${s.marca.toUpperCase()} ${s.modelo}`, missing: "falta la empresa" };
+  },
+  async resume(ctx, step, prefix) {
+    const s = step as FaltaEmpresaStep;
+    await askAgain(ctx, s, prefix, `¿De qué empresa son los ${s.marca.toUpperCase()} ${s.modelo}?`);
+  },
+  ayuda: () => ({ esperaba: "el nombre o el RUC de la empresa", ejemplo: "ZBUSS" }),
 });

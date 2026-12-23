@@ -311,6 +311,7 @@ registerPausable("agendar_empresa", {
   async resume(ctx, step, prefix) {
     await askAgain(ctx, step, prefix, "¿A qué empresa? Dime el nombre o el RUC.");
   },
+  ayuda: () => ({ esperaba: "el nombre o el RUC de la empresa", ejemplo: "ZBUSS" }),
 });
 registerPausable("agendar_fecha", {
   async describe(ctx, step) {
@@ -320,6 +321,7 @@ registerPausable("agendar_fecha", {
   async resume(ctx, step, prefix) {
     await askAgain(ctx, step, prefix, "¿Para cuándo? (p. ej. *mañana*, *el viernes 10am*, *en 3 días*)", FECHA_BUTTONS);
   },
+  ayuda: () => ({ esperaba: "para cuándo", ejemplo: "mañana a las 10", opciones: [{ id: "hoy", title: "Hoy" }, { id: "mañana", title: "Mañana" }, { id: "en 3 días", title: "En 3 días" }] }),
 });
 registerPausable("agendar_confirmar", {
   async describe(ctx, step) {
@@ -329,6 +331,7 @@ registerPausable("agendar_confirmar", {
   async resume(ctx, step, prefix) {
     await confirm(ctx, (step as AgendarStep).draft, prefix);
   },
+  ayuda: () => ({ esperaba: "*sí* para agendar, otra fecha o *no*", ejemplo: "sí", opciones: CONFIRM_BUTTONS }),
 });
 
 // ── el siguiente paso tras un contacto (bot/agenda-cierre.ts) ──
@@ -493,6 +496,7 @@ registerPausable(AGENDA_SIGUIENTE, {
     const opts = s.propuesta.kind === "paso" ? `Propongo: *${s.propuesta.texto}*. Responde *sí*, otra fecha o *no*.` : `Elige: ${(s.propuesta.opciones ?? []).map((o, i) => `*${i + 1}.* ${agendaConfig().opcionesElegir.find((x) => x.id === o)?.etiqueta ?? "Completar sondeo"}`).join(" · ")}`;
     await askAgain(ctx, step, prefix, `¿Qué sigue? ${opts}`);
   },
+  ayuda: (_ctx, step) => { const s = step as AgendaSiguienteStep; return s.propuesta.kind === "paso" ? { esperaba: "*sí*, otra fecha o *no*", ejemplo: "el viernes", opciones: [{ id: "sí", title: "Sí, agendar" }, { id: "otra fecha", title: "Otra fecha" }, { id: "no", title: "No, por ahora" }] } : { esperaba: "una de las opciones o una fecha", ejemplo: "llamar el lunes", opciones: (s.propuesta.opciones ?? []).slice(0, 8).map((o, i) => ({ id: String(i + 1), title: (agendaConfig().opcionesElegir.find((x) => x.id === o)?.etiqueta ?? "Completar sondeo").slice(0, 20) })) }; },
 });
 registerPausable(AGENDA_MOTIVO, {
   async describe(ctx, step) {
@@ -504,6 +508,7 @@ registerPausable(AGENDA_MOTIVO, {
     const cfg = agendaConfig();
     await askAgain(ctx, step, prefix, `¿Por qué no le interesa? ${cfg.motivosPerdida.map((m, i) => `*${i + 1}.* ${m.etiqueta}`).join(" · ")}`);
   },
+  ayuda: () => ({ esperaba: "el motivo", ejemplo: "ya tiene proveedor", opciones: agendaConfig().motivosPerdida.slice(0, 8).map((m, i) => ({ id: String(i + 1), title: m.etiqueta.slice(0, 20) })) }),
 });
 
 // ── pendientes y sin paso ──

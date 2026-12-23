@@ -247,7 +247,7 @@ describe("lo que no valida se descarta", () => {
   it("empresa que no existe -> sugerencias por parecido, nunca el comando", async () => {
     outputs.push({ tipo: "comando", comando: { nombre: "empresa", empresa: "inventada sac" } });
     expect(await say("qué sabes de inventada")).toBe(true);
-    expect(sent[0].body).toContain("No te entendí");
+    expect(sent[0].body).toContain("No entendí «");
     expect(sent[0].buttons?.length).toBeGreaterThan(0);
     expect(await lastRow()).toMatchObject({ resolucion: "sugerencias" });
     expect((await lastRow()).motivo).toContain("empresa no encontrada");
@@ -312,7 +312,7 @@ describe("sin modelo: sugerencias por parecido", () => {
     const t0 = Date.now();
     expect(await say("qué tengo atrasado pues")).toBe(true);
     expect(Date.now() - t0).toBeLessThan(1400);
-    expect(sent[0].body).toContain("No te entendí");
+    expect(sent[0].body).toContain("No entendí «");
     expect(await lastRow()).toMatchObject({ resolucion: "sugerencias", motivo: "tiempo" });
   });
 

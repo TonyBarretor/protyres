@@ -389,7 +389,7 @@ async function interpretar(ctx: PortalContext, text: string, info: InterpreteInf
     return false;
   }
   await registrar(ctx, { ...conTx, resolucion: "sugerencias", comando: sugs.map((s) => s.button.id).join(" | "), motivo });
-  const body = `No te entendí «${clip(t)}». ¿Es alguna de estas? (o escribe *ayuda portal*)`;
+  const body = `No entendí «${clip(t)}». ¿Es alguna de estas? Si no, escribe *ayuda portal* o *en qué estábamos*.`;
   await replyButtons(ctx, body, sugs.map((s) => s.button), { fallback: `${body}\n${sugs.map((s) => `• *${s.button.id}*`).join("\n")}` });
   return true;
 }

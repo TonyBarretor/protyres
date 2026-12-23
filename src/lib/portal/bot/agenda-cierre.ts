@@ -21,6 +21,7 @@ import { completeNextAction, intentoTexto, materialize, perderOportunidad, type 
 import { intentoDe } from "../agenda/schedule";
 import { motivoLabel, resultadoLabel, tipoLabel } from "../agenda/config";
 import { cargarSondeo } from "../sondeo/service";
+import { etapaDeEmpresa } from "../companies/etapa";
 import { canEditCentro } from "../centro/permisos";
 import type { Activity, Company, NextAction, PortalStore, PortalUser } from "../store/types";
 import { formatLimaDateTime } from "../ui/time";
@@ -180,13 +181,36 @@ async function sondeoPendiente(ctx: PortalContext, company: Company): Promise<bo
   }
 }
 
+/**
+ * Corrida T (2d-bis): lo que ya se sabe de la empresa, en una línea, para proponer el siguiente paso con eso y no con una
+ * respuesta genérica: su etapa en el proceso, los intentos sin respuesta y lo que falta del sondeo. "" si no hay nada.
+ */
+export async function contextoEmpresaLinea(ctx: PortalContext, company: Company, r: Pick<Extract<CompleteNextActionResult, { ok: true }>, "intento" | "action">): Promise<string> {
+  const cfg = agendaConfig();
+  const parts: string[] = [];
+  const etapa = await etapaDeEmpresa(ctx.store, company, { now: ctx.now }).catch(() => null);
+  if (etapa) parts.push(`etapa *${etapa.label}*`);
+  if (cfg.sinRespuesta.includes(r.action.resultado ?? "") && r.intento > 1) parts.push(`${r.intento} intentos sin respuesta`);
+  try {
+    if (canEditCentro(ctx.user, company)) {
+      const v = await cargarSondeo(ctx.store, ctx.user, company.id);
+      const claves = v?.estado.faltan.filter((p) => p.esClave) ?? [];
+      if (claves.length) parts.push(`al sondeo le faltan ${claves.length} clave (${claves.slice(0, 2).map((p) => p.texto).join(", ")}${claves.length > 2 ? "…" : ""})`);
+    }
+  } catch {
+    // solo es contexto
+  }
+  return parts.length ? `📌 ${shortName(company.razonSocial)}: ${parts.join(" · ")}.` : "";
+}
+
 /** Pregunta el siguiente paso (botones o lista). `prefix` va antes (p. ej. nada: el "✔ Guardado" ya salió). */
 export async function ofrecerSiguiente(ctx: PortalContext, company: Company, r: Extract<CompleteNextActionResult, { ok: true }>, prefix = ""): Promise<void> {
   const cfg = agendaConfig();
   const name = shortName(company.razonSocial);
   const sinRespuesta = cfg.sinRespuesta.includes(r.action.resultado ?? "");
   const base = { kind: AGENDA_SIGUIENTE, companyId: company.id, actionId: r.action.id, tipo: r.action.tipo, intento: r.intento, sinRespuesta, ...(r.sugerencia ? { soltar: true } : {}) } as const;
-  const head = prefix ? `${prefix}\n\n` : "";
+  const contexto = await contextoEmpresaLinea(ctx, company, r);
+  const head = `${prefix ? `${prefix}\n\n` : ""}${contexto ? `${contexto}\n` : ""}`;
   if (r.propuesta.kind === "paso") {
     const p = r.propuesta;
     const step: Omit<AgendaSiguienteStep, "createdAt"> = { ...base, propuesta: { kind: "paso", tipo: p.tipo, dueAt: p.dueAt.toISOString(), intento: p.intento, texto: p.texto } };

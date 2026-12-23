@@ -49,7 +49,15 @@ import type { VoiceCatalog } from "../voice/catalog";
 import { deepgramKeyFromEnv } from "../voice/deepgram";
 import { fetchVoice, logTranscript, VOICE_EMPTY, VOICE_TOO_SHORT } from "./report";
 import { heardLine, isProfileVoiceQuote, spokenForRouting, startVoiceQuote, voiceInQuote } from "./voice-quote";
-import { clearNotices, clearPending, noticesOf, pausedOf, pendingOf, rawPendingOf, setPending, type IntentChoiceStep, type PendingStep } from "./state";
+import { agendaAvisoOf, clearNotices, clearPending, lastSeenOf, noticesOf, patchState, pausedExpired, pausedOf, pendingOf, rawPendingOf, setPending, type IntentChoiceStep, type PendingStep } from "./state";
+import { mayHaveItems } from "../../guard/off-topic";
+import { conversacionConfig } from "./conversacion-config";
+import { parseReferencia, ultimaEmpresa, type ReferenciaEmpresa } from "./contexto";
+import { agendaLinea, enCursoDe, estabamosLinea, responderDonde } from "./donde";
+import "./agenda-ref";
+import { atenderAccion, esNoRespuesta, noEntendi, parseAccionNoEntendi } from "./no-entendi";
+import { shortName } from "./companies";
+import { loadAgenda } from "../agenda/load";
 import { fold } from "../../tyre/brands";
 
 export { classifyIntent, parsePortalCommand } from "./router";
@@ -100,6 +108,11 @@ export interface PortalRouteInput {
    * recordatorio de un proceso que pasó a pausa cuando el mensaje sigue al cotizador. Sin él, el recordatorio va antes.
    */
   defer?: (fn: () => Promise<void>) => void;
+  /**
+   * Corrida T: el cotizador tiene algo que hacer con este texto aunque no traiga medidas (p. ej. el nombre de un cliente
+   * con perfil, "prosegur ayacucho"). Sin él se asume que no: un texto sin señales recibe el "no entendí" del portal.
+   */
+  quoterOwns?: (text: string) => boolean;
 }
 
 /** Compatibilidad con la fase A. */
@@ -201,6 +214,29 @@ export function inQuoteVoiceReply(reply: string): string {
   return reply.replace(/el reporte en texto/, "el cambio en texto");
 }
 
+/**
+ * Pasos donde "no sé" / "después" sí es una respuesta: el sondeo (*saltar*), el siguiente paso de la Agenda (*no, por
+ * ahora*) y las preguntas de un reporte que se pueden dejar vacías (salvo la empresa y el resumen).
+ */
+function noSeEsRespuesta(step: PendingStep): boolean {
+  if (step.kind === "sondeo_falta" || step.kind === "agenda_siguiente" || step.kind === "cita_nofui_motivo") return true;
+  if (step.kind === "report_draft") return !!step.field && step.field !== "empresa";
+  return false;
+}
+
+/** Pasos que preguntan la empresa (la respuesta puede ser "esa misma", "la que te dije"). */
+const ASKS_COMPANY = new Set(["agendar_empresa", "cita_empresa", "contacto_empresa", "modelo_falta_empresa", "ubicacion_empresa", "company_search", "company_not_found"]);
+/** "esa", "esa misma", "la misma", "el mismo", "la que te dije", "ese que te dije", "la de antes", "la última". */
+const PRONOMBRE_EMPRESA_RE = /^(?:a\s+|con\s+|de\s+)?(?:(?:esa|ese|la|el)(?:\s+(?:misma|mismo|empresa|cliente))?(?:\s+(?:que\s+te\s+(?:dije|mencione|nombre)|de\s+(?:antes|hace\s+rato|recien)))?|(?:la|el)\s+ultim[ao](?:\s+que\s+te\s+dije)?|(?:a\s+)?(?:ella|ellos))$/;
+
+/** Corrida T: los pasos en pausa "silenciosos" (Pausable.recordar false) no llevan recordatorio al final del mensaje. */
+const recordable = (step: PendingStep) => getPausable(step.kind)?.recordar !== false;
+
+/** Comandos del cotizador sin medida que no están en QUOTER_ESCAPE ("pdf 017", "borrar proveedor X"). */
+const QUOTER_WORDS = /^(?:pdf|borrar|eliminar|foto|fotos|reenviar|1b|2b|3b)\b/;
+/** Cortesía sin nada que hacer: una línea, sin el "no entendí". */
+const COURTESY_RE = /^(?:(?:muchas\s+|mil\s+)?gracias|ok|okey|okay|oki|listo|perfecto|genial|excelente|vale|dale|buenas?|buen\s+dia|buenos\s+dias|buenas\s+tardes|buenas\s+noches|chau|chao|adios|hasta\s+luego|hasta\s+manana|de\s+acuerdo|entendido|bien|muy\s+bien)(?:\s+(?:gracias|amigo|bot))?$/;
+
 const clip = (s: string, max = 60) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 
 /** En pausa (corrida D, punto 7): el mensaje que esperaba "¿cotización o reporte?". */
@@ -212,6 +248,7 @@ registerPausable("intent_choice", {
   async resume(ctx, step, prefix) {
     await askAgain(ctx, step, prefix, AMBIGUOUS_QUESTION, INTENT_CHOICE_BUTTONS);
   },
+  ayuda: () => ({ esperaba: "*cotización* o *reporte*", ejemplo: "reporte", opciones: INTENT_CHOICE_BUTTONS }),
 });
 
 /**
@@ -380,11 +417,18 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
       const real = unwrap(stale);
       const p = real && getPausable(real.kind) ? await pauseStep(dctx, real) : null;
       await clearPending(store, from);
-      if (p) pausedNow.push(p.ref);
+      if (p && recordable(p.step)) pausedNow.push(p.ref);
     } catch (err) {
       log(`portal: no pude pasar a pausa el paso vencido: ${(err as Error).message}`);
     }
   }
+
+  // corrida T: cuánto hace que escribió (interrupción); se anota la hora (como mucho una escritura por minuto)
+  const seen = lastSeenOf(conv);
+  const gapMs = seen ? now.getTime() - seen.getTime() : 0;
+  if (!seen || gapMs > 60_000) await withDeadline(routeTimeout(input), (dl) => patchState(dl.store(store), from, { lastSeenAt: now.toISOString() })).catch(() => undefined);
+  const cfgConv = conversacionConfig();
+  const interrupted = !!seen && gapMs > cfgConv.interrupcionMinutos * 60_000;
 
   let pending: PendingStep | null = pendingOf(conv, now);
   // un paso sin manejador todavía no captura mensajes
@@ -398,7 +442,7 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
       try {
         const p = await pauseStep(dctx, real);
         await clearPending(store, from);
-        if (p) pausedNow.push(p.ref);
+        if (p && recordable(p.step)) pausedNow.push(p.ref);
         return;
       } catch (err) {
         log(`portal: no pude pasar a pausa el paso pendiente: ${(err as Error).message}`);
@@ -499,12 +543,48 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
         log(`portal: no pude dejar en pausa la nota de voz: ${err.message}`);
         return null;
       });
-      if (p) pausedNow.push(p.ref);
+      if (p && recordable(p.step)) pausedNow.push(p.ref);
     }
     return finish(true, "voz", r.what);
   }
 
+  // corrida T: al volver tras una interrupción, primero dónde quedó (o la Agenda) y luego se atiende el mensaje. No con
+  // un botón (responde a algo que está a la vista) ni con "¿en qué estábamos?" (que lo dice entero).
+  if (interrupted && !portalButton && cmd?.name !== "donde") {
+    try {
+      await withDeadline(routeTimeout(input), async (dl) => {
+        const st = dl.store(store);
+        const fresh = await st.getPortalConversation(from);
+        const enCurso = await enCursoDe({ ...dctx, store: st }, pendingOf(fresh, now));
+        const line = estabamosLinea(enCurso, pausedOf(fresh).filter((p) => !pausedExpired(p, now)));
+        if (line) return dl.quiet(input).reply(line);
+        const last = agendaAvisoOf(fresh);
+        if (last && now.getTime() - last.getTime() < cfgConv.avisoAgendaHoras * 3_600_000) return;
+        const agenda = await loadAgenda(st, active, { now, sugerencias: false });
+        const al = agendaLinea(agenda, now, cfgConv.avisoAgendaProximosMinutos);
+        if (!al) return;
+        await dl.quiet(input).reply(al);
+        await patchState(st, from, { agendaAvisoAt: now.toISOString() });
+      });
+    } catch (err) {
+      log(`portal: no pude decir dónde quedamos: ${(err as Error).message}`);
+    }
+  }
+
   if (await pausaVenceAlMensaje(ctx, !cmd && !hasMedia && (quoteStep === "idle" || portalButton) ? text : "", input.defer)) return finish(true, "reanudar", "prórroga"); // corrida T (D)
+
+  // corrida T: *Repetir la pregunta* / *Dejar en pausa* (botones del "no entendí", o escrito) con un paso en curso
+  const accion = !cmd && !hasMedia && (quoteStep === "idle" || portalButton) ? parseAccionNoEntendi(text) : null;
+  if (accion) {
+    const real = unwrap(live);
+    if (real && (await atenderAccion(ctx, real, accion))) return finish(true, "reanudar", `${accion} ${real.kind}`);
+    if (!real) {
+      if (accion === "repetir") await responderDonde(ctx);
+      else await input.reply("No hay nada en curso para dejar en pausa. Escribe *en qué estábamos* para ver lo pendiente.");
+      return finish(true, "reanudar", `${accion} sin paso`);
+    }
+  }
+
   // continuar / descartar / guardar un proceso en pausa (botones del recordatorio, o escrito con el cotizador en idle)
   const resume = !cmd && !hasMedia && (quoteStep === "idle" || portalButton) ? parseResume(text) : null;
   if (resume) {
@@ -540,7 +620,7 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
       await clearPending(store, from);
       if (s.prev) {
         const p = await pauseStep(dctx, s.prev);
-        if (p) pausedNow.push(p.ref);
+        if (p && recordable(p.step)) pausedNow.push(p.ref);
       }
       if (s.voice) await startVoiceQuote(ctx, s.voice);
       else await ctx.requote(s.text);
@@ -558,8 +638,7 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
       await setPending(store, from, rest, now);
       const fresh = { ...rest, createdAt: now.toISOString() } as PendingStep;
       if (!(await handler(ctx, fresh, s.text))) {
-        const pz = getPausable(prev.kind);
-        if (pz) await pz.resume(ctx, fresh, `No entendí «${clip(s.text)}» como respuesta.`);
+        if (getPausable(prev.kind)) await noEntendi(ctx, fresh, s.text);
         else await input.reply(`No entendí «${clip(s.text)}» como respuesta. Escríbela de otra forma o *cancelar*.`);
       }
       return finish(true, "3_respuesta", "es mi respuesta");
@@ -583,6 +662,34 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
     await input.reply(STALE_BUTTON);
     return finish(true, "boton", "vencido");
   }
+  /**
+   * Corrida T (2d): una frase sobre "la empresa de la que veníamos hablando" se vuelve el comando con su RUC. Con duda
+   * entre dos empresas, un botón por empresa (id = el comando ya armado); sin empresa reciente, se pide cuál.
+   */
+  async function conReferencia(ref: ReferenciaEmpresa): Promise<void> {
+    const u = await ultimaEmpresa(store, await store.getPortalConversation(from), now);
+    if (u.company) {
+      const parsed = parsePortalCommand(ref.comando(u.company.ruc));
+      const handler = parsed ? getPortalCommand(parsed.name) : undefined;
+      if (parsed && handler) return handler(ctx, parsed.args);
+    }
+    if (u.duda.length > 1) {
+      const body = `¿De cuál empresa? (para ${ref.que})`;
+      await replyButtons(ctx, body, u.duda.slice(0, 3).map((c) => ({ id: ref.comando(c.ruc), title: shortName(c.razonSocial).slice(0, 20) })), { fallback: `${body} ${u.duda.map((c) => `*${shortName(c.razonSocial)}*`).join(" o ")}` });
+      return;
+    }
+    await input.reply(`¿De qué empresa? No hablamos de ninguna en los últimos ${cfgConv.contextoMinutos} min. Dímelo con el nombre: _${ref.comando("ZBUSS")}_.`);
+  }
+
+  if (!live && !cmd && !hasMedia && !isAudio && quoteStep === "idle") {
+    const ref = parseReferencia(text);
+    if (ref) {
+      if (pending) await leave(pending, "command");
+      await conReferencia(ref);
+      return finish(true, "comando", "referencia");
+    }
+  }
+
   const base = { text, hasMedia, mediaType: msg.type, state: quoteStep, isPortalUser: true, forwarded: msg.forwarded, mentionsKnownCompany: mentions, now };
   let decision = routeIntent({ ...base, pendingPortalStep: live });
   let intent: Intent = decision.intent;
@@ -592,7 +699,8 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
     if (live && capturesCommand(live, cmd.name) && (await getPendingHandler(live.kind)!(ctx, live, text))) return finish(true, "3_respuesta", live.kind);
     // un comando nuevo deja atrás la pregunta anterior: pasa a pausa (`oc` a la misma empresa la retoma él mismo). Corrida
     // J: `nueva empresa` (o *Crear empresa nueva*) cuando la empresa no se encontró sigue ese flujo: el paso se queda
-    const continues = cmd.name === "nueva_empresa" && offersNewCompany(live);
+    // corrida T: "¿en qué estábamos?" no deja nada atrás: lo en curso sigue en curso (y sale primero en la respuesta)
+    const continues = (cmd.name === "nueva_empresa" && offersNewCompany(live)) || cmd.name === "donde";
     if (pending && !continues) await leave(pending, "command");
     const handler = getPortalCommand(cmd.name);
     if (handler) await handler(ctx, cmd.args);
@@ -628,15 +736,25 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
     if (heard.ok) {
       // corrida M: un comando dictado se reconoce en lo literal, antes de pasar los números a cifras y medidas: "modelo de la
       // placa … zeta ka seis uno dos dos" no es un pedido de 6.00-12 (un pedido dictado no empieza con un comando del portal)
-      const dictated = live ? null : parsePortalCommand(heard.text.replace(/^[\s¿¡]+|[\s.!?¡¿]+$/g, ""));
+      const dictated0 = parsePortalCommand(heard.text.replace(/^[\s¿¡]+|[\s.!?¡¿]+$/g, ""));
+      // corrida T: "¿en qué estábamos?" dictado también con un paso en curso (no lo deja atrás)
+      const dictated = live && dictated0?.name !== "donde" ? null : dictated0;
       const dictatedHandler = dictated ? getPortalCommand(dictated.name) : undefined;
       if (dictated && dictatedHandler) {
         // lo mismo que transcribeVoice (report.ts) cuando el comando dictado llegaba por el reporte
         await logTranscript(ctx, heard.text);
         await ctx.reply(`🎙️ Entendí: «${clip(heard.text, 400)}»`);
-        if (pending) await leave(pending, "command");
+        if (pending && dictated.name !== "donde") await leave(pending, "command");
         await dictatedHandler(ctx, dictated.args);
         return finish(true, "comando", `comando dictado: ${dictated.name}`);
+      }
+      // corrida T: "agéndale una llamada mañana", "¿cuál es su dirección?" dictado, con la empresa de la que veníamos hablando
+      const refVoz = live ? null : parseReferencia(heard.text);
+      if (refVoz) {
+        await logTranscript(ctx, heard.text);
+        await ctx.reply(`🎙️ Entendí: «${clip(heard.text, 400)}»`);
+        await conReferencia(refVoz);
+        return finish(true, "comando", "referencia (voz)");
       }
       const spoken = await spokenForRouting(ctx, heard.text);
       const vd = routeIntent({ text: spoken, state: "idle", isPortalUser: true, pendingPortalStep: live, mentionsKnownCompany: false, now });
@@ -686,13 +804,46 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
     if (getPausable(live.kind)) return askRoute(live, decision.rule, false);
     intent = "portal_flow";
   }
+  // corrida T (2d): "esa misma", "la que te dije", "la de antes" respondiendo "¿qué empresa?": la del contexto corto
+  if (intent === "portal_flow" && live && text && !isAudio && ASKS_COMPANY.has(live.kind) && PRONOMBRE_EMPRESA_RE.test(fold(text))) {
+    const u = await ultimaEmpresa(store, await store.getPortalConversation(from), now);
+    const c = u.company ?? null;
+    if (!c) {
+      await noEntendi(ctx, live, text);
+      return finish(true, "5_no_entendido", `${live.kind} (sin empresa reciente)`);
+    }
+    if (await getPendingHandler(live.kind)!(ctx, live, c.ruc)) return finish(true, "3_respuesta", `${live.kind} (empresa del contexto)`);
+  }
+  // corrida T: "¿cuál es su dirección?", "agéndale una llamada" con un paso en curso no son su respuesta: el paso pasa a
+  // pausa y se atiende con la empresa de la que veníamos hablando (salvo los pasos que capturan todo el texto)
+  if (intent === "portal_flow" && live && text && !isAudio && live.captureText !== true && parseReferencia(text)) {
+    await leave(live, "command");
+    await conReferencia(parseReferencia(text)!);
+    return finish(true, "comando", "referencia");
+  }
+  if (intent === "portal_flow" && live && text && !isAudio && esNoRespuesta(text) && getPausable(live.kind) && noSeEsRespuesta(live) === false) {
+    // corrida T: "no sé", "luego te digo", "mmm" no son un dato (ni una empresa que buscar): "no entendí" con salida
+    await noEntendi(ctx, live, text);
+    return finish(true, "5_no_entendido", `${live.kind} (no respuesta)`);
+  }
   if (intent === "portal_flow" && live) {
     const consumed = await getPendingHandler(live.kind)!(ctx, live, text);
     if (consumed) return finish(true, decision.rule, live.kind);
     // P5: no era respuesta. Sin el paso, ¿es otra cosa clara (reporte, cotización, ambiguo)? Si no, se pregunta.
     const m = await mentionsFor();
     const again = routeIntent({ ...base, mentionsKnownCompany: m === true, pendingPortalStep: null });
-    if (again.intent === "passthrough" && getPausable(live.kind) && !isAudio && text) return askRoute(live, "5_no_entendido", true);
+    if (again.intent === "passthrough" && getPausable(live.kind) && !isAudio && text) {
+      // corrida T: la empresa de la que veníamos hablando ("¿cuál es su dirección?") no es respuesta: deja el paso en pausa
+      const ref = parseReferencia(text);
+      if (ref) {
+        await leave(live, "command");
+        await conReferencia(ref);
+        return finish(true, "comando", "referencia");
+      }
+      // corrida T: "no entendí" con qué esperaba, un ejemplo y *Repetir la pregunta* / *Dejar en pausa* / *Cancelar*
+      await noEntendi(ctx, live, text);
+      return finish(true, "5_no_entendido", live.kind);
+    }
     await leave(live, "quoter");
     dropped = true;
     decision = again;
@@ -703,6 +854,16 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
     return finish(true, decision.rule, "reporte");
   }
   if (intent === "ambiguous") return askIntent(text, decision.rule, false);
+  // corrida T: sin paso, un texto sin nada de pedido (ni medida, marca, número, correo ni palabra de producto) que el
+  // cotizador contestaría con "No encontré ninguna medida": el "no entendí" del portal, con salida
+  if (intent === "passthrough" && decision.rule === "cotizador" && (!pending || dropped) && text && !hasMedia && !isAudio && !mayHaveItems(text) && !isQuoterCommand(text) && !QUOTER_WORDS.test(fold(text)) && !input.quoterOwns?.(text)) {
+    if (COURTESY_RE.test(fold(text))) {
+      await input.reply("👍 Con gusto. Si necesitas algo: *agenda*, *en qué estábamos* o *ayuda portal*.");
+      return finish(true, "5_no_entendido", "cortesía");
+    }
+    await noEntendi(ctx, null, text);
+    return finish(true, "5_no_entendido", "sin paso");
+  }
   // quote / passthrough: el cotizador. El paso pendiente pasa a pausa (el usuario pasó a otra cosa) y se recuerda después.
   if (pending && !dropped) await leave(pending, "quoter");
   return finish(false, decision.rule, intent === "quote" ? "cotizador (cotización)" : "cotizador");

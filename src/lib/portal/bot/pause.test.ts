@@ -221,16 +221,18 @@ describe("precedencia del enrutador (P1-P5), caso por caso", () => {
     expect((await paused()).map((p) => p.step.kind)).toEqual(["report_draft"]);
   });
 
-  it("P5: no se entiende como respuesta -> lo dice y ofrece las dos opciones; nunca descarta el mensaje", async () => {
+  it("P5: no se entiende como respuesta -> dice qué esperaba, con un ejemplo y salida; nunca descarta el mensaje", async () => {
+    // corrida T (2b): antes ofrecía *Cotización nueva* / *Es mi respuesta* (ninguna de las dos servía con un texto sin
+    // señales de pedido); ahora dice qué esperaba, un ejemplo y *Repetir la pregunta* / *Dejar en pausa* / *Cancelar*
     await say(`contacto ${RUC_ROCA} jefe de flota 987654321`);
     expect((await getPending(portal, FRANK, new Date()))?.kind).toBe("contacto_nombre");
     const out = await say("ok 123");
-    expect(lastBody(out)).toContain("No entendí «ok 123» como respuesta a lo que te pregunté (contacto de E.T. LA ROCA: falta el nombre)");
-    expect(lastOut(out)!.interactive).toMatchObject({ buttons: [{ title: "Cotización nueva" }, { title: "Es mi respuesta" }] });
+    expect(lastBody(out)).toBe("No entendí «ok 123». Esperaba el nombre del contacto. Por ejemplo: _Carlos Quispe_.");
+    expect(lastOut(out)!.interactive).toMatchObject({ buttons: [{ title: "Repetir la pregunta" }, { title: "Dejar en pausa" }, { title: "Cancelar" }] });
     expect((await rules()).at(-1)).toBe("5_no_entendido");
-    // *Es mi respuesta*: sigue sin ser un nombre -> lo dice y repite la pregunta (el paso sigue en pie)
-    const again = await say(press("Es mi respuesta"));
-    expect(lastBody(again)).toBe("No entendí «ok 123» como respuesta.\n\n¿Cómo se llama el contacto de *E.T. LA ROCA S.R.L.* (Jefe de flota · 987654321)? Escribe su nombre.");
+    // *Repetir la pregunta*: la misma pregunta (el paso sigue en pie, con lo ya dado)
+    const again = await say(press("Repetir la pregunta"));
+    expect(lastBody(again)).toBe("¿Cómo se llama el contacto de *E.T. LA ROCA S.R.L.* (Jefe de flota · 987654321)? Escribe su nombre.");
     expect((await getPending(portal, FRANK, new Date()))?.kind).toBe("contacto_nombre");
     const saved = await say("Carlos Quispe");
     expect(lastBody(saved)).toContain("✔ Contacto guardado en *E.T. LA ROCA S.R.L.*");

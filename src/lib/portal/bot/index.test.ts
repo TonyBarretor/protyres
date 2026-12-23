@@ -112,9 +112,20 @@ describe("bot command 'portal'", () => {
   it("other text is not handled (the quoting flow keeps it)", async () => {
     const replies: string[] = [];
     const reply = async (b: string) => void replies.push(b);
-    expect(await handlePortalCommand({ from: FRANK, text: "portal de clientes", reply, store: portal })).toBe(false);
     expect(await handlePortalCommand({ from: FRANK, text: "ayuda", reply, store: portal })).toBe(false);
+    expect(await handlePortalCommand({ from: FRANK, text: "Fenixway 295/80R22.5 x4", reply, store: portal })).toBe(false);
     expect(replies).toEqual([]);
+  });
+
+  it("corrida T: un texto sin nada de pedido no cae al cotizador (que diría «No encontré ninguna medida»): no entendí con salida", async () => {
+    const replies: string[] = [];
+    const reply = async (b: string) => void replies.push(b);
+    // antes: false (el cotizador contestaba "No encontré ninguna medida ni producto en el pedido")
+    expect(await handlePortalCommand({ from: FRANK, text: "portal de clientes", reply, store: portal })).toBe(true);
+    // integración 2b + 2c: el intérprete (sin modelo en pruebas) responde con los comandos más parecidos, o el no entendí con ayuda
+    expect(replies.at(-1)).toMatch(/^No entendí «portal de clientes»\. (¿Es alguna de estas\?|Puedo ayudarte a \*cotizar\*)/);
+    // un cliente con perfil del cotizador ("prosegur ayacucho") sigue al cotizador
+    expect(await handlePortalCommand({ from: FRANK, text: "prosegur ayacucho", reply, store: portal, quoterOwns: (t) => /^prosegur/i.test(t) })).toBe(false);
   });
 });
 

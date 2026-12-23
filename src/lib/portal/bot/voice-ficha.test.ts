@@ -255,7 +255,9 @@ describe("correcciones libres sobre el borrador", () => {
     process.env.VOICE_FREE_EDITS = "off";
     // apagadas: el texto sigue como antes (al cotizador como un pedido escrito)
     await say("la valor 99 nomas");
-    expect(llmCalls).toHaveLength(1);
+    // corrida T: el intérprete de lo no entendido (2c, otro uso del modelo con su propio tope) puede llamar; las
+    // correcciones libres de voz, no
+    expect(llmCalls.filter((c) => (c.tools?.[0] as { name?: string } | undefined)?.name === "operaciones_borrador")).toHaveLength(1);
   });
 });
 

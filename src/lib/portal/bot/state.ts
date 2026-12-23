@@ -272,7 +272,9 @@ export async function rememberCompany(store: PortalStore, phone: string, company
     const prev = state.lastCompany as { id?: number; at?: string } | undefined;
     // misma empresa hace menos de un minuto: no se vuelve a escribir
     if (prev?.id === companyId && prev.at && now.getTime() - Date.parse(prev.at) < 60_000) return;
-    await store.setPortalConversation(phone, { ...state, lastCompany: { id: companyId, at: now.toISOString() } });
+    // corrida T: la anterior (otra empresa) se guarda para saber si hay duda entre dos ("agéndale una llamada")
+    const prevCompany = prev && typeof prev.id === "number" && prev.id !== companyId && typeof prev.at === "string" ? { id: prev.id, at: prev.at } : state.prevCompany;
+    await store.setPortalConversation(phone, { ...state, lastCompany: { id: companyId, at: now.toISOString() }, ...(prevCompany ? { prevCompany } : {}) });
   } catch {
     // solo es una ayuda para la ubicación: si falla, se pregunta la empresa
   }
@@ -284,4 +286,42 @@ export function recentCompanyOf(conv: PortalConversation | null | undefined, now
   if (!last || typeof last.id !== "number" || typeof last.at !== "string") return null;
   const t = Date.parse(last.at);
   return Number.isFinite(t) && now.getTime() - t <= RECENT_COMPANY_TTL_MS ? last.id : null;
+}
+
+/** Corrida T: las dos últimas empresas nombradas (la más reciente primero), con su hora. Sin filtrar por antigüedad. */
+export function recentCompaniesOf(conv: PortalConversation | null | undefined): { id: number; at: Date }[] {
+  const st = conv?.state as PortalConvState | undefined;
+  const out: { id: number; at: Date }[] = [];
+  for (const c of [st?.lastCompany, st?.prevCompany] as ({ id?: unknown; at?: unknown } | undefined)[]) {
+    if (!c || typeof c.id !== "number" || typeof c.at !== "string") continue;
+    const t = Date.parse(c.at);
+    if (Number.isFinite(t) && !out.some((o) => o.id === c.id)) out.push({ id: c.id, at: new Date(t) });
+  }
+  return out;
+}
+
+// ── corrida T: cuándo escribió por última vez (interrupción) y cuándo se le recordó la Agenda ──
+
+/** ISO del último mensaje del vendedor que vio el portal (null si no hay). */
+export function lastSeenOf(conv: PortalConversation | null | undefined): Date | null {
+  const v = (conv?.state as PortalConvState | undefined)?.lastSeenAt;
+  const t = typeof v === "string" ? Date.parse(v) : NaN;
+  return Number.isFinite(t) ? new Date(t) : null;
+}
+
+/** Cuándo salió por última vez la línea de la Agenda al volver (null si nunca). */
+export function agendaAvisoOf(conv: PortalConversation | null | undefined): Date | null {
+  const v = (conv?.state as PortalConvState | undefined)?.agendaAvisoAt;
+  const t = typeof v === "string" ? Date.parse(v) : NaN;
+  return Number.isFinite(t) ? new Date(t) : null;
+}
+
+/** Junta campos sueltos al estado (lastSeenAt, agendaAvisoAt…) conservando el resto. Nunca lanza. */
+export async function patchState(store: PortalStore, phone: string, patch: Record<string, unknown>): Promise<void> {
+  try {
+    const conv = await store.getPortalConversation(phone);
+    await store.setPortalConversation(phone, { ...((conv?.state as PortalConvState) ?? {}), ...patch });
+  } catch {
+    // solo es una ayuda (interrupción, aviso de la Agenda): si falla, no pasa nada
+  }
 }

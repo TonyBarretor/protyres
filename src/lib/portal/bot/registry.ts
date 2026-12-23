@@ -104,6 +104,11 @@ export function getPendingHandler(kind: string): PendingHandler | undefined {
   return pendingHandlers.get(kind);
 }
 
+/** Corrida T: los tipos de paso con manejador (para comprobar que todos se pueden pausar). */
+export function registeredPendingKinds(): string[] {
+  return [...pendingHandlers.keys()];
+}
+
 /**
  * Por qué se deja un paso pendiente: el mensaje siguió al cotizador ("quoter"), llegó otro comando del portal ("command")
  * o el usuario escribió `cancelar` ("cancel").
@@ -140,6 +145,23 @@ export interface PauseInfo {
 export interface Pausable {
   describe(ctx: DropContext, step: PendingStep): Promise<PauseInfo>;
   resume(ctx: PortalContext, step: PendingStep, prefix: string): Promise<void>;
+  /**
+   * Corrida T: qué espera el paso, para el "no entendí" (bot/no-entendi.ts). Sin esto se usa `describe().missing`.
+   * `opciones`: las respuestas válidas (id = el texto que el paso entiende), para el segundo intento fallido.
+   */
+  ayuda?(ctx: DropContext, step: PendingStep): StepHelp | Promise<StepHelp>;
+  /**
+   * Corrida T: false = al dejarlo por otra cosa pasa a pausa sin el recordatorio "⏸ Dejaste pendiente" (una búsqueda de
+   * empresa que no encontró nada: no hay nada respondido que perder; sigue en *en qué estábamos* y con *continuar*).
+   */
+  recordar?: boolean;
+}
+
+/** Corrida T: "Esperaba la fecha de la cita. Por ejemplo: _martes 10am_." y, al segundo intento, las opciones. */
+export interface StepHelp {
+  esperaba: string;
+  ejemplo?: string;
+  opciones?: ReplyButton[];
 }
 
 const pausables = new Map<string, Pausable>();
