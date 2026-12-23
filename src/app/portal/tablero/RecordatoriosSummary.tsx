@@ -18,6 +18,7 @@ const TIPO_LABEL: Record<string, string> = {
   prueba: "Prueba",
   sin_contactar: "Sin contactar",
   reparto: "Reparto de cartera",
+  pausa_vence: "En pausa por vencer",
 };
 
 const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;

@@ -168,6 +168,7 @@ function prepareEnv(args: Args): string[] {
   }
   delete process.env.RESEND_API_KEY; // los correos quedan como borrador en out/simulacion
   delete process.env.VAPID_PRIVATE_KEY; // corrida U: el aviso al agendar nunca manda un push real desde el simulador
+  delete process.env.WHATSAPP_TEMPLATE_RECORDATORIO; // corrida T: el aviso de una pausa por vencer nunca manda una plantilla real
   if (!process.env.PORTAL_SESSION_SECRET) {
     process.env.PORTAL_SESSION_SECRET = SIM_SECRET;
     notes.push("PORTAL_SESSION_SECRET de simulación (los enlaces no sirven en el portal real).");

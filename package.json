@@ -52,6 +52,7 @@
     "portal:avisos-preview": "tsx --tsconfig tsconfig.cli.json src/cli/portal-avisos-preview.ts",
     "portal:vapid-keys": "tsx --tsconfig tsconfig.cli.json src/cli/portal-vapid-keys.ts",
     "portal:avisos-cron": "tsx --tsconfig tsconfig.cli.json src/cli/portal-avisos-cron.ts",
+    "portal:whatsapp-template-check": "tsx --tsconfig tsconfig.cli.json src/cli/portal-whatsapp-template-check.ts",
     "portal:pwa-iconos": "tsx --tsconfig tsconfig.cli.json src/cli/portal-pwa-iconos.ts"
   },
   "dependencies": {

@@ -31,6 +31,7 @@ import {
   type FleetAggRow,
 } from "./shared";
 import type { SaleClientDoc, SaleDetail, SaleDocType, SaleLineType, SalesClientRow, SalesClientSort, SalesListClientRow, SalesListFilter, SalesListSummary, SalesQuery, SalesUpload, SalesUploadInput, ServiceType } from "./types";
+import { PAUSE_NOTICE_STALE_MS, type PauseNotice, type PauseNoticeEstado, type PauseNoticeInput } from "./types";
 import type { DataLoad, DataLoadCanal, DataLoadInput, PortalDataCounts } from "./types";
 import type { CarteraReparto, CarteraRepartoInput, EtapaSenales, SinContactoSenales } from "./types";
 import { CITA_FUERA, ETAPA_CONTACTO, ETAPA_COTIZACION, etapaSenalesPorLecturas, sinContactoDatosPorLecturas } from "./senales";
@@ -239,6 +240,20 @@ const toReminderSend = (r: postgres.Row): ReminderSend => ({
   motivo: str(r.motivo),
   mostradoAt: date(r.mostrado_at),
   abiertoAt: date(r.abierto_at),
+});
+const toPauseNotice = (r: postgres.Row): PauseNotice => ({
+  id: Number(r.id),
+  phone: String(r.phone),
+  userId: num(r.user_id),
+  ref: String(r.ref),
+  pausedAt: String(r.paused_at),
+  venceAt: date(r.vence_at)!,
+  estado: String(r.estado) as PauseNoticeEstado,
+  canal: str(r.canal),
+  detalle: str(r.detalle),
+  intentos: Number(r.intentos),
+  createdAt: date(r.created_at)!,
+  updatedAt: date(r.updated_at)!,
 });
 const toReparto = (r: postgres.Row): CarteraReparto => ({
   id: Number(r.id),
@@ -3839,6 +3854,37 @@ export class PgPortalStore implements PortalStore {
         .map((x) => ({ companyId: Number(x.company_id), razonSocial: String(x.razon_social ?? `#${x.company_id}`), vehiculos: Number(x.n) }))
         .sort((a, b) => a.companyId - b.companyId),
     };
+  }
+
+  // ── corrida T (parte D): aviso antes de que venza un proceso en pausa ──
+
+  async claimPauseNotice(input: PauseNoticeInput): Promise<PauseNotice | null> {
+    const at = input.at ?? new Date();
+    const stale = new Date(at.getTime() - PAUSE_NOTICE_STALE_MS);
+    const [r] = await this.sql`
+      insert into pause_notices (phone, user_id, ref, paused_at, vence_at, estado, intentos, created_at, updated_at)
+      values (${input.phone}, ${input.userId}, ${input.ref}, ${input.pausedAt}, ${input.venceAt}, 'reservado', 1, ${at}, ${at})
+      on conflict (phone, ref, paused_at) do update set estado = 'reservado', intentos = pause_notices.intentos + 1, vence_at = excluded.vence_at, updated_at = excluded.updated_at
+        where pause_notices.estado = 'reintentar' or (pause_notices.estado = 'reservado' and pause_notices.updated_at < ${stale})
+      returning *`;
+    return r ? toPauseNotice(r) : null;
+  }
+
+  async updatePauseNotice(id: number, patch: { estado?: PauseNoticeEstado; canal?: string | null; detalle?: string | null; at?: Date }): Promise<PauseNotice | null> {
+    const [r] = await this.sql`
+      update pause_notices set
+        estado = coalesce(${patch.estado ?? null}, estado),
+        canal = case when ${patch.canal !== undefined} then ${patch.canal ?? null} else canal end,
+        detalle = case when ${patch.detalle !== undefined} then ${patch.detalle ?? null} else detalle end,
+        updated_at = ${patch.at ?? new Date()}
+      where id = ${id}
+      returning *`;
+    return r ? toPauseNotice(r) : null;
+  }
+
+  async getPauseNotice(phone: string, ref: string, pausedAt: string): Promise<PauseNotice | null> {
+    const [r] = await this.sql`select * from pause_notices where phone = ${phone} and ref = ${ref} and paused_at = ${pausedAt}`;
+    return r ? toPauseNotice(r) : null;
   }
 
   // ── corrida U: reparto de cartera ──

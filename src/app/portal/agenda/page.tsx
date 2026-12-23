@@ -27,7 +27,7 @@ import { todayMatchLine } from "@/lib/portal/match";
 import { canUseMatch } from "@/lib/portal/ui/match";
 import { canAssignSelf } from "@/lib/portal/ui/permissions";
 import { pausedForToday } from "@/lib/portal/ui/today";
-import { formatLimaDateTime, formatLimaDay } from "@/lib/portal/ui/time";
+import { formatLimaDateTime, formatLimaDay, formatLimaTime, limaDateKey } from "@/lib/portal/ui/time";
 import { loadAgenda, type AgendaData } from "@/lib/portal/agenda/load";
 import type { ProximaAccionConfig } from "@/lib/portal/agenda/config";
 import { ATAJOS, diaCorto } from "@/lib/portal/agenda/hoja";
@@ -202,8 +202,7 @@ async function PausaBlock({ store, user, now }: { store: PortalStore; user: Port
             </div>
             <div className="pt-small">
               <span className={p.vencido ? "pt-overdue" : "pt-muted"}>
-                {p.vencido ? "Venció · " : "Vence "}
-                {formatLimaDateTime(p.until)}
+                {p.vencido ? `Venció · ${formatLimaDateTime(p.until)}` : limaDateKey(p.until) === limaDateKey(now) ? <strong>Vence hoy a las {formatLimaTime(p.until)}</strong> : `Vence ${formatLimaDateTime(p.until)}`}
               </span>
             </div>
           </li>

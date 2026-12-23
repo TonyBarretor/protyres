@@ -85,7 +85,18 @@ export function parseWebhook(payload: unknown): { messages: InboundMessage[]; ph
           if (Number.isFinite(lat) && Number.isFinite(lng)) {
             msg.location = { latitude: lat, longitude: lng, ...(typeof loc?.name === "string" && loc.name.trim() ? { name: loc.name.trim() } : {}), ...(typeof loc?.address === "string" && loc.address.trim() ? { address: loc.address.trim() } : {}) };
           }
-        } else if (type === "button") msg.text = String((m.button as { text?: string })?.text ?? "");
+        } else if (type === "button") {
+          // botón de respuesta rápida de una plantilla: con payload del portal (`pt:continuar 2`, corrida T) es un botón del
+          // portal como los de un mensaje interactivo; si no, el texto del botón, como siempre
+          const b = m.button as { text?: string; payload?: string } | undefined;
+          if (isPortalId(b?.payload)) {
+            msg.type = "interactive";
+            msg.interactiveType = "button_reply";
+            msg.interactiveId = b!.payload;
+            msg.interactiveTitle = b?.text;
+            msg.text = stripPortalPrefix(b!.payload!);
+          } else msg.text = String(b?.text ?? "");
+        }
         else if (type === "interactive") {
           const i = m.interactive as { type?: string; button_reply?: { id?: string; title?: string }; list_reply?: { id?: string; title?: string } };
           const reply = i?.button_reply ?? i?.list_reply;

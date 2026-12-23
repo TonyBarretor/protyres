@@ -87,8 +87,9 @@ export type AvisosConfig = z.infer<typeof AvisosSchema>;
 /**
  * Tipos de aviso (notifyUser). Las corridas siguientes agregan los suyos aquí. Corrida U: `sin_contactar` (semanal al
  * vendedor; se apaga con prefs.sinContactar) y `reparto` (el supervisor te asignó o quitó empresas de un reparto).
+ * Corrida T (parte D): `pausa_vence` (un proceso en pausa del bot se descarta pronto: bot/pausa-vence.ts).
  */
-export const AVISO_TIPOS = ["tu_dia", "cierre", "semanal", "tarea_con_hora", "como_te_fue", "vencidas", "encuesta", "prueba", "sin_contactar", "reparto"] as const;
+export const AVISO_TIPOS = ["tu_dia", "cierre", "semanal", "tarea_con_hora", "como_te_fue", "vencidas", "encuesta", "prueba", "sin_contactar", "reparto", "pausa_vence"] as const;
 export type AvisoTipo = (typeof AVISO_TIPOS)[number];
 
 /** Correos de Agenda que cuentan para el tope diario. */

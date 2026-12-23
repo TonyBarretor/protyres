@@ -374,7 +374,8 @@ describe("caducidad (48 h) con aviso", () => {
     await age(47);
     const digest = await buildDailyDigest(portal, frank, new Date());
     expect(digest!.text).toContain("*En pausa en el bot*");
-    expect(digest!.text).toContain("• pedido de la OC 7788 de E.T. LA ROCA (faltan los ítems) · vence ");
+    // corrida T (2d-ter): si vence hoy (Lima) el resumen de la mañana lo dice: "*vence hoy* a las HH:MM"
+    expect(digest!.text).toMatch(/• pedido de la OC 7788 de E\.T\. LA ROCA \(faltan los ítems\) · (\*vence hoy\* a las|vence) /);
     expect(lastBody(await say("hoy"))).toContain("*En pausa*"); // a las 47 h sigue
     await age(49);
     expect((await buildDailyDigest(portal, frank, new Date()))!.text).toContain("• ⌛ pedido de la OC 7788 de E.T. LA ROCA: venció (48 h)");
