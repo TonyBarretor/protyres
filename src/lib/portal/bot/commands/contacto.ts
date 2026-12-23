@@ -260,6 +260,7 @@ registerPausable("contacto_nombre", {
     if (!c) return void (await ctx.reply("Esa empresa ya no está en el padrón."));
     await askAgain(ctx, step, prefix, nameQuestion(c, s.contact));
   },
+  ayuda: () => ({ esperaba: "el nombre del contacto", ejemplo: "Carlos Quispe" }),
 });
 
 registerPausable("contacto_empresa", {
@@ -270,4 +271,5 @@ registerPausable("contacto_empresa", {
   async resume(ctx, step, prefix) {
     await askAgain(ctx, step, prefix, companyQuestion((step as ContactoEmpresaStep).contact));
   },
+  ayuda: () => ({ esperaba: "el nombre o el RUC de la empresa del contacto", ejemplo: "ZBUSS" }),
 });

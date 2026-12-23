@@ -777,6 +777,15 @@ registerPausable("report_draft", {
     }
     await showDraft(ctx, s.draft, { text: s.text, occurredAt: s.occurredAt }, prefix, { notFound: s.notFound ?? null, ownerChoice: !!s.ownerChoice });
   },
+  // corrida T: qué espera el reporte para el "no entendí" con salida
+  ayuda(_ctx, step) {
+    const s = step as ReportDraftStep;
+    if (s.ownerChoice) return { esperaba: "si te la asignas y guardo todo, o solo la nota", ejemplo: "guardar todo", opciones: [{ id: "guardar todo", title: "Asignármela" }, { id: "solo la nota", title: "Solo la nota" }] };
+    if (s.field === "empresa") return { esperaba: "de qué empresa es el reporte (nombre o RUC)", ejemplo: "ZBUSS" };
+    if (s.field === "tipo") return { esperaba: "si fue visita, llamada o nota", ejemplo: "visita", opciones: [{ id: "visita", title: "Visita" }, { id: "llamada", title: "Llamada" }, { id: "nota", title: "Nota" }] };
+    if (s.field === "proximaAccion.fecha") return { esperaba: "la fecha de la próxima acción", ejemplo: "el lunes" };
+    return { esperaba: "*sí* para guardar el reporte, o lo que hay que corregir", ejemplo: "la próxima acción es el lunes", opciones: [{ id: "sí", title: "Sí, guardar" }, { id: "corregir", title: "Corregir" }] };
+  },
 });
 
 setDefaultReportHandler(interpretReport);

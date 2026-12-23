@@ -26,11 +26,12 @@ import { formatLimaShort } from "../../ui/time";
 import { normalizeSpoken } from "../../voice/dictation";
 import { resolveCompany, shortName, splitCompany } from "../companies";
 import { transcribeVoice } from "../report";
-import { registerCompanyAction, registerPendingHandler, registerPortalCommand, replyButtons, replyList, type PortalContext } from "../registry";
+import { registerCompanyAction, registerPausable, registerPendingHandler, registerPortalCommand, replyButtons, replyList, type DropContext, type PortalContext } from "../registry";
 import { textSignals } from "../router";
 import { preguntarMismaPersona } from "../persona-duda";
 import { nombrePalabras } from "../../centro/duplicados";
 import { clearPending, pendingOf, recentCompanyOf, rememberCompany, setPending, type PendingStep, type ReportDraftStep } from "../state";
+import { esNoRespuesta, pareceNombre } from "../no-entendi";
 
 export const NO_VER_CENTRO = "Esa empresa es de otro vendedor: no puedo mostrarte sus lugares ni sus personas.";
 const NO_EDITAR = "Esa empresa es de otro vendedor: no puedes cambiar sus lugares ni sus personas.";
@@ -336,10 +337,8 @@ registerPendingHandler("lugar_nuevo", async (ctx, step, raw) => {
     if (t) d.tipo = t;
     else {
       const m = mergeLinea(d, text);
-      if (!m.datos.tipo && m.partes === 0) {
-        await askFase(ctx, base, `No entendí «${clip(text, 40)}».`);
-        return true;
-      }
+      // corrida T: el "no entendí" con salida lo dice routePortal (bot/no-entendi.ts)
+      if (!m.datos.tipo && m.partes === 0) return false;
       d = m.datos;
       linea = m.partes >= 2;
     }
@@ -480,6 +479,8 @@ registerPendingHandler("decisor_elegir", async (ctx, step, raw) => {
   if (!text || textSignals(text).strongReport) return false;
   const company = await ctx.store.getCompany(s.companyId);
   if (!company) return false;
+  // corrida T: "el que manda", "no sé" no son un nombre: no se guarda una persona con eso
+  if (!/^\d{1,2}\.?$/.test(text.trim()) && !/^(?:otra|otro|nueva|nuevo)/i.test(text.trim()) && !pareceNombre(text)) return false;
   if (/^(?:otra(?:\s+persona)?|otro|nueva|nuevo)[.!]*$/i.test(text)) {
     const next: Omit<DecisorStep, "createdAt"> = { kind: "decisor_nuevo", companyId: s.companyId };
     await setPending(ctx.store, ctx.from, next, ctx.now);
@@ -507,7 +508,7 @@ registerPendingHandler("decisor_nuevo", async (ctx, step, raw) => {
   const s = step as DecisorStep;
   const text = await heardText(ctx, raw);
   if (text === null) return true;
-  if (!text || textSignals(text).strongReport || textSignals(text).strongQuote) return false;
+  if (!text || textSignals(text).strongReport || textSignals(text).strongQuote || !pareceNombre(text)) return false;
   const company = await ctx.store.getCompany(s.companyId);
   if (!company) return false;
   await createDecisor(ctx, company, text);
@@ -644,9 +645,87 @@ registerPendingHandler("ubicacion_empresa", async (ctx, step, raw) => {
   const text = await heardText(ctx, raw);
   if (text === null) return true;
   // una respuesta corta (el nombre o el RUC); otra cosa sigue su camino
-  if (!text || text.split(/\s+/).length > 6 || textSignals(text).strongQuote || textSignals(text).strongReport) return false;
+  if (!text || esNoRespuesta(text) || text.split(/\s+/).length > 6 || textSignals(text).strongQuote || textSignals(text).strongReport) return false;
   const { createdAt: _c, ...rest } = s;
   const company = await resolveCompany(ctx, cleanArgs(text), "ubicacion", rest as unknown as Record<string, unknown>);
   if (company) await saveUbicacion(ctx, company, locOf(s));
   return true;
+});
+
+// ── corrida T: todo paso con preguntas pendientes se puede dejar en pausa y retomar con lo ya respondido ──
+
+const nombreDe = async (ctx: { store: PortalContext["store"] }, id: number) => {
+  const c = await ctx.store.getCompany(id).catch(() => null);
+  return c ? shortName(c.razonSocial) : "la empresa";
+};
+const FASE_FALTA: Record<string, string> = { elegir: "falta elegir el lugar", tipo: "falta el tipo de lugar", direccion: "falta la dirección", distrito: "falta el distrito", referencia: "falta la referencia" };
+
+registerPausable("lugar_nuevo", {
+  async describe(ctx, step) {
+    const s = step as LugarStep;
+    return { companyId: s.companyId, label: `lugar nuevo de ${await nombreDe(ctx, s.companyId)}`, missing: FASE_FALTA[s.fase] ?? "faltan datos" };
+  },
+  async resume(ctx, step, prefix) {
+    const { createdAt: _c, ...rest } = step as LugarStep;
+    await askFase(ctx, rest as LugarData, prefix);
+  },
+  ayuda(_ctx, step) {
+    const s = step as LugarStep;
+    if (s.fase === "tipo") return { esperaba: "el tipo de lugar", ejemplo: "patio", opciones: TIPO_ROWS.map((r) => ({ id: r.id, title: r.title })) };
+    if (s.fase === "elegir") return { esperaba: "el número del lugar", ejemplo: "1", opciones: (s.opciones ?? []).map((o, i) => ({ id: String(i + 1), title: clip(o.escribir ? "Escribir otra" : o.fiscal ? "Domicilio fiscal" : `Local anexo ${i + 1}`, 20) })) };
+    if (s.fase === "direccion") return { esperaba: "la dirección", ejemplo: "Av. Nicolás Ayllón 2480, Ate" };
+    return { esperaba: s.fase === "distrito" ? "el distrito" : "una referencia para llegar", ejemplo: s.fase === "distrito" ? "Ate" : "portón azul frente al grifo", opciones: [{ id: "saltar", title: "Saltar" }] };
+  },
+});
+
+registerPausable("lugar_centro", {
+  async describe(ctx, step) {
+    const s = step as LugarCentroStep;
+    return { companyId: s.companyId, label: `lugar de ${await nombreDe(ctx, s.companyId)}`, missing: "falta decir si es el centro de compra" };
+  },
+  async resume(ctx, step, prefix) {
+    const s = step as LugarCentroStep;
+    const place = await ctx.store.getPlace(s.placeId);
+    if (!place) {
+      await clearPending(ctx.store, ctx.from);
+      await ctx.reply("Ese lugar ya no está.");
+      return;
+    }
+    await askCentro(ctx, place, prefix || `📍 ${lugarLine(place)}`, !!s.voz);
+  },
+  ayuda: () => ({ esperaba: "*sí* o *no*", ejemplo: "sí", opciones: CENTRO_BUTTONS }),
+});
+
+const decisorPausable = {
+  async describe(ctx: DropContext, step: PendingStep) {
+    const s = step as DecisorStep;
+    return { companyId: s.companyId, label: `decisor de ${await nombreDe(ctx, s.companyId)}`, missing: s.kind === "decisor_elegir" ? "falta elegir quién decide" : "falta el nombre del decisor" };
+  },
+  async resume(ctx: PortalContext, step: PendingStep, prefix: string) {
+    const s = step as DecisorStep;
+    const company = await ctx.store.getCompany(s.companyId);
+    if (!company) return;
+    if (prefix) await ctx.reply(prefix);
+    await startDecisor(ctx, company, "");
+  },
+  ayuda(_ctx: DropContext, step: PendingStep) {
+    const s = step as DecisorStep;
+    return s.kind === "decisor_elegir"
+      ? { esperaba: "el número de la persona, *otra* o su nombre", ejemplo: "1", opciones: [...(s.ids ?? []).slice(0, 7).map((_id, i) => ({ id: String(i + 1), title: `Persona ${i + 1}` })), { id: "otra", title: "Otra persona" }] }
+      : { esperaba: "el nombre del decisor (con cargo y celular si puedes)", ejemplo: "Juan Pérez, gerente general, 987654321" };
+  },
+};
+registerPausable("decisor_elegir", decisorPausable);
+registerPausable("decisor_nuevo", decisorPausable);
+
+registerPausable("ubicacion_empresa", {
+  async describe() {
+    return { companyId: null, label: "la ubicación que compartiste", missing: "falta de qué empresa es" };
+  },
+  async resume(ctx, step, prefix) {
+    const { createdAt: _c, ...rest } = step as UbicacionStep;
+    await setPending(ctx.store, ctx.from, rest, ctx.now);
+    await ctx.reply(`${prefix ? `${prefix}\n` : ""}📍 ¿De qué empresa es el lugar que compartiste? Escribe el nombre o el RUC.`);
+  },
+  ayuda: () => ({ esperaba: "el nombre o el RUC de la empresa", ejemplo: "ZBUSS" }),
 });

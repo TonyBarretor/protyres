@@ -71,6 +71,7 @@ import { findTyreSizes } from "../../tyre/spec";
 import { isOffTopic } from "../../guard/off-topic";
 import { VEHICLE_BRAND_RE_SOURCE } from "../vehiculo/marcas";
 import { parseAgendar, parseCambioVisita } from "./agenda-text";
+import { parseAgendaRef } from "./agenda-ref-text";
 
 export type Intent = "portal_command" | "portal_flow" | "quote" | "report" | "ambiguous" | "passthrough" | "route_choice";
 
@@ -123,7 +124,7 @@ export interface ClassifyInput {
 
 // ── comandos explícitos del portal ──
 
-export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion" | "encuesta" | "encuestas" | "datos" | "centro" | "lugar" | "decisor" | "sondeo" | "tipo_cliente" | "modelo" | "modelo_grupo" | "agendar" | "pendientes" | "sin_paso" | "cita_cambio" | "avisos" | "sector" | "sin_contactar";
+export type PortalCommandName = "portal" | "cerrar_portal" | "ayuda_portal" | "hoy" | "empresa" | "asignarme" | "contacto" | "cita" | "oc" | "avance" | "prepropuesta" | "aprende" | "enlazar" | "reenviada" | "estado" | "mejores" | "anular" | "descuentos" | "ultima_venta" | "cliente_final" | "nueva_empresa" | "match" | "prioridad" | "quitar_prioridad" | "avance_match" | "direccion" | "encuesta" | "encuestas" | "datos" | "centro" | "lugar" | "decisor" | "sondeo" | "tipo_cliente" | "modelo" | "modelo_grupo" | "agendar" | "pendientes" | "sin_paso" | "cita_cambio" | "avisos" | "sector" | "sin_contactar" | "donde" | "agenda_ref";
 
 interface CommandSpec {
   name: PortalCommandName;
@@ -214,8 +215,16 @@ const PENDIENTES_RE = /^(?:(?:mis|ver|ver\s+mis|las|lo)\s+)?(?:pendientes|atrasa
 const SIN_CONTACTAR_RE = /^(?:(?:mis\s+)?(?:empresas|clientes)\s+)?(?:asignadas\s+)?sin\s+(?:contactar|contacto)$/;
 const SIN_PASO_RE = /^(?:(?:mis\s+)?(?:empresas|clientes)\s+)?sin\s+(?:(?:proximo\s+)?paso|proxima\s+accion)$/;
 
+/**
+ * Corrida T: "¿en qué estábamos?", "dónde me quedé", "en qué quedamos", "qué tengo a medias" (escrito o dictado): lo que
+ * está a medias en el chat, la Agenda de hoy y lo vencido, y lo que falta por empresa (bot/donde.ts).
+ */
+export const DONDE_RE =
+  /^(?:y\s+)?(?:(?:en\s+)?(?:que|donde)\s+(?:estabamos|ibamos|nos\s+quedamos|quedamos|me\s+quede|habiamos\s+quedado)|(?:a\s+)?donde\s+ibamos|que\s+(?:estaba(?:mos)?\s+haciendo|tengo\s+a\s+medias|quedo\s+(?:pendiente|a\s+medias))|(?:que|lo\s+que)\s+deje\s+(?:pendiente|a\s+medias))$/;
+
 const COMMANDS: CommandSpec[] = [
   { name: "portal", re: /^portal$/ },
+  { name: "donde", re: DONDE_RE },
   // hotfix login 2: cierra las sesiones del portal en todos los teléfonos y anula los enlaces (teléfono perdido, enlace
   // reenviado por error)
   { name: "cerrar_portal", re: /^(?:cerrar|cierra|cierrame)\s+(?:(?:la\s+|mi\s+)?sesion\s+(?:del?\s+|en\s+el\s+)?)?portal$/ },
@@ -278,6 +287,8 @@ const COMMANDS: CommandSpec[] = [
   { name: "sin_paso", re: SIN_PASO_RE },
   { name: "sin_contactar", re: SIN_CONTACTAR_RE },
   { name: "cita_cambio", re: /^\S/, match: (raw) => parseCambioVisita(raw, new Date()) !== null },
+  // corrida T: "la visita de mañana", "lo de ZBUSS", "reprograma la de las 10" contra la Agenda (bot/agenda-ref.ts); después de `cita_cambio`
+  { name: "agenda_ref", re: /^\S/, match: (raw) => parseAgendaRef(raw) !== null },
   { name: "agendar", re: /^\S/, match: (raw) => !raw.includes("@") && parseAgendar(raw, new Date()) !== null },
 ];
 
@@ -331,6 +342,8 @@ const RAW_HEAD: Record<PortalCommandName, RegExp> = {
   avisos: /^[\s\S]*$/,
   sin_paso: /^[\s\S]*$/,
   sin_contactar: /^[\s\S]*$/,
+  donde: /^[\s\S]*$/,
+  agenda_ref: /^/,
   direccion:
     /^[¿¡\s]*(?:(?:la\s+)?direcci[oó]n(?:es)?(?:\s+(?:de|del))?(?:\s+(?:la\s+)?empresa)?|(?:d[oó]nde|ad[oó]nde)\s+(?:queda|quedan|se\s+ubica|est[aá]\s+ubicad[ao])|c[oó]mo\s+llego\s+(?:a|al|donde)|ubicaci[oó]n\s+del?)(?![\p{L}\d])/iu,
 };

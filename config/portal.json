@@ -335,5 +335,14 @@
     "horasDeshacer": 24,
     "sinContacto": { "diasDesdeAsignacion": 7, "diasSinActividad": 30, "diasSugerirLiberar": 60 },
     "excluirSunat": { "estados": ["BAJA"], "condiciones": ["NO HABIDO"] }
+  },
+  "conversacion": {
+    "_comment": "Corrida T (parte B) — conversación que no se pierde (src/lib/portal/bot/conversacion-config.ts). interrupcionMinutos: sin mensajes por más de esto con algo a medias, el bot primero dice dónde quedó. avisoAgendaHoras: al volver sin nada a medias, la línea de la Agenda (vencidas o para la próxima hora) sale como mucho una vez cada tantas horas; avisoAgendaProximosMinutos: qué cuenta como «para la próxima hora». contextoMinutos: la última empresa mencionada vale para «agéndale una llamada», «su dirección». dudaEntreEmpresasMinutos: si dos empresas distintas se nombraron con menos de esto entre ellas, se pregunta cuál. maxAgendaDonde: tareas de la Agenda en «¿en qué estábamos?».",
+    "interrupcionMinutos": 10,
+    "avisoAgendaHoras": 3,
+    "avisoAgendaProximosMinutos": 60,
+    "contextoMinutos": 30,
+    "dudaEntreEmpresasMinutos": 5,
+    "maxAgendaDonde": 5
   }
 }

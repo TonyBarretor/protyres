@@ -223,6 +223,8 @@ export function capturesCommand(step: PendingStep | null | undefined, command: s
   // para cuándo (y del borrador de un reporte que pregunta la fecha de su próxima acción); si el paso no lo toma, sigue el comando
   if (command === "agendar" && AGENDA_CAPTURE.has(step.kind)) return true;
   if (command === "hoy" && HOY_CAPTURE.has(step.kind)) return true;
+  // corrida T: "la de mañana", "el de las 10" pueden ser la respuesta del paso en curso; si no la toma, es la Agenda
+  if (command === "agenda_ref") return true;
   if (command === "agendar" && step.kind === "report_draft" && step.field === "proximaAccion.fecha") return true;
   return step.kind === "new_company" && step.field === null && command === "contacto";
 }
@@ -371,6 +373,7 @@ registerPausable("choose_company", {
     const rows = s.options.map((o, i) => ({ id: String(i + 1), title: shortName(o.label.split(" · ")[0]), description: o.label.split(" · ").slice(1).join(" · ") }));
     await replyList(ctx, body, "Elegir empresa", rows, { fallback: body });
   },
+  ayuda: (_ctx, step) => ({ esperaba: "el número de la empresa", ejemplo: "1", opciones: (step as ChooseCompanyStep).options.slice(0, 8).map((o, i) => ({ id: String(i + 1), title: `${i + 1}. ${shortName(o.label.split(" · ")[0])}`.slice(0, 20) })) }),
 });
 
 // ── ficha ──
@@ -448,3 +451,25 @@ export async function formatFicha(store: PortalStore, company: Company, opts: Fi
   lines.push(`Ficha: ${companyUrl(company.id, env)}`);
   return lines.join("\n");
 }
+
+/** Corrida T: "No encontré «X»" y "¿Qué empresa?" también se pueden dejar en pausa (con la acción y lo ya dado). */
+const notFoundPausable = {
+  recordar: false,
+  async describe(_ctx: unknown, step: PendingStep) {
+    const s = step as CompanyNotFoundStep;
+    return { companyId: null, label: `buscar la empresa para ${ACTION_LABEL[s.action] ?? s.action}`, missing: s.query ? `no encontré «${s.query}»` : "falta el nombre o el RUC" };
+  },
+  async resume(ctx: PortalContext, step: PendingStep, prefix: string) {
+    const { createdAt: _c, ...rest } = step as CompanyNotFoundStep;
+    await setPending(ctx.store, ctx.from, rest, ctx.now);
+    if (rest.kind === "company_not_found") await replyNotFound(ctx, `${prefix ? `${prefix}\n` : ""}No encontré «${rest.query ?? ""}» en el padrón.`);
+    else await ctx.reply(`${prefix ? `${prefix}\n` : ""}¿Qué empresa? Escribe el nombre o el RUC.`);
+  },
+  ayuda(_ctx: unknown, step: PendingStep) {
+    return step.kind === "company_not_found"
+      ? { esperaba: "otra parte del nombre o el RUC (o crearla)", ejemplo: "20602221505", opciones: NOT_FOUND_BUTTONS }
+      : { esperaba: "el nombre o el RUC de la empresa", ejemplo: "ZBUSS o 20602221505" };
+  },
+};
+registerPausable("company_not_found", notFoundPausable);
+registerPausable("company_search", notFoundPausable);

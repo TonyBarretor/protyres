@@ -666,6 +666,7 @@ registerPausable("cita_reprogramar_fecha", {
     if (!c) return void (await ctx.reply("Esa empresa ya no está en el padrón."));
     await askAgain(ctx, step, prefix, rescheduleQuestion(c));
   },
+  ayuda: () => ({ esperaba: "el nuevo día y hora", ejemplo: "jueves 3pm", opciones: [{ id: "mañana 10am", title: "Mañana 10am" }, { id: "pasado mañana 10am", title: "Pasado mañana 10am" }] }),
 });
 
 // ── corrida M: la visita que no se hizo, y reprogramar (noFui / reprogramarVisita) ──
@@ -904,6 +905,7 @@ registerPausable("cita_cual", {
     const appts = (await Promise.all(s.ids.map((i) => ctx.store.getAppointment(i)))).filter((a): a is Appointment => !!a);
     await askAgain(ctx, step, prefix, `¿Cuál visita? ${appts.map((a, i) => `*${i + 1}.* ${formatCitaDate(a.startsAt)}`).join(" · ")}`);
   },
+  ayuda: (_ctx, step) => ({ esperaba: "el número de la visita", ejemplo: "1", opciones: ((step as CitaCualStep).ids ?? []).slice(0, 8).map((_id, i) => ({ id: String(i + 1), title: `Visita ${i + 1}` })) }),
 });
 
 registerPausable("cita_nofui_motivo", {
@@ -915,6 +917,7 @@ registerPausable("cita_nofui_motivo", {
   async resume(ctx, step, prefix) {
     await askAgain(ctx, step, prefix, `¿Qué pasó? ${agendaConfig().motivosNoFui.map((m, i) => `*${i + 1}.* ${m.etiqueta}`).join(" · ")}`);
   },
+  ayuda: () => ({ esperaba: "el motivo", ejemplo: "el cliente canceló", opciones: agendaConfig().motivosNoFui.slice(0, 8).map((m, i) => ({ id: String(i + 1), title: m.etiqueta.slice(0, 20) })) }),
 });
 
 // ── flujo del comando ──
@@ -1209,6 +1212,7 @@ registerPausable("cita_fecha", {
     if (!c) return void (await ctx.reply("Esa empresa ya no está en el padrón."));
     await askAgain(ctx, step, prefix, dateQuestion(c));
   },
+  ayuda: () => ({ esperaba: "el día y la hora de la cita", ejemplo: "martes 10am", opciones: [{ id: "mañana 10am", title: "Mañana 10am" }, { id: "pasado mañana 10am", title: "Pasado mañana 10am" }] }),
 });
 
 registerPausable("cita_hora", {
@@ -1223,6 +1227,7 @@ registerPausable("cita_hora", {
     if (!c) return void (await ctx.reply("Esa empresa ya no está en el padrón."));
     await askAgain(ctx, step, prefix, hourQuestion(c, new Date(s.day)));
   },
+  ayuda: () => ({ esperaba: "la hora de la cita", ejemplo: "10am", opciones: [{ id: "9am", title: "9am" }, { id: "11am", title: "11am" }, { id: "3pm", title: "3pm" }] }),
 });
 
 registerPausable("cita_empresa", {
@@ -1233,4 +1238,5 @@ registerPausable("cita_empresa", {
   async resume(ctx, step, prefix) {
     await askAgain(ctx, step, prefix, companyQuestion((step as CitaEmpresaStep).args));
   },
+  ayuda: () => ({ esperaba: "el nombre o el RUC de la empresa", ejemplo: "ZBUSS" }),
 });
