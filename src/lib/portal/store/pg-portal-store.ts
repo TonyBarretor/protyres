@@ -829,7 +829,22 @@ const OPPORTUNITY_COLS: Record<string, string> = {
   probabilidad: "probabilidad",
   motivoPerdida: "motivo_perdida",
 };
-const PURCHASE_ORDER_COLS: Record<string, string> = { opportunityId: "opportunity_id", numero: "numero", quoteNumber: "quote_number", fileName: "file_name", mimeType: "mime_type", data: "data", status: "status" };
+const PURCHASE_ORDER_COLS: Record<string, string> = {
+  opportunityId: "opportunity_id",
+  numero: "numero",
+  quoteNumber: "quote_number",
+  fileName: "file_name",
+  mimeType: "mime_type",
+  data: "data",
+  status: "status",
+  porRegularizar: "por_regularizar",
+  aprobadoPor: "aprobado_por",
+  aprobadoEl: "aprobado_el",
+  respaldoFileName: "respaldo_file_name",
+  respaldoMimeType: "respaldo_mime_type",
+  respaldoData: "respaldo_data",
+  regularizadaAt: "regularizada_at",
+};
 const APPOINTMENT_COLS: Record<string, string> = { startsAt: "starts_at", lugar: "lugar", conTecnico: "con_tecnico", notas: "notas", estado: "estado", opportunityId: "opportunity_id" };
 
 /** Patch camelCase -> objeto por columna (ignora undefined; null sí se escribe). */
@@ -3147,6 +3162,7 @@ export class PgPortalStore implements PortalStore {
 
   async updatePurchaseOrder(id: number, patch: PurchaseOrderPatch): Promise<PurchaseOrder | null> {
     const cols = patchColumns(patch, PURCHASE_ORDER_COLS);
+    if (patch.pedido !== undefined) cols.pedido = (patch.pedido === null ? null : this.sql.json(patch.pedido as Parameters<typeof this.sql.json>[0])) as unknown as postgres.ParameterOrJSON<never>;
     if (!Object.keys(cols).length) return this.getPurchaseOrder(id);
     const [r] = await this.sql`update purchase_orders set ${this.sql(cols)} where id = ${id} returning *`;
     return r ? toPurchaseOrder(r) : null;
@@ -3160,12 +3176,14 @@ export class PgPortalStore implements PortalStore {
     if (filter.companyIds) conds.push(sql`company_id = any(${sql.array(filter.companyIds)}::int[])`);
     if (filter.userId !== undefined) conds.push(sql`user_id = ${filter.userId}`);
     if (filter.status !== undefined) conds.push(sql`status = ${filter.status}`);
-    // sin `data` (el PDF en base64): los listados no lo necesitan
+    if (filter.porRegularizar !== undefined) conds.push(filter.porRegularizar ? sql`por_regularizar and regularizada_at is null` : sql`not (por_regularizar and regularizada_at is null)`);
+    // sin `data` ni `respaldo_data` (archivos en base64): los listados no los necesitan
     const rows = await sql`
-      select id, company_id, opportunity_id, user_id, numero, quote_number, file_name, mime_type, status, created_at
+      select id, company_id, opportunity_id, user_id, numero, quote_number, file_name, mime_type, status, created_at,
+        por_regularizar, aprobado_por, aprobado_el, respaldo_file_name, respaldo_mime_type, regularizada_at, pedido
       from purchase_orders where ${where(sql, conds)} order by created_at desc, id desc`;
     return rows.map((r) => {
-      const { data: _data, ...o } = toPurchaseOrder(r);
+      const { data: _data, respaldoData: _r, ...o } = toPurchaseOrder(r);
       return o;
     });
   }
@@ -4230,6 +4248,14 @@ function toPurchaseOrder(r: Row): PurchaseOrder {
     data: str(r.data),
     status: String(r.status ?? "recibida"),
     createdAt: date(r.created_at)!,
+    porRegularizar: Boolean(r.por_regularizar),
+    aprobadoPor: str(r.aprobado_por),
+    aprobadoEl: str(r.aprobado_el),
+    respaldoFileName: str(r.respaldo_file_name),
+    respaldoMimeType: str(r.respaldo_mime_type),
+    respaldoData: str(r.respaldo_data),
+    regularizadaAt: date(r.regularizada_at),
+    pedido: jsonOf<Record<string, unknown>>(r.pedido),
   };
 }
 

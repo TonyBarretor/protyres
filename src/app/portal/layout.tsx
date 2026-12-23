@@ -49,7 +49,7 @@ export default async function PortalLayout({ children }: { children: ReactNode }
           <a className="pt-brand" href={HOME_PATH}>
             360 <span>Tyres</span>
           </a>
-          <Nav validar={canValidateRanking(user)} ventas={canSeeSalesHistory(user)} match={canUseMatch(user)} encuestas={encuestas} datos={canSeeData(user)} reparto={canSeeAll(user)} />
+          <Nav validar={canValidateRanking(user)} ventas={canSeeSalesHistory(user)} match={canUseMatch(user)} encuestas={encuestas} datos={canSeeData(user)} reparto={canSeeAll(user)} pedidos={user.rol !== "tecnico"} />
           <form className="pt-user" action="/api/portal/logout" method="post">
             <span>
               {user.nombre} · {rolLabel(user.rol)}

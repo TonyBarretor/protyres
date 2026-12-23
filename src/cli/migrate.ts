@@ -1041,6 +1041,18 @@ export const STATEMENTS = [
     updated_at timestamptz not null default now()
   )`,
   `create unique index if not exists pause_notices_proceso_idx on pause_notices (phone, ref, paused_at)`,
+  // corrida T (parte A): pedido aprobado por correo, la OC llega después. La OC queda "por regularizar" (quién aprobó y
+  // cuándo, respaldo del correo) hasta que llega su número (`oc <empresa> <n°>`: regularizada_at); el pedido generado
+  // (jsonb) para rehacer el Excel con el n° de OC y para la lista de pedidos del portal.
+  `alter table purchase_orders add column if not exists por_regularizar boolean not null default false`,
+  `alter table purchase_orders add column if not exists aprobado_por text`,
+  `alter table purchase_orders add column if not exists aprobado_el text`,
+  `alter table purchase_orders add column if not exists respaldo_file_name text`,
+  `alter table purchase_orders add column if not exists respaldo_mime_type text`,
+  `alter table purchase_orders add column if not exists respaldo_data text`,
+  `alter table purchase_orders add column if not exists regularizada_at timestamptz`,
+  `alter table purchase_orders add column if not exists pedido jsonb`,
+  `create index if not exists purchase_orders_por_regularizar_idx on purchase_orders (company_id) where por_regularizar and regularizada_at is null`,
 ];
 
 /** Desde aquí empiezan las sentencias del portal: antes de ejecutarlas se pasa la guardia (migrate-guard.ts). */

@@ -50,6 +50,8 @@ const DEFAULT_TIPOS: AgendaTipoConfig[] = [
   { id: "sondeo", etiqueta: "Completar sondeo", icono: "🧭", paso: false },
   { id: "libre", etiqueta: "Tarea", icono: "✅", paso: false },
   { id: "encuesta", etiqueta: "Llamar por encuesta", icono: "⭐", paso: false },
+  // corrida T (A): pedido aprobado por correo; se repite hasta que llega el n° de OC (order/sin-oc.ts)
+  { id: "pedir_oc", etiqueta: "Pedir OC", icono: "🧾", paso: false },
 ];
 
 const DEFAULT_RESULTADOS: Record<string, AgendaOpcion[]> = {

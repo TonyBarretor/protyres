@@ -152,7 +152,9 @@
     "supplierProviders": { "JCH LLANTAS": "JCH", "STEELS Y ASOCIADOS": "Steel" },
     "branchFileName": "{Mes}{aa}- {Cliente} - Venta {Venta} {Sucursal} UBs {UBs}",
     "_defaults": "Corrida O — pedido propuesto (oc): valor por defecto de cada campo cuando el cliente no tiene uno de su último pedido; se muestra como «por defecto». null = sin defecto (se pregunta). agencia \"\" = sin agencia; observaciones \"\" = ninguna; fechaEntregaDiasHabiles = n-ésimo día hábil siguiente (sin feriados de holidays).",
-    "defaults": { "agencia": "", "enllante": "NO", "marcado": "NO", "flete": "NO", "observaciones": "", "observacionesDespacho": "", "fechaEntregaDiasHabiles": 1 }
+    "defaults": { "agencia": "", "enllante": "NO", "marcado": "NO", "flete": "NO", "observaciones": "", "observacionesDespacho": "", "fechaEntregaDiasHabiles": 1 },
+    "_pedirOc": "Corrida T — pedido aprobado por correo (sin OC): la tarea «Pedir OC a <empresa>» vence a pedirOcDiasHabiles días hábiles (sin feriados de holidays) y se repite igual hasta que se registre el n° de OC.",
+    "pedirOcDiasHabiles": 3
   },
   "match": {
     "_comment": "Corrida K — Match Venta. Match % (estimado) = encaje × pesos.encaje + volumen × pesos.volumen + historial × pesos.historial (+ puntos de la aplicación, sin excluir), tope 100. Encaje: unidades de la flota con esa medida probable / unidades. Volumen: llantas en piso en la medida / disponible de la medida (tope 1; con menos de minLlantasVolumen llantas vale 0). Historial: compró la medida (ventas reales, cliente final en leasing) / cliente de otras medidas / no cliente. Tras cambiar algo: npm run portal:recalc-match.",
@@ -247,7 +249,8 @@
       { "id": "pedido", "etiqueta": "Registrar pedido", "icono": "📦", "paso": false },
       { "id": "sondeo", "etiqueta": "Completar sondeo", "icono": "🧭", "paso": false },
       { "id": "libre", "etiqueta": "Tarea", "icono": "✅", "paso": false },
-      { "id": "encuesta", "etiqueta": "Llamar por encuesta", "icono": "⭐", "paso": false }
+      { "id": "encuesta", "etiqueta": "Llamar por encuesta", "icono": "⭐", "paso": false },
+      { "id": "pedir_oc", "etiqueta": "Pedir OC", "icono": "🧾", "paso": false }
     ],
     "resultados": {
       "llamar": [{ "id": "contesto", "etiqueta": "Contestó" }, { "id": "no_contesto", "etiqueta": "No contestó" }, { "id": "numero_equivocado", "etiqueta": "Número equivocado" }, { "id": "llamar_despues", "etiqueta": "Pidió que llame después" }],

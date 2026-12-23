@@ -26,6 +26,8 @@ import { inDays } from "./fechas";
 import { clearMirror } from "./sync";
 import { scheduleNextAction, type AgendaCanal, type AgendaUser, type ScheduleNextActionResult } from "./schedule";
 import { alCambiarTareas } from "../avisos/disparador/programados";
+import { repetirPedirOc } from "../order/sin-oc";
+import { formatLimaDay } from "../ui/time";
 
 /** Tarea que la Agenda muestra sin fila propia (select.ts); al completarla, posponerla o reprogramarla se crea la fila. */
 export interface DerivedRef {
@@ -237,6 +239,8 @@ export async function completeNextAction(store: PortalStore, input: CompleteNext
   if (!closed) return { ok: false, reason: "ya_cerrada", text: "Esa tarea ya estaba registrada." };
   action = closed;
   alCambiarTareas(store, [closed.id]); // corrida S: cancela su correo programado si tenía
+  // corrida T (A): "Pedir OC" se repite hasta que llega el n° de OC (pedido aprobado por correo)
+  const repetida = await repetirPedirOc(store, closed, now).catch(() => null);
 
   const efectivo = cfg.efectivos.includes(resultado);
   const intento = action.intento;
@@ -298,6 +302,7 @@ export async function completeNextAction(store: PortalStore, input: CompleteNext
     sinInteres && opportunity ? `Oportunidad: *${stageLabel(opportunity.etapa)}*${motivoTxt ? ` (motivo: ${motivoTxt})` : ""}.` : null,
     siguiente?.ok ? siguiente.text : propuesta.kind !== "ninguna" ? `Siguiente: ${propuesta.texto}.` : null,
     sugerencia?.texto ?? null,
+    repetida ? `La OC sigue sin llegar: la vuelvo a agendar para el ${formatLimaDay(repetida.dueAt)}.` : null,
   ].filter(Boolean);
   return { ok: true, action, activity: activity!, intento, efectivo, propuesta, sugerencia, siguiente, opportunity, text: lines.join("\n") };
 }

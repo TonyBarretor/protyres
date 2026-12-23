@@ -108,7 +108,7 @@ import { ACT_QUOTE, quoteNumberMatches, setCompanyCreditTerms, shortQuoteNumber 
 import { brandsInText, fold } from "../../../tyre/brands";
 import { findTyreSizes } from "../../../tyre/spec";
 import { stageLabel } from "../../stages";
-import type { Company, Opportunity } from "../../store/types";
+import type { Company, Opportunity, PurchaseOrder, PurchaseOrderSummary } from "../../store/types";
 import { limaDateKey } from "../../ui/time";
 import { findCompanies, resolveCompany, shortName, splitCompany, unusedNote } from "../companies";
 import { companyProgressLine } from "../progress";
@@ -142,6 +142,25 @@ import { BUTTON_BODY_MAX } from "../../../whatsapp/interactive";
 import { dataBlock, dataRule } from "../../../llm/data-block";
 import { FREE_EDIT_MAX_CHARS } from "../../voice/draft-edit";
 import { localesOrdenados } from "./direccion";
+import {
+  agendarPedirOc,
+  cerrarPedirOc,
+  ddmm,
+  diasSinOc,
+  isSinOcAnswer,
+  itemsShort,
+  parseApproval,
+  parseOcNatural,
+  porRegularizarText,
+  SIN_OC_BUTTON,
+  SKIP_APPROVAL_ID,
+  splitSinOcTail,
+  storedItems,
+  storedPedido,
+  type StoredPedido,
+} from "../../order/sin-oc";
+import { formatLimaDay } from "../../ui/time";
+import { foldText } from "../../store/shared";
 
 export const OC_STEP = "oc_pedido";
 export const ACT_OC = "oc";
@@ -243,6 +262,14 @@ export interface OcStep extends PendingStep {
    * se confirma una vez (*Generar así*) o se cambia en lenguaje libre. Con sucursales (Prosegur) sigue null: preguntas.
    */
   proposal?: OrderProposal | null;
+  /**
+   * Corrida T (A): pedido aprobado por correo, sin OC todavía (*Aún no hay OC*): la OC queda por regularizar. Quién aprobó
+   * y cuándo se pregunta una vez (`askApproval`, se puede saltar); un adjunto en ese momento es el respaldo del correo.
+   */
+  sinOc?: boolean;
+  aprobadoPor?: string | null;
+  aprobadoEl?: string | null;
+  askApproval?: boolean;
 }
 
 interface OcArgs {
@@ -250,6 +277,10 @@ interface OcArgs {
   media: Media | null;
   /** "No usé: «…»." (texto de más en el comando), en la cabecera de la respuesta. */
   note?: string;
+  /** Corrida T (A): "pedido de ZBUSS sin OC, aprobó por correo" (o `oc zbuss sin oc`). */
+  sinOc?: boolean;
+  /** Corrida T (A): *Pedido nuevo* al regularizar: no vuelve a preguntar por los pedidos sin OC. */
+  nuevo?: boolean;
 }
 
 /** "zbuss 4500123", "zbuss n° 4500123", "zbuss oc 4500123", "20602221505 4500123" -> empresa y número. */
@@ -510,8 +541,9 @@ function currentButtons(s: OcStep): QuickAnswer[] {
 }
 
 /** Responde `body` (que termina en la pregunta en curso) con sus botones si los tiene; en texto, el mismo body. */
-async function ask(ctx: PortalContext, s: OcStep, body: string): Promise<void> {
-  const buttons = currentButtons(s);
+async function ask(ctx: PortalContext, s: OcStep, body: string, extra: QuickAnswer[] = []): Promise<void> {
+  const own = s.askApproval ? [{ id: SKIP_APPROVAL_ID, title: "Saltar" }] : currentButtons(s);
+  const buttons = own.length + extra.length <= 3 ? [...own, ...extra] : own;
   if (!buttons.length) {
     await ctx.reply(body);
     return;
@@ -529,6 +561,7 @@ async function ask(ctx: PortalContext, s: OcStep, body: string): Promise<void> {
 
 /** La pregunta en curso (para repetirla). */
 function currentPrompt(s: OcStep): string {
+  if (s.askApproval) return APPROVAL_PROMPT;
   if (s.phase === "quote") return quotePrompt(s);
   if (s.phase === "items") return itemsPrompt();
   if (s.phase === "model") return modelPrompt(s);
@@ -566,6 +599,7 @@ const FIELD_MISSING: Record<OrderField, string> = {
 };
 
 export function orderMissing(s: OcStep): string {
+  if (s.askApproval) return "falta quién aprobó por correo";
   if (s.phase === "quote") return "falta confirmar la cotización";
   if (s.phase === "items") return "faltan los ítems";
   if (s.phase === "model") return "falta elegir el modelo";
@@ -597,7 +631,8 @@ registerPausable(OC_STEP, {
   async describe(ctx, step) {
     const s = step as OcStep;
     const company = await ctx.store.getCompany(s.companyId).catch(() => null);
-    return { companyId: s.companyId, label: `pedido de ${s.numero ? `la OC ${s.numero} de ` : ""}${company ? shortName(company.razonSocial) : "la empresa"}`, missing: orderMissing(s) };
+    const what = s.numero ? `la OC ${s.numero} de ` : "";
+    return { companyId: s.companyId, label: `pedido ${s.sinOc ? "sin OC " : ""}de ${what}${company ? shortName(company.razonSocial) : "la empresa"}`, missing: orderMissing(s) };
   },
   async resume(ctx, step, prefix) {
     const s = step as OcStep;
@@ -629,7 +664,8 @@ async function resumeOrder(ctx: PortalContext, parked: OcStep, company: Company,
     await ctx.reply(`Esa OC ya no está pendiente (${order ? order.status : "no existe"}); escribe *oc ${company.ruc}* para registrar otra.`);
     return;
   }
-  const head = [prefix || `▶️ Retomo el pedido de la OC${parked.numero ? ` *${parked.numero}*` : ""} de *${shortName(company.razonSocial)}*.`];
+  const what = parked.sinOc && !parked.numero ? "el pedido sin OC (aprobado por correo)" : `el pedido de la OC${parked.numero ? ` *${parked.numero}*` : ""}`;
+  const head = [prefix || `▶️ Retomo ${what} de *${shortName(company.razonSocial)}*.`];
   parked.mediaUntil = new Date(ctx.now.getTime() + OC_MEDIA_WINDOW_MS).toISOString();
   if (media) {
     const file = await downloadOc(ctx, media, company, parked.numero);
@@ -659,10 +695,29 @@ async function startOrder(ctx: PortalContext, company: Company, args: OcArgs): P
   await endQuoterFlow(ctx);
   const parked = await takeParked(ctx, company, args.numero);
   if (parked) {
-    await resumeOrder(ctx, parked, company, args.media);
+    // corrida T (A): el n° de OC llegó antes de terminar el pedido (en pausa): se anota y ya no queda por regularizar
+    let prefix = "";
+    if (args.numero && !parked.numero) {
+      parked.numero = args.numero;
+      parked.sinOc = false;
+      parked.askApproval = false;
+      await store.updatePurchaseOrder(parked.orderId, { numero: args.numero, porRegularizar: false });
+      prefix = `▶️ Retomo el pedido de *${shortName(company.razonSocial)}* con la OC *${args.numero}*.`;
+    }
+    await resumeOrder(ctx, parked, company, parked.sinOc ? null : args.media, prefix);
     return;
   }
-  const file = args.media ? await downloadOc(ctx, args.media, company, args.numero) : null;
+  // corrida T (A): con pedidos aprobados por correo que siguen sin OC, el n° que llega puede ser de uno de ellos
+  if (args.numero && !args.sinOc && !args.nuevo) {
+    const pend = await store.listPurchaseOrders({ companyId: company.id, status: OC_STATUS_DONE, porRegularizar: true });
+    if (pend.length) {
+      await askRegularize(ctx, company, args, pend);
+      return;
+    }
+  }
+  const sinOc = !!args.sinOc && !args.numero;
+  const file = args.media && !sinOc ? await downloadOc(ctx, args.media, company, args.numero) : null;
+  const respaldo = args.media && sinOc ? await downloadOc(ctx, args.media, company, null) : null;
   const opp = (await store.getOpenOpportunity(company.id, user.id)) ?? (await store.getOpenOpportunity(company.id));
   const quote = await findOrderQuote(ctx, company, opp);
   const order = await store.addPurchaseOrder({
@@ -677,11 +732,16 @@ async function startOrder(ctx: PortalContext, company: Company, args: OcArgs): P
     status: OC_STATUS_RECEIVED,
     createdAt: now,
   });
+  if (sinOc) await store.updatePurchaseOrder(order.id, { porRegularizar: true, ...(respaldo ? { respaldoFileName: respaldo.fileName, respaldoMimeType: respaldo.mimeType, respaldoData: respaldo.data } : {}) });
   const who = shortName(company.razonSocial);
-  const head = [`🧾 OC${args.numero ? ` *${args.numero}*` : ""} de *${who}* registrada${file ? ` con el adjunto (${file.fileName})` : ""}.`];
+  const head = sinOc
+    ? [`📧 Pedido de *${who}* aprobado por correo: la OC queda *por regularizar* (no invento un número).${respaldo ? ` Guardé el respaldo (${respaldo.fileName}).` : ""}`]
+    : [`🧾 OC${args.numero ? ` *${args.numero}*` : ""} de *${who}* registrada${file ? ` con el adjunto (${file.fileName})` : ""}.`];
   if (args.note) head.push(args.note);
-  if (args.media && !file) head.push("⚠️ No pude descargar el adjunto; envíamelo de nuevo en los próximos 10 min.");
-  else if (!file) head.push("📎 Si tienes el PDF o la foto de la OC, envíamelo en los próximos 10 min.");
+  if (sinOc) {
+    if (args.media && !respaldo) head.push("⚠️ No pude descargar el adjunto; envíamelo de nuevo en los próximos 10 min.");
+  } else if (args.media && !file) head.push("⚠️ No pude descargar el adjunto; envíamelo de nuevo en los próximos 10 min.");
+  else if (!file) head.push(args.numero ? "📎 Si tienes el PDF o la foto de la OC, envíamelo en los próximos 10 min." : SIN_NUMERO_LINE);
   const credit = await creditWarning(ctx.store, company); // aviso (C4), no bloquea la OC
   if (credit) head.push(credit);
   // corrida P: sin decisor o sin las preguntas clave del sondeo, una línea (no bloquea; se apaga en config/sondeo.json)
@@ -709,6 +769,7 @@ async function startOrder(ctx: PortalContext, company: Company, args: OcArgs): P
     answers: { cliente: {}, clienteListo: [] },
     qctx: null,
     field: null,
+    ...(sinOc ? { sinOc: true, askApproval: true, aprobadoPor: null, aprobadoEl: null } : {}),
   };
   if (quote) {
     const items = pedidoFromQuote(quote).items;
@@ -723,12 +784,19 @@ async function startOrder(ctx: PortalContext, company: Company, args: OcArgs): P
     }
   } else head.push(`No encontré una cotización tuya para *${who}*.`);
   await save(ctx, s);
-  await ask(ctx, s, `${head.join("\n")}\n\n${currentPrompt(s)}`);
+  // corrida T (A): sin n° de OC, además de pedirlo, el botón *Aún no hay OC* (aprobó por correo)
+  await ask(ctx, s, `${head.join("\n")}\n\n${currentPrompt(s)}`, !args.numero && !sinOc ? [SIN_OC_BUTTON] : []);
 }
 
 registerCompanyAction("oc", (ctx, company, args) => startOrder(ctx, company, args as unknown as OcArgs));
 
-registerPortalCommand("oc", async (ctx, args) => {
+registerPortalCommand("oc", async (ctx, rawArgs) => {
+  // corrida T (A): "pedido de ZBUSS sin OC, aprobó por correo", "ya llegó la OC de ZBUSS, es la 4500123" (texto o voz) y
+  // `oc zbuss sin oc` / `oc zbuss aprobó por correo`
+  const natural = parseOcNatural(rawArgs);
+  const tail = natural ? null : splitSinOcTail(rawArgs);
+  const sinOc = natural?.sinOc ?? !!tail;
+  const args = natural ? [natural.empresa, natural.numero].filter(Boolean).join(" ") : (tail ?? rawArgs);
   // corrida O: el número de la orden en cualquier posición, salvo que el texto entero sea una empresa ("expreso 2000")
   let p = parseOcCommand(args);
   if (p.numero && (await findCompanies(ctx.store, args.trim())).total > 0) p = { empresa: args.trim(), numero: null };
@@ -756,7 +824,7 @@ registerPortalCommand("oc", async (ctx, args) => {
     await ctx.reply(busy);
     return;
   }
-  const a: OcArgs = { numero: p.numero, media: mediaOf(ctx), ...(note ? { note } : {}) };
+  const a: OcArgs = { numero: p.numero, media: mediaOf(ctx), ...(note ? { note } : {}), ...(sinOc && !p.numero ? { sinOc: true } : {}) };
   // corrida J: si no está en el padrón, *Crear empresa nueva* / *Buscar otra vez* y la OC sigue con la empresa elegida
   const company = await resolveCompany(ctx, p.empresa, "oc", a as unknown as Record<string, unknown>, { note, offerCreate: true, preferOwn: true });
   if (company) await startOrder(ctx, company, a);
@@ -1188,6 +1256,13 @@ async function attachLate(ctx: PortalContext, s: OcStep, media: Media, company: 
     await ctx.reply(`Ese adjunto llegó más de 10 min después del comando *oc*: no lo guardé como OC.\n\n${prompt}`);
     return;
   }
+  // corrida T (A): sin OC (aprobó por correo), el adjunto es el respaldo del correo, no la OC
+  if (s.sinOc) {
+    const file = await downloadOc(ctx, media, company, null);
+    if (file) await ctx.store.updatePurchaseOrder(s.orderId, { respaldoFileName: file.fileName, respaldoMimeType: file.mimeType, respaldoData: file.data });
+    await ask(ctx, s, `${file ? `📎 Guardé el respaldo del correo (${file.fileName}).` : "No pude descargar el adjunto; mándalo de nuevo."}\n\n${prompt}`);
+    return;
+  }
   const file = await downloadOc(ctx, media, company, s.numero);
   if (!file) {
     await ctx.reply(`No pude descargar el adjunto; mándalo de nuevo.\n\n${prompt}`);
@@ -1210,6 +1285,345 @@ async function attachLate(ctx: PortalContext, s: OcStep, media: Media, company: 
   await ctx.reply(`📎 Guardé la OC (${file.fileName}).\n\n${prompt}`);
 }
 
+// ── corrida T (A): pedido aprobado por correo, la OC llega después ──
+
+const SIN_NUMERO_LINE = "🔢 ¿N° de OC? Escríbelo (*n° 4500123*) o toca *Aún no hay OC* si el cliente aprobó por correo. 📎 Si tienes el PDF o la foto, envíamelo en los próximos 10 min.";
+export const APPROVAL_PROMPT = "📧 ¿Quién aprobó por correo y cuándo? (p. ej. *Juan Pérez, hoy* o *Ana Torres el 18/12*). Puedes adjuntar la captura o el PDF del correo como respaldo. O *Saltar*.";
+
+/** "n° 4500123", "oc 4500123", "nro 4500-123" escrito en medio del pedido (null si no es eso). */
+export function typedOcNumber(text: string): string | null {
+  const m = /^(?:la\s+)?(?:oc|o\/c|n[°º]|nro\.?|n[uú]mero(?:\s+de\s+(?:la\s+)?oc)?|orden(?:\s+de\s+compra)?)\s*:?\s*#?([A-Za-z0-9][\w/-]*)[.!]*$/i.exec(text.trim());
+  return m && (m[1].match(/\d/g) ?? []).length >= 3 ? m[1] : null;
+}
+
+/** Respuestas que no son quién aprobó: se salta la pregunta (y la respuesta, si es del pedido, se atiende). */
+const SKIP_APPROVAL = /^(?:saltar|salta|omitir|despu[eé]s|luego|no s[eé]|ninguno|nadie|s[ií]|no|ok|listo|igual)[.!]*$/i;
+const SKIP_WORD = /^(?:saltar|salta|omitir|despu[eé]s|luego|no s[eé]|ninguno|nadie)[.!]*$/i;
+
+/** *Aún no hay OC*: la OC queda por regularizar y se pregunta una vez quién aprobó y cuándo. */
+async function markSinOc(ctx: PortalContext, s: OcStep): Promise<void> {
+  s.sinOc = true;
+  s.askApproval = true;
+  await ctx.store.updatePurchaseOrder(s.orderId, { porRegularizar: true });
+  await save(ctx, s);
+  await ask(ctx, s, `📧 Listo: pedido aprobado por correo, la OC queda *por regularizar* (no invento un número).\n\n${APPROVAL_PROMPT}`);
+}
+
+/** Respuesta a "¿quién aprobó y cuándo?" (o el respaldo adjunto). true = era la respuesta; false = se saltó y el texto sigue al pedido. */
+async function approvalAnswer(ctx: PortalContext, s: OcStep, company: Company, text: string, media: Media | null): Promise<boolean> {
+  if (media) {
+    const file = await downloadOc(ctx, media, company, null);
+    if (file) await ctx.store.updatePurchaseOrder(s.orderId, { respaldoFileName: file.fileName, respaldoMimeType: file.mimeType, respaldoData: file.data });
+    await ask(ctx, s, `${file ? `📎 Guardé el respaldo del correo (${file.fileName}).` : "No pude descargar el adjunto; mándalo de nuevo."}\n\n${APPROVAL_PROMPT}`);
+    return true;
+  }
+  s.askApproval = false;
+  const skip = !text || SKIP_APPROVAL.test(text) || orderShaped(text) || quoteNumbersIn(text) !== null || isGenerate(text) || isChangeRequest(text);
+  const a = skip ? null : parseApproval(text, ctx.now);
+  if (a) {
+    s.aprobadoPor = a.por;
+    s.aprobadoEl = a.fecha;
+    await ctx.store.updatePurchaseOrder(s.orderId, { aprobadoPor: a.por, aprobadoEl: a.fecha });
+  }
+  await save(ctx, s);
+  // "sí" a la cotización, los ítems, *Generar así*…: no son quién aprobó; se atienden como respuesta del pedido
+  if (skip && text && !SKIP_WORD.test(text.trim())) return false;
+  const said = a
+    ? `✅ Anoté: ${porRegularizarText({ aprobadoPor: a.por, aprobadoEl: a.fecha }).replace(/^Por regularizar — a/, "a")}.`
+    : skip
+      ? "Sigo sin el dato de quién aprobó."
+      : `No entendí «${text.length > 40 ? `${text.slice(0, 39)}…` : text}» como quién aprobó; sigo sin ese dato.`;
+  await ask(ctx, s, `${said}\n\n${currentPrompt(s)}`);
+  return true;
+}
+
+// regularizar: `oc <empresa> <n°>` con pedidos aprobados por correo que siguen sin OC
+
+export const REG_STEP = "oc_regularizar";
+
+interface RegStep extends PendingStep {
+  kind: typeof REG_STEP;
+  /** Elegir el pedido y "¿coincide?": respuestas cortas; los ítems de la OC: captura el texto (tienen forma de pedido). */
+  captureText: boolean;
+  keepText: boolean;
+  acceptsMedia: true;
+  mediaUntil: string;
+  companyId: number;
+  numero: string;
+  media: Media | null;
+  /** Pedidos sin OC, el más reciente primero. */
+  candidates: number[];
+  phase: "elegir" | "coincide" | "items";
+  orderId: number | null;
+  note?: string;
+}
+
+async function saveReg(ctx: PortalContext, r: RegStep): Promise<void> {
+  const { createdAt: _c, ...rest } = r;
+  await setPending(ctx.store, ctx.from, { ...rest, captureText: r.phase === "items", keepText: r.phase !== "items", createdAt: ctx.now.toISOString() }, ctx.now);
+}
+
+const pedidoDay = (o: { createdAt: Date }) => ddmm(limaDateKey(o.createdAt));
+
+function candidateLine(o: PurchaseOrderSummary, i: number, now: Date): string {
+  const d = diasSinOc(o, now);
+  const who = o.aprobadoPor ? ` · aprobó ${o.aprobadoPor}` : "";
+  return `${i + 1}. Pedido del ${pedidoDay(o)} (${d === 0 ? "hoy" : d === 1 ? "hace 1 día" : `hace ${d} días`}) — ${itemsShort(storedItems(o))}${who}`;
+}
+
+async function regPrompt(ctx: PortalContext, r: RegStep, company: Company): Promise<{ body: string; buttons: QuickAnswer[] }> {
+  const who = shortName(company.razonSocial);
+  if (r.phase === "elegir") {
+    const orders = (await Promise.all(r.candidates.map((id) => ctx.store.getPurchaseOrder(id)))).filter((o): o is PurchaseOrder => !!o);
+    const many = orders.length > 1;
+    const lines = orders.map((o, i) => candidateLine(o, i, ctx.now));
+    const buttons: QuickAnswer[] = orders.slice(0, 2).map((o, i) => ({ id: `pedido ${i + 1}`, title: many ? `${i + 1}. Pedido ${pedidoDay(o)}` : `Pedido del ${pedidoDay(o)}` }));
+    buttons.push({ id: "pedido nuevo", title: "Pedido nuevo" });
+    const more = orders.length > 2 ? ` (o escribe el número, 1 a ${orders.length})` : "";
+    const intro = many ? `Tienes ${orders.length} pedidos aprobados por correo sin OC` : "Tienes un pedido aprobado por correo sin OC";
+    return { body: `🧾 OC *${r.numero}* de *${who}*. ${intro}:\n${lines.join("\n")}\n¿A cuál corresponde${more}? O *Pedido nuevo* si es otra compra.`, buttons };
+  }
+  const order = r.orderId ? await ctx.store.getPurchaseOrder(r.orderId) : null;
+  const items = order ? storedItems(order) : [];
+  if (r.phase === "coincide")
+    return {
+      body: `¿La OC *${r.numero}* trae los mismos ítems y cantidades del pedido? (${itemsShort(items)})`,
+      buttons: [
+        { id: "sí", title: "Sí, coincide" },
+        { id: "no coincide", title: "No coincide" },
+      ],
+    };
+  return { body: `Escríbeme los ítems de la OC *${r.numero}* con el formato de cotización, uno por línea, y te digo qué cambia (no toco el pedido):\n${ORDER_ITEMS_EXAMPLE}`, buttons: [] };
+}
+
+async function askReg(ctx: PortalContext, r: RegStep, company: Company, prefix = ""): Promise<void> {
+  const p = await regPrompt(ctx, r, company);
+  const body = prefix ? `${prefix}\n\n${p.body}` : p.body;
+  if (p.buttons.length) await replyButtons(ctx, body, p.buttons, { fallback: body });
+  else await ctx.reply(body);
+}
+
+/** `oc <empresa> <n°>` con pedidos sin OC: ¿a cuál corresponde (fecha e ítems) o es un pedido nuevo? */
+async function askRegularize(ctx: PortalContext, company: Company, args: OcArgs, pend: PurchaseOrderSummary[]): Promise<void> {
+  const r: RegStep = {
+    kind: REG_STEP,
+    createdAt: ctx.now.toISOString(),
+    captureText: false,
+    keepText: true,
+    acceptsMedia: true,
+    mediaUntil: new Date(ctx.now.getTime() + OC_MEDIA_WINDOW_MS).toISOString(),
+    companyId: company.id,
+    numero: args.numero!,
+    media: args.media,
+    candidates: pend.map((o) => o.id),
+    phase: "elegir",
+    orderId: null,
+    ...(args.note ? { note: args.note } : {}),
+  };
+  await saveReg(ctx, r);
+  await askReg(ctx, r, company, args.note ?? "");
+}
+
+const ORDINALS: Record<string, number> = { uno: 1, primero: 1, primer: 1, dos: 2, segundo: 2, tres: 3, tercero: 3, cuatro: 4, cuarto: 4, cinco: 5, quinto: 5 };
+
+/** "pedido 2", "2", "el segundo", "el del 18/12" -> índice (0..); "nuevo" -> "nuevo"; null si no se entiende. */
+export function regChoice(text: string, dates: string[]): number | "nuevo" | null {
+  const t = foldText(text)
+    .replace(/[.,;:!¡¿?]+/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/^(?:es\s+)?(?:el|la|al|corresponde\s+al?)\s+/, "")
+    .trim();
+  if (/^(?:(?:es\s+)?(?:un\s+|otro\s+)?pedido\s+nuevo|nuevo|otro(?:\s+pedido)?|otra\s+compra|ninguno)$/.test(t)) return "nuevo";
+  const m = /^(?:pedido\s+)?(?:n[°º]?\s*)?(\d{1,2}|uno|dos|tres|cuatro|cinco|primero|primer|segundo|tercero|cuarto|quinto)(?:\s+pedido)?$/.exec(t);
+  if (m) {
+    const n = /^\d+$/.test(m[1]) ? Number(m[1]) : ORDINALS[m[1]];
+    return n >= 1 && n <= dates.length ? n - 1 : null;
+  }
+  const d = /(?:del?\s+)?(\d{1,2})\/(\d{1,2})$/.exec(t);
+  if (d) {
+    const key = `${d[1].padStart(2, "0")}/${d[2].padStart(2, "0")}`;
+    const hits = dates.map((x, i) => (x === key ? i : -1)).filter((i) => i >= 0);
+    return hits.length === 1 ? hits[0] : null;
+  }
+  return null;
+}
+
+/** Líneas del pedido guardado (o de la OC escrita) para el contraste: producto y cantidad. */
+const checkLinesOfPedido = (items: PedidoItem[]): CheckLine[] => items.map((it) => ({ producto: pedidoDescription(it), cantidad: it.cantidad }));
+
+/** Guarda el n° (y el adjunto) en la OC por regularizar y cierra su tarea; luego compara o pregunta si coincide. */
+async function regularize(ctx: PortalContext, r: RegStep, company: Company, order: PurchaseOrder): Promise<void> {
+  const file = r.media ? await downloadOc(ctx, r.media, company, r.numero) : null;
+  await ctx.store.updatePurchaseOrder(order.id, { numero: r.numero, regularizadaAt: ctx.now, ...(file ? { fileName: file.fileName, mimeType: file.mimeType, data: file.data } : {}) });
+  const closed = await cerrarPedirOc(ctx.store, order, ctx.user.id, ctx.now);
+  await ctx.store.addActivity({
+    companyId: company.id,
+    opportunityId: order.opportunityId,
+    userId: ctx.user.id,
+    tipo: "nota",
+    texto: `OC ${r.numero} regulariza el pedido del ${pedidoDay(order)} (aprobado por correo${order.aprobadoPor ? ` por ${order.aprobadoPor}` : ""}).`,
+    canal: "whatsapp",
+    data: { evento: "oc_regularizada", orderId: order.id, numero: r.numero },
+    occurredAt: ctx.now,
+  });
+  r.orderId = order.id;
+  const head = [`✅ OC *${r.numero}* registrada en el pedido del ${pedidoDay(order)} de *${shortName(company.razonSocial)}*${file ? ` con el adjunto (${file.fileName})` : ""}.${closed ? " Cerré la tarea *Pedir OC*." : ""}`];
+  if (r.media && !file) head.push("⚠️ No pude descargar el adjunto de la OC.");
+  // OC en Excel: se compara sola; si no, se pregunta
+  const sheet = file && /sheet|excel|xlsx/i.test(`${file.mimeType} ${file.fileName}`) ? await sheetLines(ctx, file.data) : [];
+  if (sheet.length) {
+    await finishRegularize(ctx, r, company, crossCheck(sheet, checkLinesOfPedido(storedItems(order)), { a: "la OC", b: "el pedido" }), head.join("\n"));
+    return;
+  }
+  r.phase = "coincide";
+  await saveReg(ctx, r);
+  await askReg(ctx, r, company, head.join("\n"));
+}
+
+async function sheetLines(ctx: PortalContext, data: string): Promise<CheckLine[]> {
+  try {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(Buffer.from(data, "base64") as unknown as ArrayBuffer);
+    for (const ws of wb.worksheets) {
+      const lines = linesFromSheet(ws);
+      if (lines.length) return lines;
+    }
+  } catch (err) {
+    ctx.log(`portal: no pude leer la OC en Excel: ${(err as Error).message}`);
+  }
+  return [];
+}
+
+/** "Pedido ATC - ZBUSS - 18-12-2026.xlsx" -> "Pedido ATC - ZBUSS - 18-12-2026 - OC 4500123.xlsx". */
+export const fileWithOc = (fileName: string, numero: string) => `${fileName.replace(/\.xlsx$/i, "")} - OC ${cleanFileName(numero)}.xlsx`;
+
+/** Las diferencias (sin cambiar nada) y el Excel actualizado con el n° de OC para reenviar a Patricia. */
+async function finishRegularize(ctx: PortalContext, r: RegStep, company: Company, diffs: string[], prefix: string): Promise<void> {
+  await clearPending(ctx.store, ctx.from);
+  const order = r.orderId ? await ctx.store.getPurchaseOrder(r.orderId) : null;
+  const stored = order ? storedPedido(order) : null;
+  const lines = prefix ? [prefix] : [];
+  if (diffs.length) lines.push(`⚠️ La OC no coincide con el pedido (no cambié nada; si hay que corregir, avísale a Patricia):\n${diffs.map((d) => `• ${d}`).join("\n")}`);
+  else lines.push("👌 La OC coincide con el pedido.");
+  if (stored) {
+    for (const f of stored.files) await ctx.sendDocument(await buildPedidoXlsx({ ...f.data, oc: r.numero }), fileWithOc(f.fileName, r.numero), undefined, XLSX_MIME);
+    lines.push("", stored.files.length > 1 ? "📧 Reenvía a Patricia estos Excel actualizados (con el n° de OC), uno por correo." : "📧 Reenvía a Patricia este Excel actualizado (con el n° de OC).");
+  } else lines.push("", `📧 Avísale a Patricia el n° de OC *${r.numero}* del pedido del ${order ? pedidoDay(order) : "—"}.`);
+  await ctx.reply(lines.join("\n"));
+}
+
+registerPausable(REG_STEP, {
+  async describe(ctx, step) {
+    const r = step as RegStep;
+    const company = await ctx.store.getCompany(r.companyId).catch(() => null);
+    const missing = r.phase === "elegir" ? "falta elegir el pedido" : r.phase === "coincide" ? "falta confirmar si coincide con el pedido" : "faltan los ítems de la OC";
+    return { companyId: r.companyId, label: `OC ${r.numero} de ${company ? shortName(company.razonSocial) : "la empresa"}`, missing };
+  },
+  async resume(ctx, step, prefix) {
+    const r = step as RegStep;
+    const company = await ctx.store.getCompany(r.companyId);
+    if (!company) {
+      await ctx.reply("Esa empresa ya no está en el portal; dejé la OC.");
+      return;
+    }
+    await saveReg(ctx, r);
+    await askReg(ctx, r, company, prefix);
+  },
+});
+
+registerPendingHandler(REG_STEP, async (ctx, step, rawText) => {
+  const r = step as RegStep;
+  const company = await ctx.store.getCompany(r.companyId);
+  if (!company) {
+    await clearPending(ctx.store, ctx.from);
+    await ctx.reply("Esa empresa ya no está en el portal; dejé la OC.");
+    return true;
+  }
+  const media = mediaOf(ctx);
+  if (media) {
+    // el PDF o la foto de la OC después del comando: se guarda con el pedido elegido (o al elegirlo)
+    if (r.phase === "elegir") {
+      r.media = media;
+      await saveReg(ctx, r);
+      await askReg(ctx, r, company, "📎 Recibí el adjunto de la OC; lo guardo con el pedido que elijas.");
+    } else if (r.orderId) {
+      const file = await downloadOc(ctx, media, company, r.numero);
+      if (file) await ctx.store.updatePurchaseOrder(r.orderId, { fileName: file.fileName, mimeType: file.mimeType, data: file.data });
+      await askReg(ctx, r, company, file ? `📎 Guardé la OC (${file.fileName}).` : "No pude descargar el adjunto; mándalo de nuevo.");
+    }
+    return true;
+  }
+  let text = rawText.trim();
+  if (ctx.msg.type === "audio" && ctx.msg.media) {
+    const t = await transcribeVoice(ctx, { id: ctx.msg.media.id, mimeType: ctx.msg.media.mimeType });
+    if (t === null) return true;
+    text = spokenToDigits(t);
+  }
+  if (r.phase === "elegir") {
+    const orders = (await Promise.all(r.candidates.map((id) => ctx.store.getPurchaseOrder(id)))).filter((o): o is PurchaseOrder => !!o);
+    const pick = regChoice(text, orders.map(pedidoDay));
+    if (pick === "nuevo") {
+      await clearPending(ctx.store, ctx.from);
+      await startOrder(ctx, company, { numero: r.numero, media: r.media, nuevo: true });
+      return true;
+    }
+    if (pick === null) {
+      // un pedido no es la respuesta: sigue al cotizador y esto queda en pausa
+      if (orderShaped(text)) return false;
+      await askReg(ctx, r, company, `No entendí «${text.length > 40 ? `${text.slice(0, 39)}…` : text}».`);
+      return true;
+    }
+    const order = orders[pick]!;
+    if (!order.porRegularizar || order.regularizadaAt) {
+      await clearPending(ctx.store, ctx.from);
+      await ctx.reply(`Ese pedido ya tiene la OC *${order.numero ?? "—"}*. Escribe *oc ${company.ruc} ${r.numero}* otra vez si es para otro.`);
+      return true;
+    }
+    await regularize(ctx, r, company, order);
+    return true;
+  }
+  const order = r.orderId ? await ctx.store.getPurchaseOrder(r.orderId) : null;
+  if (!order) {
+    await clearPending(ctx.store, ctx.from);
+    await ctx.reply("No encuentro ese pedido; la OC quedó como estaba.");
+    return true;
+  }
+  if (r.phase === "coincide") {
+    if (YES_QUOTE.test(text) || /^(?:s[ií],?\s+)?coincide[.!]*$/i.test(text)) {
+      await finishRegularize(ctx, r, company, [], "");
+      return true;
+    }
+    if (/^(?:no|no coincide|no es igual|hay diferencias?|cambia(?:n|ron)?(?: (?:algo|cosas))?)$/.test(fold(text).replace(/[.!]+$/, ""))) {
+      r.phase = "items";
+      await saveReg(ctx, r);
+      await askReg(ctx, r, company);
+      return true;
+    }
+    if (!orderShaped(text)) {
+      await askReg(ctx, r, company, "Responde *Sí, coincide* o *No coincide* (o escríbeme los ítems de la OC).");
+      return true;
+    }
+    r.phase = "items"; // escribió los ítems de la OC directamente
+  }
+  // ítems de la OC: se comparan con el pedido; el pedido no cambia
+  if (ctx.msg.type === "audio") {
+    const v = orderItemsFromVoice(text, await voiceCatalogOf(ctx));
+    if (!v.ok) {
+      await ctx.reply(v.ask);
+      return true;
+    }
+    text = v.text;
+  }
+  const res = await parseOrderItems(text, { priceStore: await priceStore(), settings: settings(), today: limaDateKey(ctx.now) });
+  if (!res.ok) {
+    await saveReg(ctx, r);
+    await ctx.reply(`${res.error}\n\nEscríbeme los ítems de la OC uno por línea (o *cancelar*).`);
+    return true;
+  }
+  await finishRegularize(ctx, r, company, crossCheck(checkLinesOfPedido(res.items), checkLinesOfPedido(storedItems(order)), { a: "la OC", b: "el pedido" }), "");
+  return true;
+});
+
 registerPendingHandler(OC_STEP, async (ctx, step, rawText) => {
   const s = step as OcStep;
   const company = await ctx.store.getCompany(s.companyId);
@@ -1219,6 +1633,7 @@ registerPendingHandler(OC_STEP, async (ctx, step, rawText) => {
     return true;
   }
   const media = mediaOf(ctx);
+  if (media && s.askApproval) return approvalAnswer(ctx, s, company, "", media);
   if (media) {
     await attachLate(ctx, s, media, company);
     return true;
@@ -1228,6 +1643,25 @@ registerPendingHandler(OC_STEP, async (ctx, step, rawText) => {
     const t = await transcribeVoice(ctx, { id: ctx.msg.media.id, mimeType: ctx.msg.media.mimeType });
     if (t === null) return true; // ya se avisó; la pregunta sigue en pie
     text = t;
+  }
+
+  // corrida T (A): quién aprobó por correo (una vez); el n° de OC escrito en medio del pedido; *Aún no hay OC*
+  if (s.askApproval && (await approvalAnswer(ctx, s, company, text, null))) return true;
+  if (!s.numero) {
+    const n = typedOcNumber(ctx.msg.type === "audio" ? spokenToDigits(text) : text);
+    if (n) {
+      s.numero = n;
+      s.sinOc = false;
+      s.askApproval = false;
+      await ctx.store.updatePurchaseOrder(s.orderId, { numero: n, porRegularizar: false });
+      await save(ctx, s);
+      await ask(ctx, s, `🧾 Anoté la OC *${n}*.\n\n${currentPrompt(s)}`);
+      return true;
+    }
+    if (!s.sinOc && isSinOcAnswer(text)) {
+      await markSinOc(ctx, s);
+      return true;
+    }
   }
 
   if (s.phase === "quote") {
@@ -1551,6 +1985,8 @@ async function finishOrder(ctx: PortalContext, s: OcStep, company: Company, pref
       observaciones: obs,
       observacionesTerceros: a.observacionesTerceros,
       stockPropio: orders.ownStock,
+      // corrida T (A): aprobado por correo: el campo de OC dice "Por regularizar — …" (nunca un número inventado)
+      ...(s.sinOc && !s.numero ? { oc: porRegularizarText({ aprobadoPor: s.aprobadoPor, aprobadoEl: s.aprobadoEl }) } : {}),
     };
     const fileName = part.sucursal ? branchFileName(orders.branchFileName, { fecha: data.fecha, cliente: s.clientLabel || shortName(company.razonSocial), venta: a.venta ?? "", sucursal: part.sucursal, ubs }) : formatPedidoFileName(data);
     files.push({ fileName, data, sucursal: part.sucursal, venta: a.venta, ubs });
@@ -1603,12 +2039,13 @@ async function finishOrder(ctx: PortalContext, s: OcStep, company: Company, pref
   opp = (await store.moveStage(opp.id, "cerrado_ganado", user.id, now)) ?? opp;
 
   const a0 = allAnswers[0];
+  const sinOc = !!s.sinOc && !s.numero;
   await store.addActivity({
     companyId: company.id,
     opportunityId: opp.id,
     userId: user.id,
     tipo: ACT_OC,
-    texto: `OC ${s.numero ?? "s/n"} · ${money(total, cur)} inc. IGV · ${unidades} und. · pedido para Patricia${files.length > 1 ? ` (${files.length} sucursales)` : ""}`,
+    texto: `OC ${s.numero ?? (sinOc ? "por regularizar (aprobado por correo)" : "s/n")} · ${money(total, cur)} inc. IGV · ${unidades} und. · pedido para Patricia${files.length > 1 ? ` (${files.length} sucursales)` : ""}`,
     canal: "whatsapp",
     data: {
       orderId: s.orderId,
@@ -1627,6 +2064,7 @@ async function finishOrder(ctx: PortalContext, s: OcStep, company: Company, pref
       },
       entrega: files[0].data.entrega,
       plazoCreditoDias: files[0].data.plazoCreditoDias,
+      ...(sinOc ? { porRegularizar: true } : {}),
     },
     occurredAt: now,
   });
@@ -1647,10 +2085,29 @@ async function finishOrder(ctx: PortalContext, s: OcStep, company: Company, pref
   // corrida O: el pedido propuesto también recuerda el plazo (los pedidos por sucursal no cambian)
   if (s.proposal && a0.plazoCreditoDias != null) root = { ...root, last: { ...root.last, plazoCreditoDias: a0.plazoCreditoDias } };
   await store.setOrderProfile(company.id, root as Record<string, unknown>);
-  await store.updatePurchaseOrder(s.orderId, { status: OC_STATUS_DONE, opportunityId: opp.id, quoteNumber: s.quoteNumber });
+  // corrida T (A): el pedido queda guardado en la OC (Excel actualizado al regularizar, lista de pedidos del portal)
+  const pedido: StoredPedido = { files: files.map((f) => ({ fileName: f.fileName, data: f.data })) };
+  await store.updatePurchaseOrder(s.orderId, { status: OC_STATUS_DONE, opportunityId: opp.id, quoteNumber: s.quoteNumber, pedido: pedido as unknown as Record<string, unknown> });
+  // corrida T (A): sin OC, la tarea "Pedir OC a <empresa>" en la Agenda (se repite hasta regularizar)
+  let tarea: string | null = null;
+  if (sinOc) {
+    try {
+      const t = await agendarPedirOc(store, {
+        orderId: s.orderId,
+        companyId: company.id,
+        opportunityId: opp.closedAt ? null : opp.id,
+        userId: company.ownerUserId ?? user.id,
+        nota: `Pedir OC a ${shortName(company.razonSocial)}: pedido del ${ddmm(limaDateKey(now))} ${porRegularizarText({ aprobadoPor: s.aprobadoPor, aprobadoEl: s.aprobadoEl }).replace(/^Por regularizar — a/, "a")}. Al llegar: oc ${shortName(company.razonSocial)} <n°>.`,
+        now,
+      });
+      tarea = `🗓️ Te agendé *Pedir OC a ${shortName(company.razonSocial)}* para el ${formatLimaDay(t.dueAt)} (se repite hasta que llegue). Cuando llegue: *oc ${shortName(company.razonSocial)} <n°>*.`;
+    } catch (err) {
+      ctx.log(`portal: no pude agendar Pedir OC de la OC ${s.orderId}: ${(err as Error).message}`);
+    }
+  }
 
   const lines: string[] = [
-    `✅ Pedido de *${shortName(company.razonSocial)}* listo (${[s.numero ? `OC ${s.numero}` : "OC sin n°", s.quoteNumbers && s.quoteNumbers.length > 1 ? `cotizaciones ${s.quoteNumbers.map(shortQuoteNumber).join(", ")}` : s.quoteNumber ? `cotización ${shortQuoteNumber(s.quoteNumber)}` : ""].filter(Boolean).join(", ")}):`,
+    `✅ Pedido de *${shortName(company.razonSocial)}* listo (${[s.numero ? `OC ${s.numero}` : sinOc ? "OC por regularizar" : "OC sin n°", s.quoteNumbers && s.quoteNumbers.length > 1 ? `cotizaciones ${s.quoteNumbers.map(shortQuoteNumber).join(", ")}` : s.quoteNumber ? `cotización ${shortQuoteNumber(s.quoteNumber)}` : ""].filter(Boolean).join(", ")}):`,
   ];
   for (const [i, f] of files.entries()) {
     const a = allAnswers[i] ?? s.answers;
@@ -1669,7 +2126,8 @@ async function finishOrder(ctx: PortalContext, s: OcStep, company: Company, pref
     );
   }
   if (files.length > 1) lines.push(`Total: *${money(total, cur)}* inc. IGV (${money(totalSinIgv, cur)} sin IGV)`);
-  lines.push(`Oportunidad → *${stageLabel(opp.etapa)}*.${s.hasFile ? "" : " _(OC sin adjunto)_"}`, ...(stockNote ? [stockNote] : []), ...(plazoNote ? [plazoNote] : []), "", files.length > 1 ? PATRICIA_REMINDER_BRANCHES : PATRICIA_REMINDER);
+  if (sinOc) lines.push(`🧾 OC: ${porRegularizarText({ aprobadoPor: s.aprobadoPor, aprobadoEl: s.aprobadoEl })}.`);
+  lines.push(`Oportunidad → *${stageLabel(opp.etapa)}*.${s.hasFile || sinOc ? "" : " _(OC sin adjunto)_"}`, ...(stockNote ? [stockNote] : []), ...(plazoNote ? [plazoNote] : []), ...(tarea ? [tarea] : []), "", files.length > 1 ? PATRICIA_REMINDER_BRANCHES : PATRICIA_REMINDER);
   const progress = await companyProgressLine(store, company, 7);
   if (progress) lines.push(progress);
   await ctx.reply(lines.join("\n"));
@@ -1710,9 +2168,10 @@ registerPortalCommand("anular", async (ctx, args) => {
   }
   const { o, company } = hits[0];
   const ps = await priceStore();
-  const key = orderStockKey(company.id, o.numero, o.id);
-  const before = (await ps.listStockDeductions().catch(() => [])).filter((d) => d.orderKey === key);
-  await ps.releaseStockDeductions(key, ctx.now);
+  // corrida T (A): un pedido sin OC regularizado descontó con la clave de su id (sin número)
+  const keys = [...new Set([orderStockKey(company.id, o.numero, o.id), orderStockKey(company.id, null, o.id)])];
+  const before = (await ps.listStockDeductions().catch(() => [])).filter((d) => keys.includes(d.orderKey));
+  for (const key of keys) await ps.releaseStockDeductions(key, ctx.now);
   await ctx.store.updatePurchaseOrder(o.id, { status: OC_STATUS_VOIDED });
   const back = before.length ? `\n📦 Devolví al stock: ${before.map((d) => `${d.quantity} × ${d.description}`).join(" · ")}.` : "";
   await ctx.reply(`🗑️ Anulé el pedido de la OC *${o.numero}* de *${shortName(company.razonSocial)}*.${back}\nSi Patricia ya lo recibió, avísale por correo.`);

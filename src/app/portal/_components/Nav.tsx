@@ -48,6 +48,8 @@ const DATOS: NavLink = { href: "/portal/datos", label: "Datos", match: (p) => p.
 const AVISOS: NavLink = { href: "/portal/avisos", label: "Avisos", match: (p) => p.startsWith("/portal/avisos") };
 /** Corrida U: "Reparto" (reparto de cartera: capacidad, proponer, aprobar, deshacer) para supervisor y administrador; en "Más". */
 const REPARTO: NavLink = { href: "/portal/reparto", label: "Reparto", match: (p) => p.startsWith("/portal/reparto") };
+/** Corrida T (A): "Pedidos" (los pedidos para Patricia y el filtro OC por regularizar) a vendedor, supervisor y admin; en "Más". */
+const PEDIDOS: NavLink = { href: "/portal/pedidos", label: "Pedidos", match: (p) => p.startsWith("/portal/pedidos") };
 
 const NUEVAS_URL = "/portal/encuestas/nuevas";
 export interface NavPermisos {
@@ -57,6 +59,7 @@ export interface NavPermisos {
   encuestas?: boolean;
   datos?: boolean;
   reparto?: boolean;
+  pedidos?: boolean;
 }
 
 /**
@@ -71,6 +74,7 @@ export function navLinks(p: NavPermisos): NavLink[] {
     ...(p.match ? [MATCH] : []),
     PIPELINE,
     ...(p.ventas ? [VENTAS] : []),
+    ...(p.pedidos ? [PEDIDOS] : []),
     TABLERO,
     ...(p.reparto ? [REPARTO] : []),
     ...(p.encuestas ? [ENCUESTAS] : []),
@@ -126,7 +130,7 @@ function Icono({ href }: { href: string }) {
   );
 }
 
-export function Nav({ validar = false, ventas = false, match = false, encuestas = false, datos = false, reparto = false, encuestasSinVer = 0 }: NavPermisos & { encuestasSinVer?: number }) {
+export function Nav({ validar = false, ventas = false, match = false, encuestas = false, datos = false, reparto = false, pedidos = false, encuestasSinVer = 0 }: NavPermisos & { encuestasSinVer?: number }) {
   const pathname = usePathname() ?? "";
   const [eleccion, setEleccion] = useState<Eleccion | null>(null);
   const [mas, setMas] = useState(false);
@@ -145,7 +149,7 @@ export function Nav({ validar = false, ventas = false, match = false, encuestas 
       vivo = false;
     };
   }, [encuestas, pathname]);
-  const links = navLinks({ validar, ventas, match, encuestas, datos, reparto });
+  const links = navLinks({ validar, ventas, match, encuestas, datos, reparto, pedidos });
   const marks = navMarks(links, pathname, eleccion);
   // al cambiar de página, el panel "Más" se cierra y queda anotada la anterior (el "← Volver" de las fichas)
   const prev = useRef<string | null>(null);
