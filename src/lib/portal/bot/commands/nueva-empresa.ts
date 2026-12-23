@@ -21,6 +21,8 @@ import type { Company } from "../../store/types";
 import { companyUrl, formatFicha, shortName } from "../companies";
 import { freeQuoter, getCompanyAction, registerPausable, registerPendingHandler, registerPortalCommand, replyButtons, type PortalContext } from "../registry";
 import { continueReportWithCompany, transcribeVoice } from "../report";
+import { confirmDatos, nearCompaniesByRuc, registerDatoApply } from "../dato-critico";
+import { readRuc } from "../../voice/datos";
 import { clearPending, getPending, setPending, type CompanyNotFoundStep, type PendingStep, type ReportDraftStep } from "../state";
 
 export const NEW_COMPANY_STEP = "new_company";
@@ -203,6 +205,7 @@ registerPortalCommand("nueva_empresa", startNewCompany);
 registerPendingHandler(NEW_COMPANY_STEP, async (ctx, step, rawText) => {
   const s = step as NewCompanyStep;
   let text = rawText.trim();
+  const voice = ctx.msg.type === "audio" && !!ctx.msg.media;
   if (ctx.msg.type === "audio" && ctx.msg.media) {
     const t = await transcribeVoice(ctx, { id: ctx.msg.media.id, mimeType: ctx.msg.media.mimeType });
     if (t === null) return true;
@@ -232,14 +235,17 @@ registerPendingHandler(NEW_COMPANY_STEP, async (ctx, step, rawText) => {
   if (field === "ruc") {
     const r = findRuc(text);
     const digitsOnly = text.replace(/[\s.-]/g, "");
-    const ruc = r?.ruc ?? (/^\d+$/.test(digitsOnly) ? digitsOnly : null);
+    // corrida T: dictado cifra a cifra ("veinte seis cero doble cero…"): las cifras de lo oído
+    const heard = voice ? readRuc(text).digits : "";
+    const ruc = r?.ruc ?? (/^\d+$/.test(digitsOnly) ? digitsOnly : heard.length >= 8 ? heard : null);
     if (!ruc) {
       // un mensaje largo sin RUC es otra cosa (un reporte, un pedido): routePortal lo clasifica y el alta queda en pausa
       if (text.split(/\s+/).length > 4) return false;
       await ctx.reply(`No veo un RUC en «${text.slice(0, 60)}». ${QUESTION.ruc}`);
       return true;
     }
-    data = merge(data, { ...parseCompanyText(text), ruc });
+    // dictado cifra a cifra, las palabras de los números no son la razón social
+    data = merge(data, { ...(voice && !r ? {} : parseCompanyText(text)), ruc });
     const known = await existingByRuc(ctx, data);
     if (known) {
       await showExisting(ctx, known, s.then);
@@ -248,7 +254,19 @@ registerPendingHandler(NEW_COMPANY_STEP, async (ctx, step, rawText) => {
     const bad = rucProblem(ruc);
     if (bad) {
       await save(ctx, { ...s, data });
+      // corrida T: falla por un dígito y hay empresas con un RUC a un dígito: se proponen (botón = ese RUC)
+      const near = await nearCompaniesByRuc(ctx.store, ruc);
+      if (near.length) {
+        const body = `${bad}\n¿Es alguna de estas?\n${near.map((c) => `• *${c.ruc}* ${c.razonSocial}`).join("\n")}\nSi no, escribe el RUC bien.`;
+        await replyButtons(ctx, body, near.map((c) => ({ id: c.ruc, title: c.ruc })), { fallback: body });
+        return true;
+      }
       await ctx.reply(`${bad} ${QUESTION.ruc}`);
+      return true;
+    }
+    // dictado: se repite con *Correcto* / *Corregir* antes de seguir (nada dictado se guarda sin confirmar)
+    if (voice) {
+      await confirmDatos(ctx, [{ kind: "ruc", value: ruc }], NEW_COMPANY_RUC, { step: { ...stripCreated(s), data } }, "Entendí el RUC de la empresa nueva:", "alta de la empresa");
       return true;
     }
   } else if (field === "razonSocial") {
@@ -300,6 +318,25 @@ registerPendingHandler(NEW_COMPANY_STEP, async (ctx, step, rawText) => {
   }
   await ask(ctx, { ...s, data });
   return true;
+});
+
+/** Corrida T: el RUC dictado, ya confirmado con *Correcto*: sigue el alta (la siguiente pregunta o el resumen). */
+const NEW_COMPANY_RUC = "nueva_empresa_ruc";
+
+function stripCreated(s: NewCompanyStep): NewCompanyDraft {
+  const { createdAt: _c, ...rest } = s;
+  return rest as NewCompanyDraft;
+}
+
+registerDatoApply(NEW_COMPANY_RUC, async (ctx, fields, payload) => {
+  const s = payload.step as NewCompanyDraft;
+  const ruc = fields.find((f) => f.kind === "ruc")?.value ?? s.data.ruc;
+  const data = { ...s.data, ruc };
+  const known = await existingByRuc(ctx, data);
+  if (known) return showExisting(ctx, known, s.then);
+  const bad = ruc ? rucProblem(ruc) : null;
+  if (bad) return ask(ctx, { ...s, data }, `⚠️ ${bad}`);
+  await ask(ctx, { ...s, data }, `✔ RUC *${ruc}*.`);
 });
 
 /** El reporte de donde se vino vuelve a quedar pendiente con su pregunta de la empresa. */

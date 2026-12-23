@@ -27,9 +27,11 @@ import { joinUbDigits, parseVoiceEdit, type VoiceEdit } from "../voice/items";
 import { recordVoice, understoodOf } from "./voice-log";
 import { applyVocabulary } from "../voice/vocabulary";
 import { askAgain } from "./pause";
+import { holdReply } from "./lead";
 import { registerPausable, registerPendingHandler, replyButtons, type PortalContext } from "./registry";
 import { fetchVoice, logTranscript, sellerCompanies } from "./report";
 import { matchSpokenName } from "../voice/fuzzy";
+import { nearestPlates } from "../voice/datos";
 import { shortName } from "./companies";
 import { explicitQuoteStart, routeIntent, strongTyreQuote } from "./router";
 import { clearPending, setPending, type IntentChoiceStep, type PendingStep } from "./state";
@@ -95,7 +97,8 @@ export async function isProfileVoiceQuote(ctx: PortalContext, transcript: string
 /** Nota de voz que es una cotización: `🎙 Escuché: …` y al cotizador (o la pregunta por la medida). */
 export async function startVoiceQuote(ctx: PortalContext, transcript: string): Promise<void> {
   await logTranscript(ctx, transcript);
-  await ctx.reply(heardLine(transcript));
+  // corrida T (3b): "🎙 Escuché" y las notas encabezan la respuesta (la pregunta o el resumen del cotizador)
+  await holdReply(ctx, heardLine(transcript));
   const catalog = await catalogOf(ctx);
   const d = normalizeDictation(applyVocabulary(transcript, await learned(ctx)), dictCatalog(catalog, {}, true));
   const notes = d.fixes.length ? [`🔤 Corregí lo que oí: ${d.fixes.map((f) => `«${f.from}» → ${f.to}`).join(", ")}.`] : [];
@@ -116,14 +119,14 @@ export async function startVoiceQuote(ctx: PortalContext, transcript: string): P
   };
   // varias llantas que no se pudieron separar con seguridad: lo entendido y la pregunta (nunca se mezclan ni se descartan)
   if (d.doubts.length) {
-    if (notes.length) await ctx.reply(notes.join("\n"));
+    if (notes.length) await holdReply(ctx, notes.join("\n"));
     const step: Omit<VoiceSplitStep, "createdAt"> = { kind: VOICE_SPLIT, captureText: true, ...flow, doubts: d.doubts };
     await setPending(ctx.store, ctx.from, step, ctx.now);
     await replyButtons(ctx, splitQuestion({ text: flow.text, offset: flow.offset, doubts: d.doubts }), SPLIT_BUTTONS);
     await recordVoice(ctx, { transcript, context: "cotizacion", understood: understoodOf(d, { questions: d.doubts }), outcome: "pregunta" });
     return;
   }
-  if (notes.length) await ctx.reply(notes.join("\n"));
+  if (notes.length) await holdReply(ctx, notes.join("\n"));
   // corrida I: se juntó en una llanta algo que podía ser otra: se asume UNA y se pregunta (botones)
   if (d.single) {
     const step: Omit<VoiceOneStep, "createdAt"> = { kind: VOICE_ONE, captureText: true, ...flow, why: d.single.why, alt: d.single.alt };
@@ -208,7 +211,8 @@ async function afterSplit(ctx: PortalContext, flow: SplitFlow, extra: SizeExtra 
   const exact = known.find((k) => foldName(k.name) === foldName(flow.customer));
   const m = exact ? null : matchSpokenName(flow.customer, known);
   if (m?.kind === "clear" && m.best) {
-    await ctx.reply(`👤 Cliente: entendí «${flow.customer}» → *${m.best.name}*`);
+    const plates = await fleetPlateNotes(ctx, m.best.id, m.best.name, flow.text, flow.offset);
+    await holdReply(ctx, [`👤 Cliente: entendí «${flow.customer}» → *${m.best.name}*`, ...plates].join("\n"));
     return continueVoiceQuote(ctx, withCustomer(flow.text, flow.customer, m.best.name), flow.transcript, { ...extra, choices: flow.sizeChoices, unheard: flow.unheard, customer: m.best.name });
   }
   if (m?.kind === "doubt") {
@@ -220,8 +224,39 @@ async function afterSplit(ctx: PortalContext, flow: SplitFlow, extra: SizeExtra 
     return;
   }
   if (!exact) notes.push(`⚠️ «${flow.customer}» no está entre tus empresas ni los clientes conocidos: lo dejo tal cual. Si no es así, corrígelo (p. ej. *para ZBUSS*).`);
-  if (notes.length) await ctx.reply(notes.join("\n"));
+  else notes.push(...(await fleetPlateNotes(ctx, exact.id, exact.name, flow.text, flow.offset)));
+  if (notes.length) await holdReply(ctx, notes.join("\n"));
   await continueVoiceQuote(ctx, flow.text, flow.transcript, { ...extra, choices: flow.sizeChoices, unheard: flow.unheard });
+}
+
+/**
+ * Corrida T: la placa dictada contra la flota de la empresa (padrón y vehículos cargados a mano). Si no está, la más
+ * parecida (una letra o cifra distinta; B/V, S/C/Z suenan igual) para que el vendedor la corrija escribiendo *placa N …*.
+ * Sin flota conocida, nada (la placa ya se mostró como se entendió).
+ */
+async function fleetPlateNotes(ctx: PortalContext, customerId: string, name: string, text: string, offset: number): Promise<string[]> {
+  const companyId = /^c(\d+)$/.exec(customerId)?.[1];
+  if (!companyId) return [];
+  const lines = itemLinesOf(text, offset)
+    .map((l, i) => ({ n: i + 1, plate: /\bplaca\s+([A-Z0-9]{3}-\d{3})\b/.exec(l)?.[1] ?? null }))
+    .filter((x): x is { n: number; plate: string } => !!x.plate);
+  if (!lines.length) return [];
+  const id = Number(companyId);
+  const [mtc, manual] = await Promise.all([ctx.store.listFleet(id).catch(() => []), ctx.store.listManualVehicles(id).catch(() => [])]);
+  const fleet = [...mtc, ...manual].map((v) => v.placa);
+  if (!fleet.length) return [];
+  const known = new Set(fleet.map((p) => p.replace(/-/g, "").toUpperCase()));
+  const out: string[] = [];
+  for (const { n, plate } of lines) {
+    if (known.has(plate.replace(/-/g, ""))) continue;
+    const near = nearestPlates(plate, fleet, 1)[0];
+    out.push(
+      near
+        ? `🚗 Línea ${n}: *${plate}* no está en la flota de *${shortName(name)}*; la más parecida es *${near}*. Si es esa, escribe *placa ${n} ${near}*.`
+        : `🚗 Línea ${n}: *${plate}* no está en la flota de *${shortName(name)}*. Revísala (*placa ${n} ABC-123*).`,
+    );
+  }
+  return out;
 }
 
 /** "👤 Entendí: cliente *Prosegur* · sucursal *Juliaca* (va como dirección) (entendí «Prosegul Juliaca») · precios de contrato…". */
@@ -404,7 +439,7 @@ registerPendingHandler(VOICE_CUSTOMER_NAME, async (ctx, step, rawText) => {
     answer = r.text;
     if (await looksLikeOrder(ctx, answer)) return false; // otro pedido dictado
     await logTranscript(ctx, answer);
-    await ctx.reply(heardLine(answer));
+    await holdReply(ctx, heardLine(answer));
   } else if (await looksLikeOrder(ctx, answer)) return false;
   const name = oneLine(answer.replace(/[.!?¡¿]+$/g, "").replace(/^(?:(?:es\s+)?(?:para|el\s+cliente\s+es|cliente|la\s+empresa)\s*:?\s*)+/i, "")).slice(0, 80);
   const flow: SplitFlow = { ...flowOf(s), askCustomer: undefined };
@@ -488,7 +523,7 @@ async function freeEditInDraft(ctx: PortalContext, s: SplitFlow & PendingStep, r
   if (!message || (await looksLikeOrder(ctx, message))) return false;
   if (voiced) {
     await logTranscript(ctx, message);
-    await ctx.reply(heardLine(message));
+    await holdReply(ctx, heardLine(message));
   }
   // fuera de tema: la línea fija, sin modelo (corrida E); el borrador sigue esperando
   if (isOffTopic(message)) {
@@ -617,7 +652,7 @@ registerPendingHandler(VOICE_UB, async (ctx, step, rawText) => {
     }
     answer = r.text;
     await logTranscript(ctx, answer);
-    await ctx.reply(heardLine(answer));
+    await holdReply(ctx, heardLine(answer));
   }
   const f = foldName(answer);
   let ub: string | null = null;
@@ -826,7 +861,7 @@ registerPendingHandler(VOICE_SIZE, async (ctx, step, rawText) => {
     }
     answer = r.text;
     await logTranscript(ctx, answer);
-    await ctx.reply(heardLine(answer));
+    await holdReply(ctx, heardLine(answer));
   }
   const voiced = ctx.msg.type === "audio";
   const catalog = await catalogOf(ctx);
@@ -919,7 +954,7 @@ export interface VoiceInQuoteResult {
  */
 export async function voiceInQuote(ctx: PortalContext, transcript: string, quoteStep: string): Promise<VoiceInQuoteResult> {
   await logTranscript(ctx, transcript);
-  await ctx.reply(heardLine(transcript));
+  await holdReply(ctx, heardLine(transcript));
   const fixed = applyVocabulary(transcript, await learned(ctx));
   const c = normalizeVoiceCorrection(fixed);
   if (c.kind === "confirm" || SEND_WORDS.test(fold(transcript))) {

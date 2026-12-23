@@ -17,6 +17,8 @@ import { askAgain } from "../pause";
 import { companyProgressLine } from "../progress";
 import { registerCompanyAction, registerPausable, registerPendingHandler, registerPortalCommand, replyButtons, type PortalContext } from "../registry";
 import { clearPending, setPending, type PendingStep } from "../state";
+import { confirmDatos, registerDatoApply, type DatoField } from "../dato-critico";
+import { domainsOf, readCelular, suggestDomain, writtenContact } from "../../voice/datos";
 
 export const CONTACT_USAGE = "Escríbelo así: *contacto ZBUSS: Juan Pérez, jefe de flota, 987654321*";
 
@@ -28,7 +30,8 @@ export interface ParsedContact {
   email: string | null;
 }
 
-type ContactData = Omit<ParsedContact, "empresa">;
+/** `voz`: llegó dictado (corrida T: el celular y el correo se confirman con *Correcto* / *Corregir* antes de guardar). */
+type ContactData = Omit<ParsedContact, "empresa"> & { voz?: boolean; confirmado?: boolean };
 /** Contacto a medias (falta el nombre o la empresa). */
 type PartialContact = Omit<ContactData, "nombre"> & { nombre: string | null };
 
@@ -111,6 +114,8 @@ async function saveContact(ctx: PortalContext, company: Company, c: ContactData 
     await ctx.reply(`*${company.razonSocial}* no es tuya. Primero: *asignarme ${company.ruc}* (o pide al supervisor).`);
     return;
   }
+  // corrida T: dictado, el celular y el correo se repiten con *Correcto* / *Corregir* (nada dictado se guarda sin confirmar)
+  if ((c.voz || ctx.msg.type === "audio") && !c.confirmado && (c.telefono || c.email)) return confirmContact(ctx, company, c);
   // corrida P: mismo celular o mismo nombre en la empresa = la misma persona (se actualiza); si solo se parece, se pregunta
   const igual = buscarPersona(await ctx.store.listContacts(company.id), { nombre: c.nombre, telefono: c.telefono });
   if (igual?.tipo === "duda") return preguntarMismaPersona(ctx, company.id, { nombre: c.nombre, cargo: c.cargo, telefono: c.telefono, email: c.email }, igual.contact);
@@ -132,6 +137,34 @@ async function saveContact(ctx: PortalContext, company: Company, c: ContactData 
   if (progress.includes("Sigue: agendar la cita")) await replyButtons(ctx, body, [{ id: `cita ${company.ruc}`, title: "Agendar cita" }], { fallback: body });
   else await ctx.reply(body);
 }
+
+const CONTACT_DATOS = "contacto_datos";
+
+/** El celular y el correo dictados, con lo que se sabe de la empresa (dominio de sus otros contactos). */
+async function confirmContact(ctx: PortalContext, company: Company, c: ContactData & { note?: string }): Promise<void> {
+  const fields: DatoField[] = [];
+  if (c.telefono) {
+    const cel = readCelular(c.telefono);
+    fields.push({ kind: "celular", value: cel.digits || c.telefono, warn: cel.problem });
+  }
+  if (c.email) {
+    const known = domainsOf((await ctx.store.listContacts(company.id).catch(() => [])).map((x) => x.email));
+    const better = suggestDomain(c.email, known);
+    const why = known.length ? " (así escriben los demás contactos de la empresa)" : "";
+    fields.push({ kind: "correo", value: c.email, warn: better ? `¿No será *${better}*?${why} Si es así, toca *Corregir* y escribe *@${better.split("@")[1]}*.` : null });
+  }
+  const intro = `Contacto de *${company.razonSocial}*: ${c.nombre}${c.cargo ? ` (${c.cargo})` : ""}`;
+  await confirmDatos(ctx, fields, CONTACT_DATOS, { companyId: company.id, contact: { ...c, voz: true } }, intro, `contacto de ${shortName(company.razonSocial)}`);
+}
+
+registerDatoApply(CONTACT_DATOS, async (ctx, fields, payload) => {
+  const company = await ctx.store.getCompany(Number(payload.companyId));
+  if (!company) return void (await ctx.reply("Esa empresa ya no está en el padrón."));
+  const c = payload.contact as ContactData & { note?: string };
+  const telefono = fields.find((f) => f.kind === "celular")?.value ?? c.telefono;
+  const email = fields.find((f) => f.kind === "correo")?.value ?? c.email;
+  await saveContact(ctx, company, { ...c, telefono, email, confirmado: true });
+});
 
 /** Paso pendiente: la empresa está, falta el nombre del contacto. */
 export interface ContactoNombreStep extends PendingStep {
@@ -178,10 +211,14 @@ async function withCompany(ctx: PortalContext, query: string, c: PartialContact,
 registerCompanyAction("contacto", (ctx, company, args) => saveContact(ctx, company, args as unknown as ContactData));
 registerCompanyAction("contacto_sin_nombre", (ctx, company, args) => askName(ctx, company, args as unknown as PartialContact));
 
-registerPortalCommand("contacto", async (ctx, args) => {
+registerPortalCommand("contacto", async (ctx, rawArgs) => {
+  // corrida T: dictado, el correo deletreado ("arroba", "punto") y el celular en palabras se escriben antes de leerlo
+  const voz = ctx.msg.type === "audio";
+  const args = voz ? writtenContact(rawArgs) : rawArgs;
   const parsed = parseContactArgs(args);
   if (!("error" in parsed)) {
-    const { empresa, ...contact } = parsed;
+    const { empresa, ...parsedContact } = parsed;
+    const contact = voz ? { ...parsedContact, voz } : parsedContact;
     const company = await resolveCompany(ctx, empresa, "contacto", contact as unknown as Record<string, unknown>);
     if (company) await saveContact(ctx, company, contact);
     return;
@@ -206,7 +243,7 @@ registerPortalCommand("contacto", async (ctx, args) => {
       contactText = split.rest;
     }
   }
-  const c = parseContactLoose(contactText);
+  const c = voz ? { ...parseContactLoose(contactText), voz } : parseContactLoose(contactText);
   // sin empresa reconocible, solo se pregunta si hay un dato de contacto (teléfono, correo o cargo): "contacto andes Juan"
   // puede ser cualquier cosa y recibe el formato
   if ((!c.nombre && !c.telefono && !c.email && !c.cargo) || (!query && !c.telefono && !c.email && !c.cargo)) {

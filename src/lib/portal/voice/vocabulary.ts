@@ -5,7 +5,7 @@
  * Límite de Deepgram (docs de Keyterm Prompting, Nova-3): 500 tokens en total entre todos los keyterms; recomiendan
  * concentrarse en los 20–50 más importantes. Aquí: como mucho MAX_KEYTERMS (100) términos y un presupuesto estimado de
  * KEYTERM_TOKEN_BUDGET (430) tokens, con prioridad: fijos > aprendidos > [catálogo: 15 diseños, 10 marcas y 10 medidas
- * principales] > clientes > marcas > medidas > [resto del catálogo]. El tramo del catálogo (corrida D, punto 8: cotizar por
+ * principales] > clientes > [corrida T: personas y lugares de esas empresas] > marcas > medidas > [resto del catálogo]. El tramo del catálogo (corrida D, punto 8: cotizar por
  * voz) va antes que los clientes para que un vendedor con muchas empresas no lo deje fuera; sin catálogo, como antes.
  */
 import { KNOWN_BRANDS } from "../../tyre/brands";
@@ -49,6 +49,10 @@ export const DEFAULT_REPLACEMENTS: { term: string; meaning: string }[] = [
 export interface KeytermSources {
   /** Razones sociales de las empresas asignadas / con oportunidad del vendedor. */
   companies?: string[];
+  /** Corrida T: nombres de los contactos de esas empresas (los más recientes primero). */
+  people?: string[];
+  /** Corrida T: lugares de esas empresas (nombre corto y distrito: "Base Lurín", "Ate"). */
+  places?: string[];
   /** Vocabulario aprendido (store.listVocabulary()). */
   learned?: Pick<VocabularyEntry, "term" | "meaning">[];
   /** Por defecto KNOWN_BRANDS. */
@@ -60,6 +64,10 @@ export interface KeytermSources {
   maxTerms?: number;
   tokenBudget?: number;
 }
+
+/** Corrida T: cuántas personas y lugares de las empresas del vendedor entran como candidatos (el presupuesto manda). */
+export const MAX_PEOPLE = 30;
+export const MAX_PLACES = 15;
 
 /** Lo principal del catálogo que va antes que los clientes (ver la cabecera). */
 export const CATALOG_TOP = { designs: 15, brands: 10, sizes: 10 };
@@ -90,6 +98,8 @@ export function buildKeyterms(src: KeytermSources = {}): string[] {
     ...(cat?.brands ?? []).slice(0, CATALOG_TOP.brands),
     ...(cat?.sizes ?? []).slice(0, CATALOG_TOP.sizes),
     ...(src.companies ?? []).map((c) => displayName(c)),
+    ...(src.people ?? []).slice(0, MAX_PEOPLE),
+    ...(src.places ?? []).slice(0, MAX_PLACES),
     ...(src.brands ?? KNOWN_BRANDS),
     ...(src.sizes ?? COMMON_SIZES),
     ...models.slice(CATALOG_TOP.designs),

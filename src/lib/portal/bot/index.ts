@@ -41,6 +41,7 @@ import { quoterBlocksResume } from "./commands/oc";
 import { handleLocation } from "./commands/centro";
 import { askAgain, expirePaused, findPaused, parseResume, pauseStep, resumePaused, sendPauseReminders } from "./pause";
 import { pausaVenceAlMensaje } from "./pausa-vence";
+import { flushLead, holdReply, withLead } from "./lead";
 import { getPausable, getPendingDrop, getPendingHandler, getPortalCommand, handleReport, registerPausable, registerPendingDrop, registerPendingHandler, replyButtons, type DropContext, type DropReason, type PortalContext } from "./registry";
 import { OFF_TOPIC_REPLY } from "../../guard/off-topic";
 import { isCancel, isQuoterCommand, mediaAccepted, parsePortalCommand, routeIntent, textSignals, type Intent, type RouteRule } from "./router";
@@ -470,7 +471,8 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
     mentions = m;
   }
 
-  const ctx: PortalContext = {
+  // corrida T (3b): lo que se dice antes de la respuesta va en el mismo envío (bot/lead.ts)
+  const ctx: PortalContext = withLead({
     store,
     user: active,
     from,
@@ -491,8 +493,8 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
       if (!input.sendTextTo) throw new Error("este canal no puede escribir a otros números");
       await input.sendTextTo(phone, body);
     },
-    requote: async (t: string, opts: { voice?: string } = {}) => {
-      const again: InboundMessage = { ...msg, id: `${msg.id}#cotizacion`, type: "text", text: t, media: undefined, forwarded: false, ...(opts.voice ? { voiceTranscript: opts.voice } : {}) };
+    requote: async (t: string, opts: { voice?: string; lead?: string } = {}) => {
+      const again: InboundMessage = { ...msg, id: `${msg.id}#cotizacion`, type: "text", text: t, media: undefined, forwarded: false, ...(opts.voice ? { voiceTranscript: opts.voice } : {}), ...(opts.lead ? { replyLead: opts.lead } : {}) };
       PASS.add(again);
       if (input.requote) await input.requote(again);
       else await input.reply("Escríbeme de nuevo el pedido para cotizarlo.");
@@ -503,10 +505,11 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
     downloadMedia: input.downloadMedia,
     logMessage: input.logMessage,
     ...(input.voiceCatalog ? { voiceCatalog: input.voiceCatalog } : {}),
-  };
+  });
 
   /** Registra la regla en `messages` (route_rule), recuerda lo que pasó a pausa y devuelve si el portal atendió. */
   const finish = async (handled: boolean, rule: RouteRule, what: string): Promise<boolean> => {
+    await flushLead(ctx);
     if (input.logMessage) {
       const body = `${rule} → ${what}${pausedNow.length ? ` · a pausa: ${pausedNow.join(", ")}` : ""}`;
       await input.logMessage({ phone: from, direction: "in", kind: "route", body, routeRule: rule }).catch((err: Error) => log(`portal: no pude registrar la regla: ${err.message}`));
@@ -743,7 +746,7 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
       if (dictated && dictatedHandler) {
         // lo mismo que transcribeVoice (report.ts) cuando el comando dictado llegaba por el reporte
         await logTranscript(ctx, heard.text);
-        await ctx.reply(`🎙️ Entendí: «${clip(heard.text, 400)}»`);
+        await holdReply(ctx, `🎙️ Entendí: «${clip(heard.text, 400)}»`);
         if (pending && dictated.name !== "donde") await leave(pending, "command");
         await dictatedHandler(ctx, dictated.args);
         return finish(true, "comando", `comando dictado: ${dictated.name}`);
@@ -778,13 +781,13 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
         return finish(true, vd.intent === "quote" ? vd.rule : "voz", "cotización por voz");
       }
       if (vd.intent === "route_choice" && live && getPausable(live.kind)) {
-        await ctx.reply(heardLine(heard.text));
+        await holdReply(ctx, heardLine(heard.text));
         return askRoute(live, vd.rule, false, spoken, heard.text);
       }
       if (vd.intent === "ambiguous" && !live) {
         // ambiguo sin nada pendiente: igual que escrito, "¿cotización o reporte?" con botones (sobre lo que se escuchó)
         await logTranscript(ctx, heard.text);
-        await ctx.reply(heardLine(heard.text));
+        await holdReply(ctx, heardLine(heard.text));
         return askIntent(heard.text, vd.rule, true);
       }
     }

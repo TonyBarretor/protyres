@@ -50,6 +50,7 @@ import { DEEPGRAM_MODEL, deepgramKeyFromEnv, transcribe, TranscriptionError, Voi
 import { audioDurationSec } from "../voice/duration";
 import { audioBudget, limitsConfig, recordAudio, voiceDisabled } from "../../guard/usage";
 import { buildKeyterms, parseLearnCommand } from "../voice/vocabulary";
+import { holdReply } from "./lead";
 import { findCompanies, mentionedCompanies, replyNotFound, SEARCH_AGAIN_RE, shortName } from "./companies";
 import { askAgain } from "./pause";
 import { companyProgressLine } from "./progress";
@@ -264,7 +265,9 @@ async function fetchVoiceOnce(ctx: PortalContext, audio: { id: string; mimeType:
         })
       : Promise.resolve(undefined),
   ]);
-  const keyterms = buildKeyterms({ companies: companies.map((c) => c.razonSocial), learned, catalog });
+  // corrida T: también las personas y los lugares de esas empresas (Deepgram oye mejor un nombre que ya conoce)
+  const { people, places } = await peopleAndPlaces(ctx, companies.map((c) => c.id));
+  const keyterms = buildKeyterms({ companies: companies.map((c) => c.razonSocial), people, places, learned, catalog });
   let text: string;
   try {
     const r = await transcribe(media.data, media.mimeType || audio.mimeType, { apiKey, keyterms, fetchImpl: deps.deepgramFetch });
@@ -277,6 +280,14 @@ async function fetchVoiceOnce(ctx: PortalContext, audio: { id: string; mimeType:
   }
   if (!text) return { ok: false, reply: VOICE_EMPTY };
   return { ok: true, text };
+}
+
+/** Corrida T: nombres de contactos (los más recientes primero) y lugares de las empresas del vendedor, para los keyterms. */
+async function peopleAndPlaces(ctx: PortalContext, companyIds: number[]): Promise<{ people: string[]; places: string[] }> {
+  if (!companyIds.length) return { people: [], places: [] };
+  const [contacts, lugares] = await Promise.all([ctx.store.listContactsFor(companyIds).catch(() => []), ctx.store.listPlacesFor(companyIds).catch(() => [])]);
+  const people = [...contacts].sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt)).map((c) => c.nombre.trim());
+  const places = lugares.flatMap((p) => [p.nombre, p.distrito]).filter((x): x is string => !!x?.trim());  return { people, places };
 }
 
 /** Guarda la transcripción en `messages` (kind "transcript"). */
@@ -292,7 +303,8 @@ export async function transcribeVoice(ctx: PortalContext, audio: { id: string; m
     return null;
   }
   await logTranscript(ctx, r.text);
-  await ctx.reply(`🎙️ Entendí: «${clip(r.text, 400)}»`);
+  // corrida T (3b): encabeza la respuesta (mismo envío) en vez de ir sola
+  await holdReply(ctx, `🎙️ Entendí: «${clip(r.text, 400)}»`);
   return r.text;
 }
 
@@ -542,7 +554,7 @@ async function saveFull(ctx: PortalContext, draft: ReportDraft, company: Company
   // con la pregunta de la persona primero, el siguiente paso propuesto va como línea (se agenda diciéndolo)
   if (dudaPersona && cierre?.ofrecer && cierre.result?.ok && cierre.result.propuesta.kind === "paso") lines.push(`• Siguiente sugerido: ${cierre.result.propuesta.texto} (dímelo para agendarlo: _llamar a ${shortName(company.razonSocial)} mañana_)`);
   const tipoTxt = plan?.canal === "whatsapp" ? "WhatsApp" : plan?.canal === "correo" ? "correo" : tipo;
-  await ctx.reply(`✔ Guardado: ${tipoTxt} — *${displayName(company.razonSocial)}* (${formatLimaDateTime(activity.occurredAt)}).${lines.length ? `\n${lines.join("\n")}` : ""}${progress ? `\n${progress}` : ""}`);
+  await holdReply(ctx, `✔ Guardado: ${tipoTxt} — *${displayName(company.razonSocial)}* (${formatLimaDateTime(activity.occurredAt)}).${lines.length ? `\n${lines.join("\n")}` : ""}${progress ? `\n${progress}` : ""}`);
   if (dudaPersona) await preguntarMismaPersona(ctx, company.id, dudaPersona.input, dudaPersona.candidato, draft.canal === "voz");
   // corrida M: qué sigue (con botones) o el motivo de "sin interés"; la duda de la persona va primero (es una sola pregunta a la vez)
   else if (cierre?.pedirMotivo) await pedirMotivoPerdida(ctx, company, cierre.pedirMotivo.opportunityId);
@@ -640,7 +652,7 @@ async function saveActivityOnly(ctx: PortalContext, draft: ReportDraft, company:
   const tipo = draft.tipo === "visita" ? "visita" : draft.tipo === "llamada" ? "llamada" : "nota";
   const extra = rec.newContact ? `\n_El contacto ${rec.newContact.nombre} queda en el texto del reporte; agregarlo es del dueño._` : "";
   const why = lead ? `${lead} Guardé solo la actividad, sin oportunidad ni contacto.` : `${await ownerPhrase(store, company)}: guardé la actividad sin mover su oportunidad.`;
-  await ctx.reply(`✔ Guardado: ${tipo} — *${displayName(company.razonSocial)}* (${formatLimaDateTime(activity.occurredAt)}).\n${why}${extra}`);
+  await holdReply(ctx, `✔ Guardado: ${tipo} — *${displayName(company.razonSocial)}* (${formatLimaDateTime(activity.occurredAt)}).\n${why}${extra}`);
 }
 
 /** Respuesta al borrador: sí / no / respuesta a la pregunta / corrección (también por voz). */
