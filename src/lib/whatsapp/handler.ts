@@ -476,7 +476,13 @@ export class BotHandler {
     const phone = msg.from.replace(/\D/g, "");
     const run = async () => {
       const after: Array<() => Promise<void>> = [];
-      await this.handleMessage(msg, after);
+      // corrida T (3b): lo que el portal dejó para encabezar la primera respuesta (si no hubo respuesta, va solo)
+      if (msg.replyLead) this.leads.set(msg.from, msg.replyLead);
+      try {
+        await this.handleMessage(msg, after);
+      } finally {
+        if (msg.replyLead) await this.flushLead(msg.from);
+      }
       for (const fn of after) await fn();
     };
     // mensaje interno del mismo usuario (el portal re-cotiza con requote): ya pasó la puerta, mismo contexto de consumo
@@ -496,6 +502,17 @@ export class BotHandler {
   }
 
   private readonly burst = new BurstLimiter(() => limitsConfig().burstPerMinute);
+
+  /** Corrida T (3b): encabezado pendiente por número (InboundMessage.replyLead); lo consume el primer texto. */
+  private readonly leads = new Map<string, string>();
+
+  /** El encabezado pendiente, solo (antes de un documento o del mensaje para reenviar al cliente, que no lo llevan). */
+  private async flushLead(to: string): Promise<void> {
+    const lead = this.leads.get(to);
+    if (!lead) return;
+    this.leads.delete(to);
+    await this.client.sendText(to, lead);
+  }
 
   /**
    * Puerta (corrida E), antes del portal y de registrar el cuerpo: un número que no es del equipo (vendedor de
@@ -544,7 +561,7 @@ export class BotHandler {
       // reciba "no leo audios" (ni con el cotizador a mitad de un flujo: corrida F); con el cotizador a mitad de un flujo
       // solo entran comandos explícitos del portal y notas de voz.
       const quoteStep = pendingProfile(state) ? "profile" : state.step;
-      if (await routePortal({ from, text, msg, quoteStep, voiceQuote: state.step === "choose" && !!state.voice, voiceCatalog: () => voiceCatalogFromStore(this.store, Date.now(), this.settings.customers), reply: (body) => this.reply(from, body), replyInteractive: (m) => this.client.sendInteractive(from, m), sendDocument: (file, name, caption, mime) => this.client.sendDocument(from, file, name, caption, mime), sendTextTo: (to, body) => this.client.sendText(to, body), downloadMedia: (id) => this.client.downloadMedia(id), logMessage: (e) => this.store.logMessage(e), requote: (m) => this.handle(m), defer: (fn) => after.push(fn), store: this.deps.portalStore, timeoutMs: this.deps.portalTimeoutMs, log: (m) => this.log(m) })) return;
+      if (await routePortal({ from, text, msg, quoteStep, voiceQuote: state.step === "choose" && !!state.voice, voiceCatalog: () => voiceCatalogFromStore(this.store, Date.now(), this.settings.customers), reply: (body) => this.reply(from, body), replyInteractive: async (m) => (await this.flushLead(from), this.client.sendInteractive(from, m)), sendDocument: (file, name, caption, mime) => this.client.sendDocument(from, file, name, caption, mime), sendTextTo: (to, body) => this.client.sendText(to, body), downloadMedia: (id) => this.client.downloadMedia(id), logMessage: (e) => this.store.logMessage(e), requote: (m) => this.handle(m), defer: (fn) => after.push(fn), store: this.deps.portalStore, timeoutMs: this.deps.portalTimeoutMs, log: (m) => this.log(m) })) return;
       if (["ayuda", "help", "?", "hola", "menu", "inicio"].includes(cmd)) return this.reply(from, HELP);
       if (["cancelar", "cancel", "salir", "reset"].includes(cmd)) {
         await this.store.setConversation(from, null);
@@ -664,7 +681,9 @@ export class BotHandler {
   }
 
   private async reply(to: string, body: string): Promise<void> {
-    await this.client.sendText(to, body);
+    const lead = this.leads.get(to);
+    if (lead) this.leads.delete(to);
+    await this.client.sendText(to, lead ? `${lead}\n\n${body}` : body);
   }
 
   // ---------- price list ingestion ----------
@@ -807,6 +826,7 @@ export class BotHandler {
     });
     if (m) {
       try {
+        await this.flushLead(from);
         return await this.client.sendInteractive(from, m);
       } catch (err) {
         this.log(`stock: sin botones (${(err as Error).message}), va en texto`);
@@ -1686,7 +1706,7 @@ export class BotHandler {
   private async presentQuote(from: string, quote: Quote, opts: { lead?: string; summary?: boolean } = {}): Promise<void> {
     await this.presentQuoteMessages(from, quote, opts);
     // portal: enlace a la oportunidad, después de todos los mensajes del cotizador; nunca lanza (fuera del portal no hace nada)
-    await linkQuoteToPortal({ from, quote, reply: (body) => this.reply(from, body), replyInteractive: (m) => this.client.sendInteractive(from, m), store: this.deps.portalStore, timeoutMs: this.deps.portalTimeoutMs, log: (m) => this.log(m) });
+    await linkQuoteToPortal({ from, quote, reply: (body) => this.reply(from, body), replyInteractive: async (m) => (await this.flushLead(from), this.client.sendInteractive(from, m)), store: this.deps.portalStore, timeoutMs: this.deps.portalTimeoutMs, log: (m) => this.log(m) });
   }
 
   private async presentQuoteMessages(from: string, quote: Quote, opts: { lead?: string; summary?: boolean } = {}): Promise<void> {
@@ -1705,6 +1725,7 @@ export class BotHandler {
       : "";
     const recap = [this.quoteRecap(quote), photoHint].filter(Boolean).join("\n");
     // the description for the customer and the documents, forwardable as they are (no caption); what the salesman needs comes last
+    await this.flushLead(from);
     await this.reply(from, buildClientMessage(quote, this.settings));
     await this.client.sendDocument(from, pdf, pdfFileName(quote, this.settings), "", PDF_MIME);
     if (xlsx && profile) await this.client.sendDocument(from, xlsx.buffer, xlsx.fileName, "", XLSX_MIME);

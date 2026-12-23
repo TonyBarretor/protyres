@@ -42,7 +42,7 @@ export interface PortalContext {
    * Pasa `text` al cotizador como si el usuario lo hubiera escrito (respuesta "cotización" a la pregunta ambigua). Con
    * `voice` (la transcripción literal) es una cotización por voz: el cotizador no arma el PDF sin un *ok* escrito.
    */
-  requote(text: string, opts?: { voice?: string }): Promise<void>;
+  requote(text: string, opts?: { voice?: string; lead?: string }): Promise<void>;
   /** Marcas, diseños y medidas de las listas de precios (keyterms y validación de la medida dictada). Opcional. */
   voiceCatalog?(): Promise<VoiceCatalog>;
   env: Record<string, string | undefined>;

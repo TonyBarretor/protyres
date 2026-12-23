@@ -26,6 +26,11 @@ export interface InboundMessage {
    */
   voiceTranscript?: string;
   /**
+   * Solo interno (corrida T, 3b: menos mensajes): lo que el portal ya iba a decir antes de re-cotizar ("🎙 Escuché: …", "🔤
+   * Corregí…"). Va arriba de la primera respuesta del cotizador a este mensaje, en el mismo envío. Sin esto, nada cambia.
+   */
+  replyLead?: string;
+  /**
    * Ubicación compartida (type "location"; corrida P): coordenadas y, si WhatsApp los manda, el nombre y la dirección del
    * lugar elegido. Solo la usa el portal (un lugar de la empresa); el cotizador no la mira.
    */

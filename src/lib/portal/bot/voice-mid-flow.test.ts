@@ -118,7 +118,8 @@ describe("nota de voz con una cotización abierta (causa del 'no leo audios' en 
   it("un 'ok' dictado no envía la cotización: pide escribirlo", async () => {
     await quoteInReview();
     const out = await say(voice("Ok, envíala."));
-    expect(bodies(out)).toEqual(["🎙 Escuché: Ok, envíala.", VOICE_CONFIRM_TYPED]);
+    // corrida T (3b): lo oído encabeza la respuesta en el mismo envío
+    expect(bodies(out)).toEqual([`🎙 Escuché: Ok, envíala.\n\n${VOICE_CONFIRM_TYPED}`]);
     expect(await step()).toBe("review_quote");
   });
 
@@ -126,9 +127,10 @@ describe("nota de voz con una cotización abierta (causa del 'no leo audios' en 
     await quoteInReview();
     const out = await say(voice("Visité Transportes Beta, me atendió el jefe de flota, quedamos en llamar el lunes"));
     const b = bodies(out);
+    // corrida T (3b): lo oído encabeza la respuesta en el mismo envío
     expect(b[0]).toMatch(/^🎙 Escuché: Visité/);
-    expect(b[1]).toBe(VOICE_PAUSED_IN_QUOTE);
-    expect(b[2]).toMatch(/^⏸ Dejaste pendiente: tu mensaje «Visité/);
+    expect(b[0].split("\n\n").at(-1)).toBe(VOICE_PAUSED_IN_QUOTE);
+    expect(b[1]).toMatch(/^⏸ Dejaste pendiente: tu mensaje «Visité/);
     const buttons = client.interactives().at(-1);
     expect(buttons?.type === "button" ? buttons.buttons.map((x) => x.title) : []).toEqual(["Continuar", "Descartar"]);
     expect(await getPending(portal, FRANK, new Date())).toBeNull();
@@ -143,8 +145,10 @@ describe("nota de voz con una cotización abierta (causa del 'no leo audios' en 
     const viaVoice = await say(voice("Fenixway"));
     await prices.setConversation(STRANGER, { phone: STRANGER, step: "need_provider", updatedAt: new Date().toISOString() } as never);
     const typed = await say(text("Fenixway", STRANGER));
-    expect(bodies(viaVoice)[0]).toBe("🎙 Escuché: Fenixway");
-    expect(bodies(viaVoice).slice(1)).toEqual(bodies(typed));
+    // corrida T (3b): lo oído encabeza la respuesta en el mismo envío
+    const [heard, ...rest] = bodies(viaVoice)[0].split("\n\n");
+    expect(heard).toBe("🎙 Escuché: Fenixway");
+    expect([rest.join("\n\n"), ...bodies(viaVoice).slice(1)]).toEqual(bodies(typed));
   });
 
   it("voz apagada (VOICE_DISABLED) -> lo dice, sin Deepgram", async () => {

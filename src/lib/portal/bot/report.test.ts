@@ -131,9 +131,10 @@ describe("reporte por voz con confirmación", () => {
 
     // "visité … usan 295/80R22.5 … cotización": ambiguo, por voz igual que escrito -> pregunta con botones
     await bot.handle(audio("aud-1", "2026-11-10T23:00:00Z"));
-    const [heard, question] = texts();
-    expect(heard).toBe(`🎙 Escuché: ${said}`);
-    expect(question).toContain("¿Es una *cotización* o un *reporte*");
+    // corrida T (3b): lo oído encabeza la respuesta en el mismo envío
+    const [heard] = texts();
+    expect(heard.split("\n\n")[0]).toBe(`🎙 Escuché: ${said}`);
+    expect(heard).toContain("¿Es una *cotización* o un *reporte*");
     const asked = client.sent.at(-1)!;
     expect(asked.kind).toBe("interactive");
     expect(JSON.stringify(asked)).toContain("Cotización");

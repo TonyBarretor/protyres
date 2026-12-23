@@ -34,6 +34,11 @@ export function companyKey(name: string): string {
     .trim();
 }
 
+/** "transportes zeta bus" -> "zeta bus": la palabra genérica del inicio de una razón social (ya en companyKey). */
+function withoutGenericLead(key: string): string {
+  return key.replace(/^(?:empresa\s+(?:de\s+)?)?(?:transportes?|trans|grupo|corporacion|inversiones|servicios|negociaciones|comercial|distribuidora)\s+(?:(?:y|e|de|del)\s+)?/, "");
+}
+
 /** "ZBUSS S.A.C." -> "ZBUSS" (para mostrar en listas). */
 export function shortName(name: string): string {
   return name.trim().replace(LEGAL_SUFFIX, "").trim() || name.trim();
@@ -176,10 +181,21 @@ export async function splitCompany(store: PortalStore, text: string, opts: { str
     const rest = leftover(words.slice(n).join(" "));
     // strict (el resto puede ser un nombre de persona: `contacto`): un prefijo parcial vale solo si alguna razón social
     // empieza así ("zbuss" sí; "carlos" no por TRANSPORTES SAN CARLOS)
-    if (rest && opts.strict && !rows.some((c) => companyKey(c.razonSocial).startsWith(companyKey(prefix)))) continue;
+    // (corrida T: con dos palabras o más, también sin la palabra genérica del inicio, que al hablar se omite: "zeta bus" por
+    // TRANSPORTES ZETA BUS; una sola, "andes", sigue siendo poco para separar empresa y persona)
+    const keys = (c: { razonSocial: string }) => (n > 1 ? [companyKey(c.razonSocial), withoutGenericLead(companyKey(c.razonSocial))] : [companyKey(c.razonSocial)]);
+    if (rest && opts.strict && !rows.some((c) => keys(c).some((k) => k.startsWith(companyKey(prefix))))) continue;
     if (n === words.length || !rest || total <= LIST_ROWS_MAX) return { query: prefix, rest };
   }
   return null;
+}
+
+/** Corrida T: quién propone lo parecido cuando lo buscado no está (bot/dato-critico.ts; la voz no entra aquí). */
+type NearMissFinder = (ctx: PortalContext, q: string, voice: boolean) => Promise<Company[]>;
+let nearMissFinder: NearMissFinder | null = null;
+
+export function setNearMissFinder(fn: NearMissFinder | null): void {
+  nearMissFinder = fn;
 }
 
 export interface ResolveOptions {
@@ -261,6 +277,18 @@ export async function resolveCompany(ctx: PortalContext, query: string, action: 
     }
   }
   if (rows.length === 0) {
+    // corrida T: un RUC con un dígito mal o un nombre mal oído: las que existen y se parecen, para elegir (nunca a ciegas).
+    // Con *Crear empresa nueva* a la vista, solo el RUC (un nombre que no está puede ser de verdad una empresa nueva).
+    const near = !nearMissFinder || (opts.offerCreate && !/^\d/.test(q)) ? [] : await nearMissFinder(ctx, q, ctx.msg.type === "audio");
+    if (near.length) {
+      const options = near.map((c) => ({ id: c.id, label: `${c.razonSocial} · RUC ${c.ruc} · ${fmtInt(c.unidades)} unid.` }));
+      const step: Omit<ChooseCompanyStep, "createdAt"> = { kind: "choose_company", action, options, args };
+      await setPending(ctx.store, ctx.from, step, ctx.now);
+      const body = `${note}No encontré «${q}» tal cual. ¿Es alguna de estas? Responde con el número:\n${options.map((o, i) => `*${i + 1}.* ${o.label}`).join("\n")}\n_Si no es ninguna, escribe el nombre o el RUC de nuevo._`;
+      const listRows = near.map((c, i) => ({ id: String(i + 1), title: shortName(c.razonSocial).slice(0, 24), description: `RUC ${c.ruc} · ${fmtInt(c.unidades)} unid.` }));
+      await replyList(ctx, body, "Elegir empresa", listRows, { fallback: body });
+      return null;
+    }
     if (opts.offerCreate) {
       const step: Omit<CompanyNotFoundStep, "createdAt"> = { kind: "company_not_found", action, args, query: q };
       await setPending(ctx.store, ctx.from, step, ctx.now);

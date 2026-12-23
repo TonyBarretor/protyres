@@ -434,8 +434,9 @@ describe("oc: respuesta por voz", () => {
       await say("4 x Fenixway Valor 87 295/80R22.5");
       const out = await say({ id: `wamid.oc${++seq}`, from: FRANK, timestamp: "1", type: "audio", forwarded: false, media: { id: "aud-oc", mimeType: "audio/ogg" } });
       const texts = out.filter((m) => m.kind === "text" || m.kind === "interactive").map((m) => m.body ?? "");
+      // corrida T (3b): lo oído encabeza la respuesta en el mismo envío
       expect(texts[0]).toContain("🎙️ Entendí: «la entrega es 48 horas después de la OC»");
-      expect(texts[1]).toContain("✏️ Cambié: fecha de entrega → 48 horas después de la OC.");
+      expect(texts[0]).toContain("✏️ Cambié: fecha de entrega → 48 horas después de la OC.");
       const step = (await getPending(portal, FRANK, new Date())) as OcStep;
       expect(step.answers.fechaEntrega).toBe("48 horas después de la OC");
     } finally {

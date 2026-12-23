@@ -140,12 +140,14 @@ describe("cotización por voz: mismo flujo que el texto", () => {
   it("🎙 Escuché (literal, una línea) y luego el mismo Entendí y las mismas opciones que el texto escrito; sin PDF hasta el ok", async () => {
     const typed = await say(text(ESCRITO, STRANGER));
     const out = await say(voice(DICTADO));
+    // corrida T (3b): lo oído encabeza la respuesta en el mismo envío (el cotizador lo pone arriba de su primera respuesta)
     const b = bodies(out);
-    expect(b[0]).toBe(`🎙 Escuché: ${DICTADO}`);
-    expect(b[0]).not.toContain("\n");
-    expect(b.slice(1)).toEqual(bodies(typed));
-    expect(b[1]).toContain("Entendí:");
-    expect(b[1]).toContain("295/80R22.5");
+    const [heard, ...rest] = b[0].split("\n\n");
+    expect(heard).toBe(`🎙 Escuché: ${DICTADO}`);
+    expect(heard).not.toContain("\n");
+    expect([rest.join("\n\n"), ...b.slice(1)]).toEqual(bodies(typed));
+    expect(b[0]).toContain("Entendí:");
+    expect(b[0]).toContain("295/80R22.5");
     expect(docs(out)).toHaveLength(0);
     expect(await step()).toBe("choose");
     expect(urls).toHaveLength(1);
@@ -182,12 +184,13 @@ describe("cotización por voz: mismo flujo que el texto", () => {
   it("transcripción con ruido -> mismo pedido", async () => {
     const out = await say(voice("Eh, cotízame este... ocho llantas eh Flama setenta y siete en doscientos noventa y cinco, ochenta erre veintidós punto cinco, a doscientos cincuenta y cuatro dólares para transportes beta. Mmm, a cuarenta y cinco días, gracias."));
     const b = bodies(out);
+    // corrida T (3b): lo oído encabeza la respuesta en el mismo envío
     expect(b[0]).toMatch(/^🎙 Escuché: Eh, cotízame/);
-    expect(b[1]).toContain("Entendí:");
-    expect(b[1]).toContain("295/80R22.5");
-    expect(b[1]).toContain("x8");
-    expect(b[1]).toContain("254");
-    expect(b[1]).toContain("45 días");
+    expect(b[0]).toContain("Entendí:");
+    expect(b[0]).toContain("295/80R22.5");
+    expect(b[0]).toContain("x8");
+    expect(b[0]).toContain("254");
+    expect(b[0]).toContain("45 días");
     expect(docs(out)).toHaveLength(0);
   });
 
@@ -203,7 +206,8 @@ describe("correcciones por voz", () => {
   it("'no, eran doce', 'cámbialo a Valor 99', 'precio 259' -> el resumen cambia, sin PDF; el ok escrito arma lo corregido", async () => {
     await say(voice(DICTADO));
     const qty = await say(voice("No, eran doce."));
-    expect(bodies(qty)[0]).toBe("🎙 Escuché: No, eran doce.");
+    // corrida T (3b): lo oído encabeza la respuesta en el mismo envío
+    expect(bodies(qty)[0].split("\n\n")[0]).toBe("🎙 Escuché: No, eran doce.");
     expect(bodies(qty).join("\n")).toMatch(/x12/);
     const model = await say(voice("Cámbialo a Valor 99."));
     expect(bodies(model).join("\n")).toMatch(/Valor 99[^\n]*x12/i);
@@ -282,7 +286,9 @@ describe("precedencia del punto 7 sobre la transcripción", () => {
   it("P4 por voz: con un reporte en confirmación, una medida sola dictada pregunta con los dos botones; *Cotización nueva* la cotiza por voz", async () => {
     await say("Visité Transportes Gamma, me atendió el jefe de flota, quedamos en llamar el lunes");
     const out = await say(voice("doscientos noventa y cinco ochenta veintidós y medio"));
-    expect(bodies(out)[0]).toBe("🎙 Escuché: doscientos noventa y cinco ochenta veintidós y medio");
+    // corrida T (3b): lo oído encabeza la respuesta en el mismo envío
+    expect(bodies(out)[0].split("\n\n")[0]).toBe("🎙 Escuché: doscientos noventa y cinco ochenta veintidós y medio");
+    expect(bodies(out)).toHaveLength(1);
     const asked = client.interactives().at(-1);
     expect(asked?.type === "button" ? asked.buttons.map((x) => x.title) : null).toEqual(["Cotización nueva", "Es mi respuesta"]);
     expect(await step()).toBe("idle");
@@ -303,7 +309,9 @@ describe("precedencia del punto 7 sobre la transcripción", () => {
     await say("cancelar");
 
     const out = await say(voice(said));
-    expect(bodies(out)[0]).toBe(`🎙 Escuché: ${said}`);
+    // corrida T (3b): lo oído encabeza la respuesta en el mismo envío
+    expect(bodies(out)[0].split("\n\n")[0]).toBe(`🎙 Escuché: ${said}`);
+    expect(bodies(out)).toHaveLength(1);
     expect(bodies(out).at(-1)).toContain("¿Es una *cotización* o un *reporte*");
     expect(titlesOf(client.interactives().at(-1)!)).toEqual(["Cotización", "Reporte"]);
     expect((await getPending(portal, FRANK, new Date()))?.kind).toBe("intent_choice");
