@@ -33,6 +33,8 @@ export const SIN_PASO_BUTTONS: ReplyButton[] = [
   { id: "ayuda portal", title: "Ayuda" },
 ];
 
+export const ESPERA_LINEA = "👍 Aquí estoy. Cuando quieras: *agenda*, *en qué estábamos* o *ayuda portal*.";
+
 export const SIN_PASO_AYUDA =
   "Puedo ayudarte a *cotizar* (_Fenixway 295/80R22.5 x4 para ZBUSS_), *reportar* una visita o llamada (_visité ZBUSS, hablé con Carlos_), *agendar* (_llamar a ZBUSS mañana a las 10_) o ver *en qué estábamos*.";
 
@@ -50,7 +52,9 @@ export function parseAccionNoEntendi(text: string): "repetir" | "pausa" | null {
  */
 export function esNoRespuesta(text: string): boolean {
   const t = fold(text ?? "")
-    .replace(/^(?:(?:la\s+verdad|uy|uhm*|eh+|mmm*|bueno|pues|ahorita|oye)[\s,]*)+/, "")
+    .replace(/^(?:(?:la\s+verdad|uy|uhm*|hm+|eh+|mmm*|bueno|pues|ahorita|oye)[\s,]*)+/, "")
+    // corrida T: "déjame ver un ratito", "espera un momento": la cola de tiempo no cambia que sea una espera
+    .replace(/\s+(?:un\s+)?(?:rato|ratito|momento|momentito|toque|segundo)$/, "")
     .trim();
   if (!t) return /\S/.test(text ?? "");
   return /^(?:no\s+(?:se|lo\s+se|sabria|recuerdo|me\s+acuerdo|tengo\s+idea|estoy\s+seguro)(?:\s+(?:cual|cuando|quien|que|como|donde|bien|todavia|aun))?|ni\s+idea(?:\s+(?:de\s+)?(?:eso|cual|del?\s+\S+))?|quien\s+sabe|luego\s+te\s+(?:digo|aviso|confirmo)|despues\s+te\s+(?:digo|aviso|confirmo)|despues|luego|mas\s+tarde|espera(?:\s+un\s+(?:rato|momento|ratito|toque))?|un\s+(?:rato|momento|ratito|toque)|dejame\s+(?:ver|revisar|averiguar|confirmar)|tengo\s+que\s+(?:ver|revisar|averiguar|preguntar)|todavia\s+no(?:\s+se)?|aun\s+no(?:\s+se)?|ya\s+te\s+digo|cuando\s+(?:pueda|tenga\s+tiempo)(?:\s+\S+)?)$/.test(t);
@@ -108,6 +112,11 @@ export async function noEntendi(ctx: PortalContext, step: PendingStep | null, te
     }
   }
   const ultima = await ultimaEmpresa(ctx.store, conv ?? (await ctx.store.getPortalConversation(ctx.from).catch(() => null)), ctx.now).catch(() => ({ company: null, duda: [] }));
+  // sin paso, una espera ("déjame ver un ratito", "no sé"): una línea, sin intérprete (ni modelo) ni sugerencias
+  if (!step && esNoRespuesta(text)) {
+    await ctx.reply(ESPERA_LINEA);
+    return intento;
+  }
   try {
     const info = { pendiente: step ? sinFallos(step) : null, ultimaEmpresa: ultima.company ? { id: ultima.company.id, razonSocial: ultima.company.razonSocial } : null, intento };
     if (await interpretarNoEntendido(ctx, text, info)) return intento;

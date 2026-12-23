@@ -176,6 +176,14 @@ describe("2b — no entendí con salida", () => {
     expect(await send("gracias")).toBe("👍 Con gusto. Si necesitas algo: *agenda*, *en qué estábamos* o *ayuda portal*.");
   });
 
+  // guion-conversacion (corrida T): "hmm déjame ver un ratito" recibía sugerencias de comandos (Ver ficha, Dirección…)
+  it("sin paso: «hmm déjame ver un ratito» es una espera, no un comando: una línea, sin sugerencias ni modelo", async () => {
+    const a = await send("hmm déjame ver un ratito");
+    expect(a).toBe("👍 Aquí estoy. Cuando quieras: *agenda*, *en qué estábamos* o *ayuda portal*.");
+    expect(esNoRespuesta("mmm espera un momento")).toBe(true);
+    expect(esNoRespuesta("déjame revisar un toque")).toBe(true);
+  });
+
   it("todo paso con preguntas pendientes es pausable (salvo los menús y la oferta de reprogramar, documentados)", async () => {
     const menus = new Set(["route_choice", "cita_reprogramar", "match", "mejores", "sondeo_menu"]);
     const sinPausa = registeredPendingKinds().filter((k) => !menus.has(k) && !getPausable(k));

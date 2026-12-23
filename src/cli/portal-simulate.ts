@@ -32,6 +32,8 @@
  *   @cron [ventana]              corre el resumen diario (runDailyDigest, como /api/cron/daily) con este WhatsApp de
  *                                consola, para todos los usuarios; con `ventana` cada envío falla como fuera de las 24 h
  *                                (131047) y el resumen queda como aviso pendiente para el siguiente mensaje del usuario
+ *   @ausente <minutos>           corrida T: el vendedor "vuelve" tras <minutos> sin escribir (atrasa su última vez en el
+ *                                estado de la conversación de la copia): el siguiente mensaje es un regreso tras interrupción
  *   @pausa <segundos>            avanza el reloj del tope por minuto (p. ej. @pausa 60 antes de una @rafaga: la ventana
  *                                empieza vacía y el número de mensajes procesados no depende de las líneas anteriores)
  *   @texto-largo <n> <semilla>   un mensaje de texto de exactamente <n> caracteres (la semilla repetida)
@@ -80,6 +82,7 @@
  * Contadores (corrida E): tras cada mensaje, cuántas llamadas al modelo, a Deepgram (también las de @voz, que en
  * producción irían a Deepgram) y descargas de medios provocó, y si alguna se bloqueó por un tope; los totales al final.
  */
+import { patchState } from "../lib/portal/bot/state";
 import "./env";
 import { guardWrite } from "../lib/db-target";
 import { createHash } from "node:crypto";
@@ -734,6 +737,15 @@ async function main() {
     console.log(`⏳ pausa de ${sec} s (reloj del tope por minuto)`);
   };
 
+  /** @ausente <min>: el bot ve que el vendedor no escribe hace <min> minutos (interrupción). Solo en la copia de datos. */
+  const away = async (min: number) => {
+    if (args.pgTest || (!args.db && !args.persist)) {
+      const at = new Date(Date.now() - min * 60_000).toISOString();
+      await patchState(portal, me.phone, { lastSeenAt: at, agendaAvisoAt: null });
+      console.log(`🚶 ausente ${min} min (última vez ${at})`);
+    } else thrown.push("@ausente solo sobre la copia de datos (sin --db ni --persist)");
+  };
+
   /** @empresa-prueba <RUC> <razón social>: como el import del padrón MTC (upsertCompanies), en la copia de datos. */
   const testCompany = async (ruc: string, razonSocial: string) => {
     if (args.pgTest || (!args.db && !args.persist)) {
@@ -910,6 +922,8 @@ async function main() {
     if (isCheckLine(line)) return runCheck(line, lineNo);
     const pausa = line.match(/^@pausa\s+(\d+)\s*$/);
     if (pausa) return pause(Number(pausa[1]));
+    const ausente = line.match(/^@ausente\s+(\d+)\s*$/);
+    if (ausente) return away(Number(ausente[1]));
     const empresa = line.match(/^@empresa-prueba\s+(\d{11})\s+(\S.*)$/);
     if (empresa) return testCompany(empresa[1], empresa[2].trim());
     const sunat = line.match(/^@sunat-prueba\s+(\d{11})\s+(\S.*)$/);

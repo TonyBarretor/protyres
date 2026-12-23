@@ -1,0 +1,86 @@
+# Corrida T, sección 4 — conversación que no se pierde, pedido sin OC y datos dictados.
+# npm run portal:simulate -- --as frank --script scripts/guion-conversacion.txt   (copias en out/simulacion; data/ no cambia)
+# Con ANTHROPIC_API_KEY el intérprete de lo no entendido llama al modelo; sin ella, sugiere comandos parecidos. Las
+# verificaciones de abajo valen en los dos casos.
+cancelar
+
+# ── 1. interrupción y regreso ──
+llamar a zbuss
+@espera-texto ¿Para cuándo llamar
+@ausente 15
+mañana a las 10
+@espera-texto Estábamos en:
+@btn Agendar || sí
+en qué estábamos
+@espera-texto En qué estábamos
+@espera-texto Agenda
+@ausente 20
+dónde me quedé
+@espera-texto En qué estábamos
+@no-texto Estábamos en:
+
+# ── 2. tres frases fuera del vocabulario ──
+qué puedes hacer por mí
+@espera respuestas>=1
+@no-texto No encontré ninguna medida
+estado zbuss
+agéndale una visita para el viernes
+@no-texto No encontré «agéndale
+@no-texto No encontré ninguna medida
+cancelar
+hmm déjame ver un ratito
+@no-texto No encontré ninguna medida
+@no-texto No encontré «
+
+# ── 3. pedido aprobado por correo (sin OC) y su regularización ──
+cancelar
+oc zbuss
+@espera-texto Aún no hay OC
+@btn Aún no hay OC
+@espera-texto ¿Quién aprobó por correo y cuándo?
+Juan Pérez, ayer
+@espera-texto Anoté: aprobado por correo
+@btn No || no
+8 x Fenixway Valor 87 295/80R22.5
+@espera-texto Entendí:
+Av. Nicolás Ayllón 2480, Ate, Lima; contado
+@btn Generar así
+@espera-texto Por regularizar — aprobado por correo
+@espera-texto Pedir OC a
+estado zbuss
+@espera-texto OC por regularizar
+ya llegó la OC de zbuss, es la 4500777
+@espera-texto ¿A cuál corresponde?
+@btn 1 || 1
+@espera-texto registrada en el pedido
+@btn No coincide
+6 x Fenixway Valor 87 295/80R22.5
+@espera-texto no coincide con el pedido
+
+# ── 4. dictado de RUC, placa y correo ──
+cancelar
+@empresa-prueba 20999000054 TRANSPORTES DATO VOZ S.A.C.
+@flota-prueba 20999000054 ABC123 VOLVO 2019 10
+asignarme 20999000054
+nueva empresa
+@voz dos cero seis cero cero cero cero cero cero uno tres
+@espera-texto RUC: *20600000013*
+@btn Corregir
+termina en 13
+@espera-texto RUC: *20600000013*
+@btn Correcto
+@espera-texto razón social
+cancelar
+nueva empresa
+@voz dos cero nueve nueve nueve cero cero cero cero seis cuatro
+@espera-texto ¿Es alguna de estas?
+@btn 20999000054
+@espera-texto Ese RUC ya está en el portal
+@voz contacto dato voz Juan Pérez jefe de flota nueve ocho siete seis cinco cuatro tres dos uno correo jota u a ene punto perez arroba datovoz punto pe
+@espera-texto 📞 Celular: *987 654 321*
+@espera-texto ✉️ Correo: *juan.perez@datovoz.pe*
+@btn Correcto
+@espera-texto ✔ Contacto guardado
+@voz Cotízame cuatro Valor 99 en 295 80 22.5 para la placa a be ce uno dos ocho, para Dato Voz
+@espera-texto la más parecida es *ABC-123*
+cancelar
