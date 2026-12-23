@@ -1023,6 +1023,24 @@ export const STATEMENTS = [
     created_at timestamptz not null default now()
   )`,
   `create index if not exists bot_no_entendidos_created_idx on bot_no_entendidos (created_at)`,
+  // corrida T (parte D): aviso antes de que venza un proceso en pausa del bot (bot/pausa-vence.ts). Una fila por proceso
+  // (número, referencia y hora de la pausa; la prórroga cambia la hora): la marca idempotente del aviso, por qué canal salió
+  // o por qué no (reintentar). Nada se borra: un proceso descartado o retomado simplemente no vuelve a buscarse.
+  `create table if not exists pause_notices (
+    id serial primary key,
+    phone text not null,
+    user_id integer,
+    ref text not null,
+    paused_at text not null,
+    vence_at timestamptz not null,
+    estado text not null default 'reservado',
+    canal text,
+    detalle text,
+    intentos integer not null default 1,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  )`,
+  `create unique index if not exists pause_notices_proceso_idx on pause_notices (phone, ref, paused_at)`,
 ];
 
 /** Desde aquí empiezan las sentencias del portal: antes de ejecutarlas se pasa la guardia (migrate-guard.ts). */

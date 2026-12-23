@@ -2983,7 +2983,56 @@ export interface SenalesRepo {
   listSinContactoDatos(opts: { since: Date; ownerUserId?: number; companyIds?: number[] }): Promise<{ companies: Company[]; senales: SinContactoSenales[] }>;
 }
 
-export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, SurveyNoticeRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo, DataInventoryRepo, PlaceRepo, SondeoRepo, NextActionRepo, VehicleModelRepo, ReminderRepo, CarteraRepo, SenalesRepo {
+// ── Corrida T (parte D): aviso antes de que venza un proceso en pausa del bot (bot/pausa-vence.ts) ──
+
+/** reservado: una corrida lo está enviando; enviado: salió por `canal`; reintentar: no salió (fuera de horario, sin canal…). */
+export type PauseNoticeEstado = "reservado" | "enviado" | "reintentar";
+
+/** La marca idempotente del aviso de un proceso en pausa: una por proceso (número, referencia y hora de la pausa). */
+export interface PauseNotice {
+  id: number;
+  /** Solo dígitos. */
+  phone: string;
+  userId: number | null;
+  /** PausedProcess.ref ("2"). */
+  ref: string;
+  /** PausedProcess.pausedAt (ISO, tal cual): con la prórroga cambia, y el proceso prorrogado tiene su propio aviso. */
+  pausedAt: string;
+  venceAt: Date;
+  estado: PauseNoticeEstado;
+  /** push | whatsapp | plantilla | correo (el que lo entregó), o null. */
+  canal: string | null;
+  /** Por qué no salió, o qué canales se intentaron antes. */
+  detalle: string | null;
+  intentos: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface PauseNoticeInput {
+  phone: string;
+  userId: number | null;
+  ref: string;
+  pausedAt: string;
+  venceAt: Date;
+  at?: Date;
+}
+
+export interface PauseNoticeRepo {
+  /**
+   * Reserva el aviso del proceso: si no existe lo crea "reservado"; si estaba en "reintentar" (o "reservado" hace más de
+   * PAUSE_NOTICE_STALE_MS: la corrida anterior se cayó a la mitad) lo vuelve a reservar con un intento más. Si ya está
+   * enviado o lo reservó otra corrida, null. Atómico (Postgres: insert … on conflict do update … where).
+   */
+  claimPauseNotice(input: PauseNoticeInput): Promise<PauseNotice | null>;
+  updatePauseNotice(id: number, patch: { estado?: PauseNoticeEstado; canal?: string | null; detalle?: string | null; at?: Date }): Promise<PauseNotice | null>;
+  getPauseNotice(phone: string, ref: string, pausedAt: string): Promise<PauseNotice | null>;
+}
+
+/** Una reserva más vieja que esto se puede volver a tomar (la corrida que la tomó se cayó antes de anotar el resultado). */
+export const PAUSE_NOTICE_STALE_MS = 10 * 60_000;
+
+export interface PortalStore extends ScoringRepo, CompanyRepo, FleetRepo, SalesRepo, UserRepo, ContactRepo, OpportunityRepo, ActivityRepo, AppointmentRepo, PortalConversationRepo, VocabularyRepo, VoiceTranscriptRepo, PurchaseOrderRepo, CreditRepo, SurveyRepo, SurveyNoticeRepo, ValueSurveyRepo, RateLimitRepo, MatchRepo, SunatRepo, DataInventoryRepo, PlaceRepo, SondeoRepo, NextActionRepo, VehicleModelRepo, ReminderRepo, CarteraRepo, SenalesRepo, PauseNoticeRepo {
   /** Escribe lo pendiente (JSON); no-op en Postgres. Los CLI la llaman antes de salir. */
   flush(): Promise<void>;
   close(): Promise<void>;

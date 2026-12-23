@@ -14,7 +14,8 @@ import { loadAgenda } from "../../agenda/load";
 import { agendaHoyLines, companiesWithRow } from "../agenda-lines";
 import { rankingNotice } from "../ranking-notice";
 import { registerPortalCommand } from "../registry";
-import { pausedExpired, pausedOf, pausedUntil } from "../state";
+import { venceLinea } from "../pausa-vence";
+import { pausedExpired, pausedOf } from "../state";
 
 const MAX_PER_SECTION = 8;
 
@@ -71,7 +72,7 @@ registerPortalCommand("hoy", async (ctx) => {
   const paused = pausedOf(await store.getPortalConversation(ctx.from)).filter((p) => !pausedExpired(p, now));
   if (paused.length) {
     out.push("", "*En pausa*");
-    out.push(...paused.map((p) => `• *${p.ref}.* ${p.label} (${p.missing}) · vence ${formatLimaShort(pausedUntil(p))} ${formatLimaTime(pausedUntil(p))}`));
+    out.push(...paused.map((p) => `• *${p.ref}.* ${p.label} (${p.missing}) · ${venceLinea(p, now)}`));
     out.push(`_Responde *continuar ${paused[0].ref}* o *descartar ${paused[0].ref}*._`);
   }
   if (agenda?.sinProximoPaso.length) out.push("", `🧭 ${agenda.sinProximoPaso.length} empresa${agenda.sinProximoPaso.length === 1 ? "" : "s"} sin próximo paso — escribe *sin paso*.`);

@@ -40,6 +40,7 @@ import { comingSoon } from "./commands";
 import { quoterBlocksResume } from "./commands/oc";
 import { handleLocation } from "./commands/centro";
 import { askAgain, expirePaused, findPaused, parseResume, pauseStep, resumePaused, sendPauseReminders } from "./pause";
+import { pausaVenceAlMensaje } from "./pausa-vence";
 import { getPausable, getPendingDrop, getPendingHandler, getPortalCommand, handleReport, registerPausable, registerPendingDrop, registerPendingHandler, replyButtons, type DropContext, type DropReason, type PortalContext } from "./registry";
 import { OFF_TOPIC_REPLY } from "../../guard/off-topic";
 import { isCancel, isQuoterCommand, mediaAccepted, parsePortalCommand, routeIntent, textSignals, type Intent, type RouteRule } from "./router";
@@ -503,6 +504,7 @@ export async function routePortal(input: PortalRouteInput): Promise<boolean> {
     return finish(true, "voz", r.what);
   }
 
+  if (await pausaVenceAlMensaje(ctx, !cmd && !hasMedia && (quoteStep === "idle" || portalButton) ? text : "", input.defer)) return finish(true, "reanudar", "prórroga"); // corrida T (D)
   // continuar / descartar / guardar un proceso en pausa (botones del recordatorio, o escrito con el cotizador en idle)
   const resume = !cmd && !hasMedia && (quoteStep === "idle" || portalButton) ? parseResume(text) : null;
   if (resume) {

@@ -19,6 +19,7 @@ export const TIPO_AVISO_LABEL: Record<string, string> = {
   vencidas: "Tareas atrasadas",
   encuesta: "Respuesta de encuesta",
   prueba: "Aviso de prueba",
+  pausa_vence: "Proceso en pausa por vencer",
 };
 
 const CANAL_LABEL: Record<string, string> = { push: "Teléfono", correo: "Correo", whatsapp: "WhatsApp" };

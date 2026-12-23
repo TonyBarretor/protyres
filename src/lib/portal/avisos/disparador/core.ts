@@ -21,9 +21,14 @@
  * el siguiente ciclo, sea del tipo que sea; lo que no sale queda anotado con su motivo ("Últimos avisos"); y cada ciclo
  * manda el respaldo por correo de los avisos del teléfono sin confirmar a los 3 minutos (respaldo.ts).
  *
+ * Corrida T (parte D): cada corrida revisa también los procesos en pausa del bot por vencer (bot/pausa-vence.ts, con su
+ * horario 8:00–20:00 y su propia marca idempotente); así el cron diario, el de cada 5 minutos y "al usar" (Agenda y
+ * webhook) son sus disparos.
+ *
  * Reloj inyectado (`now`) en todo: las pruebas lo fijan.
  */
 import { loadAgenda } from "../../agenda/load";
+import { revisarPausas, type RevisarResumen } from "../../bot/pausa-vence";
 import type { PortalStore, PortalUser } from "../../store/types";
 import { unseenSurveyResponses } from "../../survey/seen";
 import { limaDateKey } from "../../ui/time";
@@ -76,6 +81,8 @@ export interface DisparadorResumen {
   omitidos: Record<string, number>;
   programados?: { revisadas: number; cambios: Record<string, number> };
   respaldo?: { revisados: number; correos: number; sinCorreo: number };
+  /** Corrida T (parte D): procesos en pausa por vencer. */
+  pausas?: RevisarResumen;
   errores: string[];
 }
 
@@ -106,6 +113,8 @@ export async function correrDisparador(store: PortalStore, deps: DisparadorDeps 
   const origen = deps.origen ?? "cron";
   const out: DisparadorResumen = { ok: true, at: now.toISOString(), origen, usuarios: 0, avisos: [], omitidos: {}, errores: [] };
   if (origen === "cron" && !deps.dryRun) await store.setPortalSetting(ESTADO_KEY, { cron: now.toISOString() }, null, now).catch((err: unknown) => log(`avisos: no anoté la corrida: ${(err as Error).message}`));
+  // corrida T (parte D): antes del interruptor de avisos (nada se descarta sin intentar avisar; el teléfono y el correo sí lo miran)
+  out.pausas = await revisarPausas(store, { now, env, log, dryRun: deps.dryRun, userIds: deps.userIds }).catch((err: unknown) => (out.errores.push(`pausas: ${(err as Error).message}`), undefined));
   const gen = await avisosGenerales(store);
   if (!gen.activo) return { ...out, apagado: true };
   // correos programados de respaldo: cualquier hora (programar para mañana a las 8 se hace hoy)

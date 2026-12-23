@@ -13,7 +13,8 @@
  */
 import { portalBaseUrl } from "../auth/tokens";
 import { shortName } from "../bot/companies";
-import { pausedExpired, pausedOf, pausedUntil, type PausedProcess } from "../bot/state";
+import { venceLinea } from "../bot/pausa-vence";
+import { pausedExpired, pausedOf, type PausedProcess } from "../bot/state";
 import { followUpMessage, quoteFollowUpsFor, type QuoteFollowUpWithCompany } from "../quotes/reminders";
 import { stageLabel } from "../stages";
 import type { Appointment, PortalStore, PortalUser } from "../store/types";
@@ -134,7 +135,7 @@ export async function buildDailyDigest(store: PortalStore, user: PortalUser, now
     out.push("", "*En pausa en el bot*");
     out.push(
       ...capped(d.paused, (p) =>
-        pausedExpired(p, now) ? `• ⌛ ${p.label}: venció (48 h); se descarta en tu próximo mensaje` : `• ${p.label} (${p.missing}) · vence ${formatLimaShort(pausedUntil(p))} ${formatLimaTime(pausedUntil(p))}`,
+        pausedExpired(p, now) ? `• ⌛ ${p.label}: venció (48 h); se descarta en tu próximo mensaje` : `• ${p.label} (${p.missing}) · ${venceLinea(p, now)}`,
       ),
     );
     out.push("_Escríbeme *continuar* o *descartar* (o *hoy* para verlos)._");

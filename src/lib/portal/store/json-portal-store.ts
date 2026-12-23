@@ -124,6 +124,7 @@ import type { ValueInvite, ValueInviteInput, ValueResponseFilter, ValueResponseI
 import type { ValueThemesEntry, ValueThemesInput } from "./types";
 import { resolveCreditSave } from "../credit/changes";
 import type { CompanyCredit, CreditHistoryEntry, CreditPdf, CreditSaveInput } from "./types";
+import { PAUSE_NOTICE_STALE_MS, type PauseNotice, type PauseNoticeEstado, type PauseNoticeInput } from "./types";
 import type { CarteraReparto, CarteraRepartoInput, EtapaSenales, SinContactoSenales } from "./types";
 import type { NoEntendido, NoEntendidoInput } from "./types";
 import { etapaSenalesPorLecturas, sinContactoDatosPorLecturas } from "./senales";
@@ -241,6 +242,8 @@ interface FileData {
   carteraRepartos?: CarteraReparto[];
   /** Corrida T (parte C): mensajes que las reglas no entendieron. */
   noEntendidos?: NoEntendido[];
+  /** Corrida T (parte D): avisos de procesos en pausa por vencer. */
+  pauseNotices?: PauseNotice[];
 }
 
 /** Campos Date por colección (JSON los guarda como texto ISO). */
@@ -292,6 +295,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   pushSubscriptions: ["createdAt", "lastOkAt"],
   carteraRepartos: ["createdAt", "deshechoAt"],
   noEntendidos: ["createdAt", "ensenadoAt"],
+  pauseNotices: ["venceAt", "createdAt", "updatedAt"],
 };
 
 const DEBOUNCE_MS = 300;
@@ -474,6 +478,8 @@ export class JsonPortalStore implements PortalStore {
   private repartos = new Map<number, CarteraReparto>();
   /** Corrida T (parte C): no entendidos. */
   private noEntendidos = new Map<number, NoEntendido>();
+  /** Corrida T (parte D): avisos de procesos en pausa por vencer (clave: número, referencia y hora de la pausa). */
+  private pauseNotices = new Map<string, PauseNotice>();
   /**
    * Límite de intentos (corrida E, punto 5): solo en memoria, no va al archivo (el store JSON es de un proceso; en
    * producción manda la tabla rate_limit_hits de Postgres). Clave `bucket|ventana`.
@@ -598,6 +604,7 @@ export class JsonPortalStore implements PortalStore {
     for (const r of revive("pushSubscriptions", raw.pushSubscriptions)) this.pushSubs.set(r.endpoint, r);
     for (const r of revive("carteraRepartos", raw.carteraRepartos)) this.repartos.set(r.id, r);
     for (const r of revive("noEntendidos", raw.noEntendidos)) this.noEntendidos.set(r.id, r);
+    for (const r of revive("pauseNotices", raw.pauseNotices)) this.pauseNotices.set(pauseKey(r.phone, r.ref, r.pausedAt), r);
     this.migrateOperacionPlaces();
   }
 
@@ -667,6 +674,7 @@ export class JsonPortalStore implements PortalStore {
       pushSubscriptions: [...this.pushSubs.values()],
       carteraRepartos: [...this.repartos.values()],
       noEntendidos: [...this.noEntendidos.values()],
+      pauseNotices: [...this.pauseNotices.values()],
     };
   }
 
@@ -3665,6 +3673,42 @@ export class JsonPortalStore implements PortalStore {
     return { rows: [...rows.values()], totalVehiculos: total, flotas };
   }
 
+  // ── corrida T (parte D): aviso antes de que venza un proceso en pausa ──
+
+  async claimPauseNotice(input: PauseNoticeInput): Promise<PauseNotice | null> {
+    const at = input.at ?? new Date();
+    const k = pauseKey(input.phone, input.ref, input.pausedAt);
+    const prev = this.pauseNotices.get(k);
+    if (prev && !(prev.estado === "reintentar" || (prev.estado === "reservado" && at.getTime() - prev.updatedAt.getTime() > PAUSE_NOTICE_STALE_MS))) return null;
+    const id = prev?.id ?? Math.max(0, ...[...this.pauseNotices.values()].map((r) => r.id)) + 1;
+    const r: PauseNotice = prev
+      ? { ...prev, estado: "reservado", intentos: prev.intentos + 1, venceAt: input.venceAt, updatedAt: at }
+      : { id, phone: input.phone, userId: input.userId, ref: input.ref, pausedAt: input.pausedAt, venceAt: input.venceAt, estado: "reservado", canal: null, detalle: null, intentos: 1, createdAt: at, updatedAt: at };
+    this.pauseNotices.set(k, r);
+    this.changed();
+    return { ...r };
+  }
+
+  async updatePauseNotice(id: number, patch: { estado?: PauseNoticeEstado; canal?: string | null; detalle?: string | null; at?: Date }): Promise<PauseNotice | null> {
+    const hit = [...this.pauseNotices.entries()].find(([, r]) => r.id === id);
+    if (!hit) return null;
+    const next: PauseNotice = {
+      ...hit[1],
+      ...(patch.estado ? { estado: patch.estado } : {}),
+      ...(patch.canal !== undefined ? { canal: patch.canal } : {}),
+      ...(patch.detalle !== undefined ? { detalle: patch.detalle } : {}),
+      updatedAt: patch.at ?? new Date(),
+    };
+    this.pauseNotices.set(hit[0], next);
+    this.changed();
+    return { ...next };
+  }
+
+  async getPauseNotice(phone: string, ref: string, pausedAt: string): Promise<PauseNotice | null> {
+    const r = this.pauseNotices.get(pauseKey(phone, ref, pausedAt));
+    return r ? { ...r } : null;
+  }
+
   // ── corrida U: reparto de cartera ──
 
   async addReparto(input: CarteraRepartoInput): Promise<CarteraReparto> {
@@ -3773,4 +3817,9 @@ export class JsonPortalStore implements PortalStore {
     if (opts.companyIds && !opts.companyIds.length) return { companies: [], senales: [] };
     return sinContactoDatosPorLecturas(this, opts);
   }
+}
+
+/** Clave de la marca del aviso de un proceso en pausa (número en dígitos, referencia y hora de la pausa). */
+function pauseKey(phone: string, ref: string, pausedAt: string): string {
+  return `${phone.replace(/\D/g, "")}|${ref}|${pausedAt}`;
 }
