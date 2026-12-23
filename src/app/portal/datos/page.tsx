@@ -22,6 +22,8 @@ import { sendTestNoticeAction } from "./correo-actions";
 import { usuariosSinCorreo } from "@/lib/portal/avisos/correos/comun";
 import type { PortalUser } from "@/lib/portal/store/types";
 import { UploadData } from "./UploadData";
+import { cargarNoEntendidos } from "@/lib/portal/bot/interprete/aprender";
+import { NoEntendidosCard } from "./NoEntendidos";
 import "./datos.css";
 
 export const metadata = { title: "Datos del sistema · Portal 360 Tyres" };
@@ -196,6 +198,8 @@ export default async function DatosPage({ searchParams }: { searchParams?: Promi
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
   const correo = correoStatus(process.env, loadEncuestasConfig(), await loadSurveyFirma(await getPortalStore()));
   const admin = user.activo && user.rol === "admin";
+  // corrida T (parte C): lo que el bot no entendió, con "Enseñar" (solo el administrador)
+  const noEntendidos = admin ? await cargarNoEntendidos(await getPortalStore(), { now }).catch(() => null) : null;
 
   return (
     <div className="pt-stack">
@@ -232,6 +236,13 @@ export default async function DatosPage({ searchParams }: { searchParams?: Promi
           {sinCorreo && <SinCorreoCard users={sinCorreo} />}
         </div>
       </section>
+
+      {noEntendidos && (
+        <section className="dt-group" aria-label="Bot">
+          <h2>Bot</h2>
+          <NoEntendidosCard data={noEntendidos} />
+        </section>
+      )}
 
       {GRUPOS.map((g) => {
         const items = list.filter((f) => f.grupo === g);

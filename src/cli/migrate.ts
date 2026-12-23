@@ -1002,6 +1002,27 @@ export const STATEMENTS = [
     deshecho_by integer
   )`,
   `create index if not exists cartera_repartos_created_idx on cartera_repartos (created_at)`,
+  // corrida T (parte C): mensajes que las reglas del bot no entendieron (texto, vendedor, paso en curso, qué resolvió el
+  // intérprete con modelo y si el vendedor lo confirmó) y lo que el administrador enseñó en /portal/datos.
+  `create table if not exists bot_no_entendidos (
+    id serial primary key,
+    user_id integer,
+    phone text not null,
+    texto text not null,
+    voz boolean not null default false,
+    transcripcion boolean not null default false,
+    paso text,
+    intento integer not null default 1,
+    resolucion text not null,
+    comando text,
+    motivo text,
+    confirmado boolean,
+    ensenado_at timestamptz,
+    ensenado_by integer,
+    ensenado_como text,
+    created_at timestamptz not null default now()
+  )`,
+  `create index if not exists bot_no_entendidos_created_idx on bot_no_entendidos (created_at)`,
 ];
 
 /** Desde aquí empiezan las sentencias del portal: antes de ejecutarlas se pasa la guardia (migrate-guard.ts). */

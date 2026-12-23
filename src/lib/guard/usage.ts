@@ -20,7 +20,7 @@ import { limaDateKey, limaStartOfDay } from "../portal/ui/time";
 import type { UsageEntry, UsageSummaryRow } from "../store/types";
 
 /** Propósitos medidos; el resto del código puede añadir los suyos (texto libre en la tabla). */
-export type UsagePurpose = "reporte" | "cotizador_pedido" | "cotizador_imagen" | "lista_precios" | "voz" | (string & {});
+export type UsagePurpose = "reporte" | "cotizador_pedido" | "cotizador_imagen" | "lista_precios" | "voz" | "interprete" | (string & {});
 
 export const SYSTEM_USER = "sistema";
 
@@ -242,6 +242,42 @@ export async function modelBudgetOk(purpose: UsagePurpose): Promise<boolean> {
   if (!cap) return true;
   await capReached(purpose, cap, LLM_CAP_NOTICE);
   return false;
+}
+
+/**
+ * Corrida T (parte C): tope diario propio de un propósito (el intérprete de lo no entendido, bot/interprete): llamadas de
+ * hoy (Lima) con ese `purpose`, por usuario y del bot entero, además de los topes generales. Pura.
+ */
+export interface PurposeCaps {
+  porUsuario: number;
+  global: number;
+}
+
+export function findPurposeCap(rows: UsageSummaryRow[], phone: string, purpose: string, caps: PurposeCaps): CapHit | null {
+  const mine = rows.filter((r) => r.purpose === purpose);
+  const calls = (list: UsageSummaryRow[]) => list.reduce((n, r) => n + r.llmCalls, 0);
+  if (phone !== SYSTEM_USER) {
+    const used = calls(mine.filter((r) => r.phone === phone));
+    if (used + 1 > caps.porUsuario) return { scope: "usuario", metric: "llmCalls", limit: caps.porUsuario, used };
+  }
+  const used = calls(mine);
+  if (used + 1 > caps.global) return { scope: "global", metric: "llmCalls", limit: caps.global, used };
+  return null;
+}
+
+/**
+ * ¿Queda tope de `purpose` hoy? Sin aviso al usuario (quien llama cae a otra cosa: el intérprete, a sugerencias). Sin sink,
+ * siempre sí. Devuelve el tope alcanzado o null.
+ */
+export async function purposeCapReached(purpose: UsagePurpose, caps: PurposeCaps): Promise<CapHit | null> {
+  const { ctx, phone, sink, now } = resolve();
+  const rows = await todayRows(sink, now).catch(() => null);
+  const cap = rows ? findPurposeCap(rows, phone, purpose, caps) : null;
+  if (cap) {
+    emit({ kind: "blocked", purpose, phone, cap: `${cap.scope}:${purpose}` });
+    ctx?.log?.(`consumo: tope diario de ${purpose} (${cap.scope}) alcanzado: ${cap.used} de ${cap.limit}; no se llamó al modelo (${phone})`);
+  }
+  return cap;
 }
 
 interface ModelResponse {

@@ -33,6 +33,7 @@ import {
 import type { SaleClientDoc, SaleDetail, SaleDocType, SaleLineType, SalesClientRow, SalesClientSort, SalesListClientRow, SalesListFilter, SalesListSummary, SalesQuery, SalesUpload, SalesUploadInput, ServiceType } from "./types";
 import type { DataLoad, DataLoadCanal, DataLoadInput, PortalDataCounts } from "./types";
 import type { CarteraReparto, CarteraRepartoInput, EtapaSenales, SinContactoSenales } from "./types";
+import type { NoEntendido, NoEntendidoInput, NoEntendidoResolucion } from "./types";
 import { CITA_FUERA, ETAPA_CONTACTO, ETAPA_COTIZACION, etapaSenalesPorLecturas, sinContactoDatosPorLecturas } from "./senales";
 import type { CalendarFeed, PushSubscriptionInput, PushSubscriptionRow, ReminderCanal, ReminderEstado, ReminderLinkUse, ReminderSend, ReminderSendFilter, ReminderSendInput, ReminderSendPatch } from "./types";
 import type { DistritoCount, PortalRuc, SunatAlertMatch, SunatBrief, SunatLocal, SunatLocalInput, SunatPiezasRecord, SunatRecord, SunatRecordInput } from "./types";
@@ -250,6 +251,24 @@ const toReparto = (r: postgres.Row): CarteraReparto => ({
   createdAt: date(r.created_at)!,
   deshechoAt: date(r.deshecho_at),
   deshechoBy: num(r.deshecho_by),
+});
+const toNoEntendido = (r: postgres.Row): NoEntendido => ({
+  id: Number(r.id),
+  userId: num(r.user_id),
+  phone: String(r.phone),
+  texto: String(r.texto),
+  voz: !!r.voz,
+  transcripcion: !!r.transcripcion,
+  paso: str(r.paso),
+  intento: Number(r.intento),
+  resolucion: String(r.resolucion) as NoEntendidoResolucion,
+  comando: str(r.comando),
+  motivo: str(r.motivo),
+  confirmado: r.confirmado === null || r.confirmado === undefined ? null : !!r.confirmado,
+  ensenadoAt: date(r.ensenado_at),
+  ensenadoBy: num(r.ensenado_by),
+  ensenadoComo: str(r.ensenado_como),
+  createdAt: date(r.created_at)!,
 });
 const toLinkUse = (r: postgres.Row): ReminderLinkUse => ({ jti: String(r.jti), userId: Number(r.user_id), taskKey: String(r.task_key), accion: String(r.accion), resultado: str(r.resultado), usedAt: date(r.used_at)! });
 const toFeed = (r: postgres.Row): CalendarFeed => ({ userId: Number(r.user_id), tokenHash: String(r.token_hash), createdAt: date(r.created_at)! });
@@ -3870,6 +3889,40 @@ export class PgPortalStore implements PortalStore {
   async markRepartoDeshecho(id: number, userId: number | null, at: Date): Promise<CarteraReparto | null> {
     const [r] = await this.sql`update cartera_repartos set deshecho_at = ${at}, deshecho_by = ${userId} where id = ${id} and deshecho_at is null returning *`;
     return r ? toReparto(r) : null;
+  }
+
+  // ── corrida T (parte C): no entendidos ──
+
+  async addNoEntendido(input: NoEntendidoInput): Promise<NoEntendido> {
+    const [r] = await this.sql`
+      insert into bot_no_entendidos (user_id, phone, texto, voz, transcripcion, paso, intento, resolucion, comando, motivo, created_at)
+      values (${input.userId}, ${input.phone}, ${input.texto}, ${input.voz ?? false}, ${input.transcripcion ?? false}, ${input.paso ?? null},
+        ${input.intento ?? 1}, ${input.resolucion}, ${input.comando ?? null}, ${input.motivo ?? null}, ${input.at ?? new Date()})
+      returning *`;
+    return toNoEntendido(r);
+  }
+
+  async setNoEntendidoConfirmado(id: number, confirmado: boolean): Promise<NoEntendido | null> {
+    const [r] = await this.sql`update bot_no_entendidos set confirmado = ${confirmado} where id = ${id} and confirmado is null returning *`;
+    return r ? toNoEntendido(r) : null;
+  }
+
+  async listNoEntendidos(f: { desde?: Date; limit?: number } = {}): Promise<NoEntendido[]> {
+    const rows = await this.sql`
+      select * from bot_no_entendidos where true
+        ${f.desde ? this.sql`and created_at >= ${f.desde}` : this.sql``}
+      order by created_at desc, id desc
+      ${f.limit !== undefined ? this.sql`limit ${f.limit}` : this.sql``}`;
+    return rows.map(toNoEntendido);
+  }
+
+  async markNoEntendidosEnsenados(ids: number[], input: { by: number | null; como: string; at: Date }): Promise<number> {
+    const list = [...new Set(ids)];
+    if (!list.length) return 0;
+    const rows = await this.sql`
+      update bot_no_entendidos set ensenado_at = ${input.at}, ensenado_by = ${input.by}, ensenado_como = ${input.como}
+      where id = any(${list}::int[]) returning id`;
+    return rows.length;
   }
 
   // ── corrida U (rendimiento): señales de etapa y de "Sin contactar" en una consulta (store/senales.ts) ──

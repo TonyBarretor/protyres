@@ -125,6 +125,7 @@ import type { ValueThemesEntry, ValueThemesInput } from "./types";
 import { resolveCreditSave } from "../credit/changes";
 import type { CompanyCredit, CreditHistoryEntry, CreditPdf, CreditSaveInput } from "./types";
 import type { CarteraReparto, CarteraRepartoInput, EtapaSenales, SinContactoSenales } from "./types";
+import type { NoEntendido, NoEntendidoInput } from "./types";
 import { etapaSenalesPorLecturas, sinContactoDatosPorLecturas } from "./senales";
 import type { CalendarFeed, PushSubscriptionInput, PushSubscriptionRow, ReminderLinkUse, ReminderSend, ReminderSendFilter, ReminderSendInput, ReminderSendPatch } from "./types";
 
@@ -238,6 +239,8 @@ interface FileData {
   pushSubscriptions?: PushSubscriptionRow[];
   /** Corrida U: repartos de cartera confirmados. */
   carteraRepartos?: CarteraReparto[];
+  /** Corrida T (parte C): mensajes que las reglas no entendieron. */
+  noEntendidos?: NoEntendido[];
 }
 
 /** Campos Date por colección (JSON los guarda como texto ISO). */
@@ -288,6 +291,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   calendarFeeds: ["createdAt"],
   pushSubscriptions: ["createdAt", "lastOkAt"],
   carteraRepartos: ["createdAt", "deshechoAt"],
+  noEntendidos: ["createdAt", "ensenadoAt"],
 };
 
 const DEBOUNCE_MS = 300;
@@ -468,6 +472,8 @@ export class JsonPortalStore implements PortalStore {
   private pushSubs = new Map<string, PushSubscriptionRow>();
   /** Corrida U: repartos de cartera. */
   private repartos = new Map<number, CarteraReparto>();
+  /** Corrida T (parte C): no entendidos. */
+  private noEntendidos = new Map<number, NoEntendido>();
   /**
    * Límite de intentos (corrida E, punto 5): solo en memoria, no va al archivo (el store JSON es de un proceso; en
    * producción manda la tabla rate_limit_hits de Postgres). Clave `bucket|ventana`.
@@ -591,6 +597,7 @@ export class JsonPortalStore implements PortalStore {
     for (const r of revive("calendarFeeds", raw.calendarFeeds)) this.calendarFeeds.set(r.userId, r);
     for (const r of revive("pushSubscriptions", raw.pushSubscriptions)) this.pushSubs.set(r.endpoint, r);
     for (const r of revive("carteraRepartos", raw.carteraRepartos)) this.repartos.set(r.id, r);
+    for (const r of revive("noEntendidos", raw.noEntendidos)) this.noEntendidos.set(r.id, r);
     this.migrateOperacionPlaces();
   }
 
@@ -659,6 +666,7 @@ export class JsonPortalStore implements PortalStore {
       calendarFeeds: [...this.calendarFeeds.values()],
       pushSubscriptions: [...this.pushSubs.values()],
       carteraRepartos: [...this.repartos.values()],
+      noEntendidos: [...this.noEntendidos.values()],
     };
   }
 
@@ -3697,6 +3705,62 @@ export class JsonPortalStore implements PortalStore {
     this.repartos.set(id, next);
     this.changed();
     return { ...next, companyIds: [...next.companyIds] };
+  }
+
+  // ── corrida T (parte C): no entendidos ──
+
+  async addNoEntendido(input: NoEntendidoInput): Promise<NoEntendido> {
+    const id = Math.max(0, ...this.noEntendidos.keys()) + 1;
+    const r: NoEntendido = {
+      id,
+      userId: input.userId,
+      phone: input.phone,
+      texto: input.texto,
+      voz: input.voz ?? false,
+      transcripcion: input.transcripcion ?? false,
+      paso: input.paso ?? null,
+      intento: input.intento ?? 1,
+      resolucion: input.resolucion,
+      comando: input.comando ?? null,
+      motivo: input.motivo ?? null,
+      confirmado: null,
+      ensenadoAt: null,
+      ensenadoBy: null,
+      ensenadoComo: null,
+      createdAt: input.at ?? new Date(),
+    };
+    this.noEntendidos.set(id, r);
+    this.changed();
+    return { ...r };
+  }
+
+  async setNoEntendidoConfirmado(id: number, confirmado: boolean): Promise<NoEntendido | null> {
+    const r = this.noEntendidos.get(id);
+    if (!r || r.confirmado !== null) return null;
+    const next = { ...r, confirmado };
+    this.noEntendidos.set(id, next);
+    this.changed();
+    return { ...next };
+  }
+
+  async listNoEntendidos(f: { desde?: Date; limit?: number } = {}): Promise<NoEntendido[]> {
+    const rows = [...this.noEntendidos.values()]
+      .filter((r) => !f.desde || r.createdAt.getTime() >= f.desde.getTime())
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id - a.id)
+      .map((r) => ({ ...r }));
+    return f.limit !== undefined ? rows.slice(0, f.limit) : rows;
+  }
+
+  async markNoEntendidosEnsenados(ids: number[], input: { by: number | null; como: string; at: Date }): Promise<number> {
+    let n = 0;
+    for (const id of new Set(ids)) {
+      const r = this.noEntendidos.get(id);
+      if (!r) continue;
+      this.noEntendidos.set(id, { ...r, ensenadoAt: input.at, ensenadoBy: input.by, ensenadoComo: input.como });
+      n++;
+    }
+    if (n) this.changed();
+    return n;
   }
 
   // ── corrida U (rendimiento): señales de etapa y de "Sin contactar" (en Postgres, una consulta; aquí, las lecturas de siempre) ──

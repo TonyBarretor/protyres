@@ -1,0 +1,9 @@
+{
+  "_comment": "Corrida T (parte C) — intérprete con modelo de lenguaje como último recurso cuando las reglas no entienden un mensaje del portal (src/lib/portal/bot/interprete). activo: false = nunca llama al modelo (solo sugerencias por parecido). tiempoLimiteMs: si el modelo no responde antes, sugerencias. topeDiario: llamadas al modelo por día de Lima con propósito 'interprete' (por vendedor y del bot entero), además de los topes generales de portal.json (limits). maxTokens: salida máxima. maxEmpresas: nombres de empresas asignadas que van como contexto. maxResumen: caracteres del resumen de lo pendiente que va como contexto.",
+  "activo": true,
+  "tiempoLimiteMs": 6000,
+  "topeDiario": { "porUsuario": 40, "global": 150 },
+  "maxTokens": 300,
+  "maxEmpresas": 40,
+  "maxResumen": 900
+}

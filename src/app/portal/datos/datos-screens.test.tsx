@@ -124,6 +124,29 @@ describe("/portal/datos", () => {
     }
   });
 
+  it("corrida T (parte C): «Lo que el bot no entendió», con Enseñar, solo para el administrador; la voz aparte", async () => {
+    const vico = (await portal.getUserByWhatsapp("51900000001"))!;
+    await portal.addNoEntendido({ userId: vico.id, phone: "51900000001", texto: "¿Qué hay pa hoy?", resolucion: "sugerencias" });
+    await portal.addNoEntendido({ userId: vico.id, phone: "51900000001", texto: "que hay pa hoy", resolucion: "comando", comando: "agenda" });
+    await portal.addNoEntendido({ userId: vico.id, phone: "51900000001", texto: "estado de septa bus", voz: true, transcripcion: true, resolucion: "nada" });
+    user = admin;
+    const html = await render();
+    const card = html.slice(html.indexOf('id="no-entendidos"'), html.indexOf("</article>", html.indexOf('id="no-entendidos"')));
+    const t = visible(card).replace(/\s+/g, " ");
+    expect(t).toContain("Lo que el bot no entendió");
+    expect(t).toContain("«que hay pa hoy» 2 veces · 1 persona");
+    expect(t).toContain("Posibles errores de transcripción (voz)");
+    expect(t).toContain("«estado de septa bus» 1 vez");
+    expect((card.match(/>Enseñar</g) ?? []).length).toBe(2);
+    expect(card).toContain('name="ids" value="2,1"');
+    expect(card).toContain('value="que hay pa hoy"');
+    expect(hasTechText(t)).toBe(false);
+    // el supervisor ve Datos pero no esta tarjeta
+    const juan = await portal.upsertUser({ nombre: "Juan Supervisor", whatsapp: "51900000008", rol: "supervisor", email: "juan@ejemplo.pe" });
+    user = juan;
+    expect(await render()).not.toContain('id="no-entendidos"');
+  });
+
   it("corrida S: dice qué usuarios activos no tienen correo (no reciben los recordatorios; sí el resumen por WhatsApp)", async () => {
     user = admin;
     const card = (html: string) => visible(html.slice(html.indexOf('id="sin-correo"'), html.indexOf("</article>", html.indexOf('id="sin-correo"')))).replace(/\s+/g, " ");

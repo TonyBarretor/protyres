@@ -1270,6 +1270,70 @@ export interface VocabularyRepo {
   addVocabulary(input: VocabularyInput): Promise<VocabularyEntry>;
 }
 
+// ── corrida T (parte C): mensajes que las reglas no entendieron (intérprete con modelo y "enseñar") ──
+
+/**
+ * Qué resolvió el intérprete (bot/interprete): un comando del catálogo, la respuesta al paso en curso, una aclaración con
+ * botones, fuera de tema, sugerencias por parecido (sin modelo), un término aprendido (vocabulario) o nada.
+ */
+export type NoEntendidoResolucion = "comando" | "respuesta" | "aclaracion" | "fuera_de_tema" | "sugerencias" | "aprendido" | "nada";
+
+/** Un mensaje que las reglas del bot no entendieron (tabla bot_no_entendidos). */
+export interface NoEntendido {
+  id: number;
+  userId: number | null;
+  phone: string;
+  texto: string;
+  /** Llegó por nota de voz (texto = la transcripción). */
+  voz: boolean;
+  /** Parece un error de transcripción pura (dictado con un nombre parecido a uno conocido): se lista aparte. */
+  transcripcion: boolean;
+  /** Tipo del paso en curso, o null. */
+  paso: string | null;
+  /** Intento fallido seguido (1, 2…). */
+  intento: number;
+  resolucion: NoEntendidoResolucion;
+  /** El comando (o la respuesta) que se propuso, tal como lo entiende el router. */
+  comando: string | null;
+  /** Por qué no hubo modelo o qué se descartó ("tiempo", "tope", "empresa no encontrada: …"). */
+  motivo: string | null;
+  /** El vendedor confirmó (Sí) o rechazó (No) lo propuesto; null = no se le preguntó o no respondió. */
+  confirmado: boolean | null;
+  ensenadoAt: Date | null;
+  ensenadoBy: number | null;
+  /** Lo que el administrador enseñó ("agenda", "ZBUSS"). */
+  ensenadoComo: string | null;
+  createdAt: Date;
+}
+
+export interface NoEntendidoInput {
+  userId: number | null;
+  phone: string;
+  texto: string;
+  voz?: boolean;
+  transcripcion?: boolean;
+  paso?: string | null;
+  intento?: number;
+  resolucion: NoEntendidoResolucion;
+  comando?: string | null;
+  motivo?: string | null;
+  at?: Date;
+}
+
+export interface NoEntendidoRepo {
+  addNoEntendido(input: NoEntendidoInput): Promise<NoEntendido>;
+  /** Guarda si el vendedor confirmó lo propuesto (solo la primera vez: una respuesta repetida no lo cambia). */
+  setNoEntendidoConfirmado(id: number, confirmado: boolean): Promise<NoEntendido | null>;
+  /** El más reciente primero. */
+  listNoEntendidos(filter?: { desde?: Date; limit?: number }): Promise<NoEntendido[]>;
+  /** Marca esas filas como enseñadas (las ya enseñadas también se actualizan). Devuelve cuántas cambió. */
+  markNoEntendidosEnsenados(ids: number[], input: { by: number | null; como: string; at: Date }): Promise<number>;
+}
+
+// Se suma a PortalStore por fusión de declaraciones (así no se toca su línea de `extends`, que comparten otras partes).
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface PortalStore extends NoEntendidoRepo {}
+
 // ── Registro de transcripciones de voz (corrida F, punto 9: revisar los fallos del piloto con `npm run voice:review`) ──
 
 /** Lo que el bot entendió de una nota de voz (para revisar desde consola; nunca en pantalla del portal). */
